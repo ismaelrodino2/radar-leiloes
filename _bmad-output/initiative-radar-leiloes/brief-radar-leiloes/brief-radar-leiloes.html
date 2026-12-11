@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar de Leilões · Product Brief</title>
+<style>
+  :root{
+    --bg:#f6f5f1; --paper:#ffffff; --ink:#1d2329; --muted:#5d6670; --line:#e3e0d8;
+    --accent:#0f6e5a; --accent-soft:#e3f1ec; --red:#b3261e; --red-soft:#fbe9e7;
+    --amber:#8a5a00; --amber-soft:#fdf2dc; --blue:#1f4f8f; --blue-soft:#e6eef9;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#14171a; --paper:#1c2024; --ink:#e8e6e1; --muted:#a2a9b1; --line:#30363c;
+      --accent:#4fc3a1; --accent-soft:#183a31; --red:#ff8a80; --red-soft:#3a1d1b;
+      --amber:#f2c063; --amber-soft:#3a2f17; --blue:#8fb6f0; --blue-soft:#1b2a40; }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+  a{color:var(--accent)}
+  .wrap{max-width:980px;margin:0 auto;padding:0 20px}
+  header.hero{padding:56px 0 32px;border-bottom:1px solid var(--line)}
+  .eyebrow{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  h1{font-size:clamp(32px,5vw,48px);line-height:1.1;margin:8px 0 12px}
+  .lede{font-size:clamp(17px,2.2vw,20px);color:var(--muted);max-width:720px;margin:0}
+  .meta{margin-top:16px;font-size:13px;color:var(--muted)}
+  .badge{display:inline-block;padding:2px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:600;font-size:12px}
+  nav.toc{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);
+    backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+  nav.toc ul{display:flex;gap:4px;overflow-x:auto;list-style:none;margin:0;padding:10px 0;scrollbar-width:none}
+  nav.toc a{display:block;white-space:nowrap;padding:6px 12px;border-radius:999px;text-decoration:none;color:var(--muted);font-size:14px}
+  nav.toc a:hover{background:var(--paper);color:var(--ink)}
+  section{padding:40px 0;border-bottom:1px solid var(--line)}
+  h2{font-size:24px;margin:0 0 16px}
+  h3{font-size:17px;margin:24px 0 8px}
+  p{margin:0 0 12px;max-width:760px}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:20px}
+  .summary p{font-size:17px}
+  /* funnel */
+  .flow{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0 8px}
+  .step{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .step .n{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .step .t{font-weight:700;font-size:18px;margin:2px 0 6px}
+  .step .d{font-size:14px;color:var(--muted)}
+  .who{display:inline-block;margin-top:10px;font-size:12px;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--blue-soft);color:var(--blue)}
+  .who.ai{background:var(--amber-soft);color:var(--amber)}
+  .step:not(:last-child)::after{content:"→";position:absolute;right:-12px;top:50%;transform:translate(50%,-50%);color:var(--muted);font-size:18px}
+  .funnel-shape{display:block;margin:4px auto 0;max-width:100%}
+  /* rigor */
+  .profiles{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 16px}
+  .profiles button{font:inherit;font-weight:600;padding:8px 16px;border-radius:999px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer}
+  .profiles button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+  .rules{display:grid;gap:8px}
+  .rule{display:flex;align-items:center;gap:14px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .rule .txt{flex:1;font-size:15px}
+  .rule .state{font-size:12px;font-weight:600;white-space:nowrap}
+  .rule.on .state{color:var(--accent)}
+  .rule.off .state{color:var(--muted)}
+  .rule.off.red .state{color:var(--red)}
+  .switch{position:relative;width:44px;height:24px;flex:none;border-radius:999px;border:0;background:var(--line);cursor:pointer;padding:0}
+  .switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}
+  .switch[aria-checked="true"]{background:var(--accent)}
+  .switch[aria-checked="true"]::after{transform:translateX(20px)}
+  .note{font-size:14px;color:var(--muted)}
+  .pills{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+  .pill{font-size:14px;padding:6px 12px;border-radius:10px;background:var(--paper);border:1px solid var(--line)}
+  .fixed{border-left:4px solid var(--accent)}
+  .callout{border-left:4px solid var(--red);background:var(--red-soft);border-radius:8px;padding:12px 14px;margin:12px 0;max-width:760px}
+  /* differentiators */
+  .diffs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+  .diff .tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:6px}
+  .t-main{background:var(--accent-soft);color:var(--accent)}
+  .t-future{background:var(--blue-soft);color:var(--blue)}
+  .t-sec{background:var(--amber-soft);color:var(--amber)}
+  .diff h3{margin:10px 0 6px}
+  .diff p{font-size:14px;color:var(--muted)}
+  ul.clean{padding-left:20px;margin:8px 0}
+  ul.clean li{margin:4px 0}
+  /* success */
+  .sc{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+  .sc .id{font-size:12px;font-weight:700;color:var(--muted)}
+  .sc .h{font-weight:700;margin:2px 0 4px}
+  /* scope */
+  .scope{display:grid;grid-template-columns:3fr 2fr;gap:16px}
+  .scope h3{margin-top:0}
+  .scope .out{background:transparent;border-style:dashed}
+  /* timeline */
+  .timeline{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:12px}
+  .phase{border-top:4px solid var(--line);padding-top:10px}
+  .phase.now{border-top-color:var(--accent)}
+  .phase .k{font-size:12px;font-weight:700;text-transform:uppercase;color:var(--muted);letter-spacing:.05em}
+  .phase .v{font-size:14px;margin-top:4px}
+  .oq{display:grid;gap:10px}
+  .oq .card{padding:14px 16px}
+  .oq b{display:block}
+  footer{padding:32px 0 56px;color:var(--muted);font-size:14px}
+  @media (max-width:760px){
+    .flow{grid-template-columns:1fr 1fr}
+    .step:not(:last-child)::after{display:none}
+    .diffs,.sc,.scope{grid-template-columns:1fr}
+    .timeline{grid-template-columns:1fr 1fr}
+    .rule{flex-wrap:wrap}
+    .rule .txt{flex:1 1 calc(100% - 64px);min-width:0}
+    .rule .state{white-space:normal;flex-basis:100%;padding-left:58px}
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="eyebrow">Product Brief · iniciativa radar-leiloes</div>
+    <h1>Radar de Leilões</h1>
+    <p class="lede">Um software que varre todo dia imóveis de leilão e de venda direta e mostra só os que cabem no bolso de quem procura.</p>
+    <div class="meta"><span class="badge">final</span> &nbsp;11/12/2026 · fonte: docs/contexto-projeto.md</div>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Seções">
+  <div class="wrap"><ul>
+    <li><a href="#resumo">Resumo</a></li>
+    <li><a href="#problema">Problema</a></li>
+    <li><a href="#solucao">Solução</a></li>
+    <li><a href="#diferente">Diferencial</a></li>
+    <li><a href="#quem">Para quem</a></li>
+    <li><a href="#sucesso">Sucesso</a></li>
+    <li><a href="#escopo">Escopo</a></li>
+    <li><a href="#visao">Visão</a></li>
+    <li><a href="#perguntas">Em aberto</a></li>
+  </ul></div>
+</nav>
+
+<main class="wrap">
+
+<section id="resumo" class="summary">
+  <h2>Resumo executivo</h2>
+  <p>O Radar de Leilões é um software que varre todo dia imóveis de leilão e de venda direta e mostra só os que cabem no bolso de quem procura. Ele começa pela lista oficial da Caixa no RS. Hoje, quem compra em leilão gasta horas em dezenas de sites e refaz para cada imóvel a mesma conta: entrada, ITBI, registro, comissão e o risco de dívidas. Os agregadores pagos já calculam esse custo imóvel a imóvel, mas nenhum anuncia usar o cálculo para filtrar a lista.</p>
+  <p>Esse filtro é o centro do produto. O usuário informa o caixa que tem, as cidades, a faixa de preço e se precisa financiar. Um funil em código, sem IA, descarta o que não cabe. Três perfis de investidor sugerem quais riscos tiram o imóvel da lista, e o usuário liga ou desliga cada regra. Na fase 2, a IA entra só nos poucos imóveis que sobram e lê a matrícula para apontar penhora e gravame. Assim o custo diário de IA fica perto de zero.</p>
+  <p>A v1 cobre a Caixa no RS, ainda sem IA: coleta, histórico de preço, funil, cálculo do caixa necessário, red flags por regra, painel e e-mail diário. Ela terá cumprido o papel se rodar 30 dias sem intervenção, substituir a busca manual, evitar pelo menos uma compra ruim e servir de portfólio. O produto é estudo e triagem, não assessoria jurídica nem financeira.</p>
+</section>
+
+<section id="problema">
+  <h2>Problema</h2>
+  <p>Quem quer comprar imóvel em leilão precisa abrir dezenas de sites todo dia e ler editais e matrículas para saber duas coisas: se a oportunidade cabe no bolso e se esconde alguma armadilha. Isso toma horas.</p>
+  <p>A conta mais repetitiva é a do <b>caixa necessário</b>, e ela se repete para cada imóvel e decide quase tudo:</p>
+  <div class="pills">
+    <span class="pill">entrada</span><span class="pill">ITBI</span><span class="pill">registro</span>
+    <span class="pill">comissão do leiloeiro</span><span class="pill">risco de dívidas de condomínio e IPTU</span>
+  </div>
+  <p>A saída óbvia, um agente de IA navegando nos sites, até funciona, mas gasta muitos tokens por dia.</p>
+</section>
+
+<section id="solucao">
+  <h2>Solução</h2>
+  <p>Um software que varre imóveis de leilão e venda direta atrás de oportunidades. Ele roda sozinho todo dia, em quatro passos:</p>
+  <div class="flow">
+    <div class="step"><div class="n">Passo 1</div><div class="t">Coleta</div><div class="d">Busca imóveis em fontes públicas de leilão e venda direta</div><span class="who">Código</span></div>
+    <div class="step"><div class="n">Passo 2</div><div class="t">Funil</div><div class="d">Filtra pelas preferências do usuário e, principalmente, por se o caixa dele cobre o caixa necessário</div><span class="who">Código, sem IA</span></div>
+    <div class="step"><div class="n">Passo 3</div><div class="t">Análise</div><div class="d">Lê matrícula e edital só dos poucos que sobraram, extrai os dados e aponta red flags</div><span class="who ai">IA barata ou local</span></div>
+    <div class="step"><div class="n">Passo 4</div><div class="t">Aviso</div><div class="d">Avisa imóvel novo, queda de preço e red flag</div><span class="who">Código</span></div>
+  </div>
+
+  <h3>Filtros fixos</h3>
+  <p>Numa tela de preferências, o usuário configura caixa disponível, cidades, faixa de preço, desconto mínimo e se aceita financiar. Os quatro primeiros são filtros que sempre valem.</p>
+  <div class="pills">
+    <span class="pill fixed">caixa disponível</span><span class="pill fixed">cidades</span>
+    <span class="pill fixed">faixa de preço</span><span class="pill fixed">desconto mínimo</span>
+  </div>
+
+  <h3>Perfil de investidor e regras</h3>
+  <p>Cada red flag vira uma regra com um switch. Com a regra ligada, o imóvel sai do funil. Com a regra desligada, o imóvel passa, mas o achado continua aparecendo nele como alerta. Os três perfis são sugestões de ponto de partida: escolher um perfil liga um conjunto de regras, e o usuário liga ou desliga cada regra depois.</p>
+  <p class="note">Experimente: escolha um perfil e mexa nos switches. Exemplo do brief: quem costuma ligar para o prédio e confirmar a ocupação pode desligar "imóvel ocupado" e continuar no perfil Equilibrado.</p>
+
+  <div class="profiles" role="group" aria-label="Perfil de investidor">
+    <button type="button" data-p="c">Conservador</button>
+    <button type="button" data-p="e" aria-pressed="true">Equilibrado</button>
+    <button type="button" data-p="a">Agressivo</button>
+  </div>
+  <div class="rules" id="rules"></div>
+
+  <h3>Só informativos (sem switch, nunca eliminam)</h3>
+  <ul class="clean">
+    <li>modalidade com disputa (Venda Online) em vez de Venda Direta;</li>
+    <li>área muito pequena;</li>
+    <li>vaga de garagem: o radar nem sempre sabe se existe, então o aviso é "vaga não informada; confirme se existe e se tem matrícula própria".</li>
+  </ul>
+
+  <div class="callout"><b>A regra do caixa fica fora dos switches.</b> O imóvel cujo caixa necessário, já com a reserva de 10% para dívidas, passa do caixa disponível sai do funil. No perfil Agressivo, o caixa disponível ganha uma folga configurável, por exemplo de 10%, e o que cabe só graças à folga aparece em vermelho.</div>
+
+  <p>O usuário recebe um e-mail diário e tem um painel web com os imóveis que passaram no funil, o caixa necessário de cada um, as red flags e o link para a fonte. O produto só coleta, pesquisa e analisa: nunca dá lance, se habilita ou paga. Toda análise avisa que é estudo e triagem, não assessoria jurídica nem financeira.</p>
+</section>
+
+<section id="diferente">
+  <h2>O que o torna diferente</h2>
+  <div class="diffs">
+    <div class="card diff"><span class="tag t-main">Principal</span>
+      <h3>HIP-1 — Cabe no meu caixa</h3>
+      <p>Pelo menos seis concorrentes calculam o custo total por imóvel, mas nenhum anuncia <b>filtrar a lista</b> pelo caixa disponível do usuário. O cálculo já é comum; usar o cálculo como filtro, não.</p></div>
+    <div class="card diff"><span class="tag t-future">Futuro · fase 2</span>
+      <h3>HIP-2 — Red flags da matrícula</h3>
+      <p>Os concorrentes resumem o edital com IA ou vendem parecer de advogado. Ninguém anuncia ler a página da Caixa e a matrícula para marcar penhora, gravame e indisponibilidade. Na v1 as red flags vêm só da página de detalhe.</p></div>
+    <div class="card diff"><span class="tag t-sec">Secundário</span>
+      <h3>HIP-3 — Histórico de preço</h3>
+      <p>Não é inédito, porque o Leiloário vende histórico de preço nos planos pagos.</p></div>
+  </div>
+  <p style="margin-top:16px">O custo de IA perto de zero não é diferencial para o usuário, que não enxerga a arquitetura. É um princípio de engenharia: mantém o produto barato e mostra, no portfólio, IA usada só onde é insubstituível.</p>
+
+  <h3>Alternativas que existem hoje</h3>
+  <ul class="clean">
+    <li>olhar à mão o site da Caixa e os sites de leiloeiros;</li>
+    <li>agregadores pagos com alertas, mapa e calculadora de custo, na faixa de R$ 40 a R$ 75 por mês. Exemplos: <a href="https://leiloario.com.br/planos">Leiloário</a>, <a href="https://www.spotleiloes.com.br/">Spot Leilões</a>, <a href="https://radarleilao.com.br/">Radar Leilão</a>, <a href="https://nucleoleiloes.com.br/planos">Núcleo Leilões</a>, <a href="https://mapadoleilao.com.br/">Mapa do Leilão</a>;</li>
+    <li>ferramentas que já leem o CSV da Caixa: um <a href="https://hotmart.com/pt-br/marketplace/produtos/radar-de-leiloes-caixa/G104773867S">produto na Hotmart</a> com score de 0 a 100 e <a href="https://apify.com/leadercorp/caixa-leiloes-scraper">scrapers no Apify</a>;</li>
+    <li>assessorias e pareceres jurídicos pagos;</li>
+    <li>grupos de Telegram e WhatsApp com dicas;</li>
+    <li>um agente de IA navegando nos sites, que funciona mas é caro em tokens.</li>
+  </ul>
+  <p class="note">Pesquisa rápida feita em 11/12/2026, só com as páginas de venda dos produtos: são promessas de marketing, não testadas.</p>
+</section>
+
+<section id="quem">
+  <h2>Para quem é</h2>
+  <ul class="clean">
+    <li><b>Quem usa:</b> quem procura imóvel de leilão e quer saber rápido o que cabe no próprio bolso. Como tudo é configurável, o produto serve a perfis diferentes de cidade, faixa de preço e caixa.</li>
+    <li><b>Primeiro usuário:</b> o próprio autor. Hoje é investidor iniciante no RS, com cerca de R$ 20 mil de caixa, aberto a financiar imóveis de R$ 100 a 200 mil. Esse é um perfil de exemplo, não uma regra do produto.</li>
+    <li><b>Futuro:</b> outras pessoas que compram em leilão, se o produto virar SaaS.</li>
+  </ul>
+</section>
+
+<section id="sucesso">
+  <h2>Critérios de sucesso</h2>
+  <div class="sc">
+    <div class="card"><div class="id">SC-1</div><div class="h">Roda sozinho</div>O e-mail diário chega por 30 dias seguidos sem nenhuma intervenção.</div>
+    <div class="card"><div class="id">SC-2</div><div class="h">Substitui a busca manual</div>O autor para de abrir o site da Caixa à mão.</div>
+    <div class="card"><div class="id">SC-3</div><div class="h">Evita uma compra ruim</div>O radar faz o autor descartar pelo menos um imóvel que ele compraria, por causa de uma red flag.</div>
+    <div class="card"><div class="id">SC-4</div><div class="h">Portfólio</div>O repositório fica bom o bastante para mostrar numa entrevista.</div>
+  </div>
+  <p class="note" style="margin-top:12px">Desejável, não obrigatório: o radar leva o autor a fazer uma proposta de verdade. Isso depende do crédito dele, não só do produto.</p>
+</section>
+
+<section id="escopo">
+  <h2>Escopo</h2>
+  <div class="scope">
+    <div class="card">
+      <h3>V1 (MVP sem IA)</h3>
+      <ul class="clean">
+        <li>coleta do CSV da Caixa no RS algumas vezes ao dia (por exemplo, a cada 6 horas), com poucos acessos e User-Agent identificável;</li>
+        <li>hash de cada versão do CSV: o radar só processa quando o arquivo mudou;</li>
+        <li>histórico de preços por imóvel;</li>
+        <li>tela de preferências (cidades, faixa de preço, desconto mínimo, caixa disponível, se aceita financiar), perfis de investidor (Conservador, Equilibrado, Agressivo) e um switch por regra;</li>
+        <li>funil determinístico e cálculo do caixa necessário;</li>
+        <li>red flags por regra, lidas da página de detalhe;</li>
+        <li>desconto calculado sobre a avaliação da Caixa, com o aviso "desconto sobre a avaliação do banco, confira o valor de mercado";</li>
+        <li>campo opcional no detalhe do imóvel para o usuário digitar o valor de mercado que pesquisou, que recalcula o desconto real;</li>
+        <li>download das matrículas dos imóveis filtrados;</li>
+        <li>painel Next.js;</li>
+        <li>e-mail num horário fixo de manhã, com o que mudou desde o último envio;</li>
+        <li>sugestão do melhor horário de coleta, calculada a partir do histórico de mudanças do CSV.</li>
+      </ul>
+    </div>
+    <div class="card out">
+      <h3>Fora da v1</h3>
+      <ul class="clean">
+        <li>estimativa automática do valor de mercado (preço por m² da região, de fonte pública a pesquisar): roadmap;</li>
+        <li>IA nos documentos (OCR, extração estruturada, comparação Ollama vs API): fase 2;</li>
+        <li>sites de leiloeiros judiciais e extrajudiciais: fase 3;</li>
+        <li>login, multiusuário, deploy, push e WhatsApp: fase 4;</li>
+        <li><b>sempre fora:</b> lance, habilitação, pagamento, aceite de termos ou login em nome do usuário.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="visao">
+  <h2>Visão</h2>
+  <div class="timeline">
+    <div class="phase now"><div class="k">V1</div><div class="v">Caixa RS, funil e caixa necessário, sem IA</div></div>
+    <div class="phase"><div class="k">Fase 2</div><div class="v">OCR e IA na matrícula, red flags sobre o texto extraído</div></div>
+    <div class="phase"><div class="k">Roadmap</div><div class="v">Valor de mercado estimado pelo preço por m² da região</div></div>
+    <div class="phase"><div class="k">Fase 3</div><div class="v">Leiloeiros, um conector por plataforma</div></div>
+    <div class="phase"><div class="k">Fase 4</div><div class="v">SaaS</div></div>
+    <div class="phase"><div class="k">Mais à frente</div><div class="v">RAG com pgvector, chat no painel, servidor MCP</div></div>
+  </div>
+</section>
+
+<section id="perguntas">
+  <h2>Perguntas em aberto</h2>
+  <div class="oq">
+    <div class="card"><b>Nome público</b>Decidir antes de o repositório ficar público. Já existem "Radar Leilão" (radarleilao.com.br, pago) e "Radar de Leilões Caixa" (Hotmart, que também processa o CSV da Caixa). O nome não pode usar "Caixa" nem o nome de um concorrente.</div>
+    <div class="card"><b>Área muito pequena</b>O limite em m² fica para o PRD.</div>
+    <div class="card"><b>Confirmação por imóvel</b>Ideia para o PRD. Um campo no detalhe do imóvel em que o usuário registra o que apurou (por exemplo, "liguei e está desocupado", com data). O alerta sai só daquele imóvel, e o radar guarda o dado da fonte ao lado do dado apurado.</div>
+    <div class="card"><b>Imóvel ocupado na v1</b>O brief parte de que a página de detalhe da Caixa informa se o imóvel está ocupado. Confirmar nos primeiros testes de coleta; se a página não informar, o achado só chega com a leitura da matrícula, na fase 2.</div>
+  </div>
+</section>
+
+</main>
+
+<footer><div class="wrap">Estudo e triagem, não assessoria jurídica nem financeira. Versão de leitura gerada a partir de brief-radar-leiloes.md.</div></footer>
+
+<script>
+(function(){
+  var rules=[
+    {t:"Gravame, penhora ou indisponibilidade averbada na matrícula, com regularização por conta do comprador",p:{c:1,e:1,a:0},red:1},
+    {t:"Imóvel ocupado",p:{c:1,e:1,a:0},red:1},
+    {t:"Fração ideal, nua propriedade ou leilão de direitos",p:{c:1,e:1,a:0},red:1},
+    {t:"Matrícula indisponível",p:{c:1,e:1,a:0},red:1},
+    {t:"Condomínio e tributos por conta do comprador, até 10% da avaliação",p:{c:1,e:0,a:0},red:0},
+    {t:"Não aceita financiamento quando o usuário precisa financiar",p:{c:1,e:0,a:0},red:0}
+  ];
+  var box=document.getElementById('rules'), btns=document.querySelectorAll('.profiles button'), cur='e', state=[];
+  function label(i){
+    var on=state[i], r=rules[i], showRed=!on && r.red && cur==='a';
+    return on ? 'ligada: elimina' : (showRed ? 'desligada: alerta em vermelho' : 'desligada: vira alerta');
+  }
+  function render(){
+    box.innerHTML='';
+    rules.forEach(function(r,i){
+      var row=document.createElement('div');
+      var red=!state[i] && r.red && cur==='a';
+      row.className='rule '+(state[i]?'on':'off')+(red?' red':'');
+      var sw=document.createElement('button');
+      sw.type='button'; sw.className='switch'; sw.setAttribute('role','switch');
+      sw.setAttribute('aria-checked',state[i]?'true':'false'); sw.setAttribute('aria-label',r.t);
+      sw.addEventListener('click',function(){state[i]=!state[i];render();});
+      var tx=document.createElement('div'); tx.className='txt'; tx.textContent=r.t;
+      var st=document.createElement('div'); st.className='state'; st.textContent=label(i);
+      row.appendChild(sw); row.appendChild(tx); row.appendChild(st); box.appendChild(row);
+    });
+  }
+  function pick(p){
+    cur=p; state=rules.map(function(r){return !!r.p[p];});
+    btns.forEach(function(b){b.setAttribute('aria-pressed',b.dataset.p===p?'true':'false');});
+    render();
+  }
+  btns.forEach(function(b){b.addEventListener('click',function(){pick(b.dataset.p);});});
+  pick('e');
+})();
+</script>
+</body>
+</html>
