@@ -1,0 +1,39 @@
+<!-- bmad:context -->
+<!-- Verificado em 2026-12-11 contra 5c404cc. Gerenciado por bmad-project-context; edições dentro deste bloco são substituídas no refresh. Mantenha o que quiser preservar fora dos marcadores. -->
+
+## radar-leiloes
+
+Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da Caixa no RS. Ele filtra tudo com regras determinísticas e só depois usa IA nos poucos imóveis que sobram. É um monorepo planejado, com `backend/` em Python (FastAPI) e `frontend/` em Next.js, e ainda não tem código. As decisões de produto, as regras de negócio e a stack estão em `docs/contexto-projeto.md`. O planejamento do BMad vai para `_bmad-output/`.
+
+## Política
+
+- O repositório é público. Nunca versione material do curso (transcrições, apostilas) nem trechos copiados dele: o material fica em `conhecimento-privado/`, que o git ignora, e as regras entram no repositório escritas com palavras próprias.
+- Nunca implemente nem execute lance, habilitação, pagamento, aceite de termos ou login em nome do usuário. O produto só coleta, pesquisa e analisa.
+- Nunca invente dado de imóvel. Tudo que é exibido vem da fonte.
+- Toda análise mostrada ao usuário avisa que é estudo e triagem, não assessoria jurídica nem financeira.
+- Nunca coloque chave de API ou senha no código: use `.env`, que o git ignora, e documente a variável em `.env.example`.
+- Guarde os dados coletados (CSV, HTML, PDFs de matrícula e edital) em `dados/`, que o git ignora. Nunca force a adição desses arquivos.
+
+## Onde estão as coisas
+
+- Antes de propor stack, fonte de dados ou regra de negócio, leia `docs/contexto-projeto.md`.
+- Brief, PRD, arquitetura e tickets ficam em `_bmad-output/`.
+
+## Rodando e verificando
+
+- TODO, porque ainda não há código: o backend usará `uv` (ferramentas via `uv run`), `ruff`, `mypy`, `pytest` e `pre-commit`; o frontend será Next.js com TypeScript; o Postgres rodará via Docker Compose. Os comandos reais serão confirmados no primeiro refresh depois que existirem `pyproject.toml`, `package.json` e o CI.
+
+## Convenções que diferem do padrão
+
+- `core` (domínio e regras) não importa framework, banco, HTTP nem IA. O I/O fica em `adapters` e o HTTP em `api`.
+- O funil é código determinístico. A IA roda só sobre imóveis que passaram no funil, nunca sobre a lista inteira.
+- LangChain só na camada de modelo, atrás da interface `DocumentAnalyzer`. Nenhum outro módulo importa LangChain.
+- Coleta com `httpx` mais um parser de HTML, sempre com rate limit e User-Agent identificável. Playwright só quando o site exigir.
+- A notificação fica atrás de uma interface trocável. WhatsApp só pela API oficial da Meta, nunca Telegram.
+
+## Armadilhas conhecidas
+
+- O HTML de detalhe da Caixa vem em encoding latino. Decodifique explicitamente em vez de assumir UTF-8.
+- A matrícula em PDF da Caixa é escaneada, só imagem. Extrair o texto direto devolve vazio, então use OCR (Tesseract em português).
+
+<!-- /bmad:context -->
