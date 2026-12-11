@@ -42,7 +42,7 @@ Os textos entre aspas são sugestões. Os agentes fazem perguntas diferentes a c
 
 ### Etapa 0: Instalação (feita junto com o Claude)
 - A pasta `radar-leiloes/` foi criada como repositório git, com `.gitignore` e `docs/contexto-projeto.md`.
-- O instalador do BMad rodou com `npx bmad-method install -m method -t claude-code -y`, instalando o módulo Method para o Claude Code.
+- O instalador do BMad rodou com `npx bmad-method install -m method -t claude-code -y` e instalou a **versão 7.2.1** (módulos Core Tools e Method) para o Claude Code.
 - As skills ficam em `.claude/skills/`.
 
 ### Etapa 1: Setup (chat novo)
