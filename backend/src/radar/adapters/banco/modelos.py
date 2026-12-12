@@ -1,0 +1,69 @@
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class VersaoCsvModelo(Base):
+    __tablename__ = "versoes_csv"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    hash: Mapped[str] = mapped_column(String(64), index=True)
+    data_geracao: Mapped[str | None] = mapped_column(String(20))
+    arquivo: Mapped[str] = mapped_column(String(255))
+    criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ColetaModelo(Base):
+    __tablename__ = "coletas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    iniciada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    origem: Mapped[str] = mapped_column(String(20))
+    resultado: Mapped[str] = mapped_column(String(20))
+    status_http: Mapped[int | None] = mapped_column(Integer)
+    hash_csv: Mapped[str | None] = mapped_column(String(64))
+    entraram: Mapped[int | None] = mapped_column(Integer)
+    sairam: Mapped[int | None] = mapped_column(Integer)
+    alterados: Mapped[int | None] = mapped_column(Integer)
+    erro: Mapped[str | None] = mapped_column(Text)
+
+
+class CamposImovel:
+    """Campos de `Imovel` compartilhados por `imoveis` e `historico_imoveis`."""
+
+    uf: Mapped[str] = mapped_column(String(2))
+    cidade: Mapped[str] = mapped_column(Text)
+    bairro: Mapped[str] = mapped_column(Text)
+    endereco: Mapped[str] = mapped_column(Text)
+    preco: Mapped[Decimal] = mapped_column(Numeric)
+    avaliacao: Mapped[Decimal] = mapped_column(Numeric)
+    desconto: Mapped[Decimal] = mapped_column(Numeric)
+    aceita_financiamento: Mapped[bool] = mapped_column(Boolean)
+    descricao: Mapped[str] = mapped_column(Text)
+    modalidade: Mapped[str] = mapped_column(String(40))
+    link: Mapped[str] = mapped_column(Text)
+
+
+class ImovelModelo(CamposImovel, Base):
+    __tablename__ = "imoveis"
+
+    numero: Mapped[str] = mapped_column(String(20), primary_key=True)
+    primeiro_visto_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    saiu_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class HistoricoImovelModelo(CamposImovel, Base):
+    __tablename__ = "historico_imoveis"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    numero: Mapped[str] = mapped_column(ForeignKey("imoveis.numero"), index=True)
+    versao_id: Mapped[int] = mapped_column(ForeignKey("versoes_csv.id"))
+    registrado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    evento: Mapped[str] = mapped_column(String(10))
