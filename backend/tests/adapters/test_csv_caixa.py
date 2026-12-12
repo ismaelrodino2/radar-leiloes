@@ -80,3 +80,18 @@ def test_csv_real_comeca_com_linha_em_branco() -> None:
 
     assert len(leitura.imoveis) == 1
     assert leitura.data_geracao == "11/12/2026"
+
+
+@pytest.mark.parametrize(
+    "linha_ruim",
+    [
+        LINHA_OK.replace(";20.00;", ";NaN;"),
+        LINHA_OK.replace(";20.00;", ";Infinity;"),
+        LINHA_OK.replace("150.000,00", "NaN"),
+    ],
+)
+def test_numero_nao_finito_e_ignorado_e_contado(linha_ruim: str) -> None:
+    leitura = ler_csv_caixa(montar_csv(LINHA_OK, linha_ruim))
+
+    assert len(leitura.imoveis) == 1
+    assert leitura.ignoradas == 1

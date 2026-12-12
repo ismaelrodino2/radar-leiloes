@@ -106,3 +106,29 @@ def test_funil_erro_de_download(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     resultado = _invocar("funil", "--config", config, "--dados-dir", tmp_path)
     assert resultado.exit_code == 1
     assert "Erro:" in resultado.output
+
+
+def test_funil_arquivo_e_uma_pasta(tmp_path: Path) -> None:
+    _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
+    resultado = _invocar("funil", "--arquivo", tmp_path, "--config", config)
+    assert resultado.exit_code == 1
+    assert "Erro:" in resultado.output
+    assert "Traceback" not in resultado.output
+
+
+def test_funil_dados_dir_e_um_arquivo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "radar.cli.main.criar_cliente",
+        lambda: criar_cliente(
+            transport=httpx.MockTransport(
+                lambda r: httpx.Response(200, content=montar_csv(LINHA_OK))
+            )
+        ),
+    )
+    _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
+    arquivo_comum = tmp_path / "nao_e_pasta"
+    arquivo_comum.write_text("x", encoding="utf-8")
+    resultado = _invocar("funil", "--config", config, "--dados-dir", arquivo_comum)
+    assert resultado.exit_code == 1
+    assert "Erro:" in resultado.output
+    assert "Traceback" not in resultado.output

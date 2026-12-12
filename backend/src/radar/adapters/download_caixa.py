@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 
 URL_CSV_RS = "https://venda-imoveis.caixa.gov.br/listaweb/Lista_imoveis_RS.csv"
+CABECALHO_CSV = ";UF;Cidade;"
 USER_AGENT = "radar-leiloes/0.1 (projeto pessoal de estudo; triagem de imoveis)"
 
 
@@ -27,6 +28,12 @@ def baixar_csv_caixa(cliente: httpx.Client, destino: Path, url: str = URL_CSV_RS
     except httpx.HTTPError as erro:
         raise ErroDownload(f"Não consegui baixar o CSV da Caixa: {erro}") from erro
 
+    if 300 <= resposta.status_code < 400:
+        raise ErroDownload(
+            f"A Caixa respondeu com status {resposta.status_code} (redirecionamento), "
+            "provavelmente o bloqueio anti-robô. Tente de novo mais tarde; se já tem um CSV "
+            "salvo, use `radar funil --arquivo <caminho>`."
+        )
     if resposta.status_code != 200:
         raise ErroDownload(
             f"A Caixa respondeu com status {resposta.status_code} em vez de entregar o CSV."
@@ -35,10 +42,16 @@ def baixar_csv_caixa(cliente: httpx.Client, destino: Path, url: str = URL_CSV_RS
         raise ErroDownload(
             "A Caixa devolveu uma página em vez do CSV (possível bloqueio anti-robô)."
         )
+    if not resposta.content.strip() or CABECALHO_CSV not in resposta.content[:2048].decode(
+        "iso-8859-1"
+    ):
+        raise ErroDownload(
+            "A Caixa devolveu algo que não parece o CSV de imóveis; nada foi gravado."
+        )
 
-    destino.parent.mkdir(parents=True, exist_ok=True)
     temporario = destino.with_suffix(".csv.tmp")
     try:
+        destino.parent.mkdir(parents=True, exist_ok=True)
         temporario.write_bytes(resposta.content)
         temporario.replace(destino)
     except OSError as erro:

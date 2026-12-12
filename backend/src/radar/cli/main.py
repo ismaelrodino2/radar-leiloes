@@ -71,9 +71,16 @@ def funil(
         if arquivo is None:
             with criar_cliente() as cliente:
                 arquivo = baixar_csv_caixa(cliente, dados_dir / "caixa" / "Lista_imoveis_RS.csv")
-        leitura = ler_csv_caixa(arquivo.read_bytes())
-    except (ConfiguracaoInvalida, CsvInvalido, ErroDownload, FileNotFoundError) as erro:
+    except (ConfiguracaoInvalida, ErroDownload) as erro:
         raise _falhar(str(erro)) from erro
+
+    try:
+        leitura = ler_csv_caixa(arquivo.read_bytes())
+    except CsvInvalido as erro:
+        raise _falhar(str(erro)) from erro
+    except OSError as erro:
+        motivo = erro.strerror or type(erro).__name__
+        raise _falhar(f"{arquivo}: não foi possível ler o arquivo ({motivo})") from erro
 
     resultados = aplicar_etapa1(leitura.imoveis, preferencias, custos)
     aprovados = [r for r in resultados if r.passou]
