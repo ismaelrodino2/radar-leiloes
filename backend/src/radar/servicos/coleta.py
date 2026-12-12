@@ -154,11 +154,14 @@ def executar_coleta(
             )
             registrar_coleta(sessao, registro)
     except SQLAlchemyError as erro:
-        return encerrar(
-            ResultadoColeta.FALHA,
-            status_http=status_ok,
-            hash_csv=hash_csv,
-            erro=str(erro),
-            ignoradas=leitura.ignoradas,
-        )
+        try:
+            return encerrar(
+                ResultadoColeta.FALHA,
+                status_http=status_ok,
+                hash_csv=hash_csv,
+                erro=str(erro),
+                ignoradas=leitura.ignoradas,
+            )
+        except SQLAlchemyError:
+            raise erro from None
     return RelatorioColeta(registro, leitura.ignoradas, diferencas.duplicados)
