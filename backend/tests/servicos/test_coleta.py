@@ -136,3 +136,18 @@ def test_erro_do_banco_desfaz_a_versao(
 def test_erro_de_rede_vira_falha_sem_status(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     rel = _coletar(fabrica, tmp_path, ErroDownload("sem rede"))
     assert rel.registro.resultado == "falha" and rel.registro.status_http is None
+
+
+def test_se_registrar_a_falha_tambem_falha_sobe_o_erro_original(
+    fabrica: sessionmaker[Session], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def quebra_versao(*args: Any, **kwargs: Any) -> None:
+        raise SQLAlchemyError("original")
+
+    def quebra_registro(*args: Any, **kwargs: Any) -> None:
+        raise SQLAlchemyError("segundo")
+
+    monkeypatch.setattr("radar.servicos.coleta.gravar_nova_versao", quebra_versao)
+    monkeypatch.setattr("radar.servicos.coleta.registrar_coleta", quebra_registro)
+    with pytest.raises(SQLAlchemyError, match="original"):
+        _coletar(fabrica, tmp_path, CSV)
