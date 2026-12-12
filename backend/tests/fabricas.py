@@ -1,0 +1,54 @@
+from dataclasses import replace
+from decimal import Decimal
+from typing import Any
+
+from radar.core.imovel import Imovel, Modalidade
+from radar.core.preferencias import ParametrosCusto, Preferencias
+
+_IMOVEL_PADRAO = Imovel(
+    numero="1000000000001",
+    uf="RS",
+    cidade="PORTO ALEGRE",
+    bairro="CENTRO",
+    endereco="RUA EXEMPLO, N. 10",
+    preco=Decimal("150000.00"),
+    avaliacao=Decimal("187500.00"),
+    desconto=Decimal("20.00"),
+    aceita_financiamento=True,
+    descricao=(
+        "Apartamento, 50.00 de área total, 45.00 de área privativa, "
+        "0.00 de área do terreno, 2 qto(s)."
+    ),
+    modalidade=Modalidade.VENDA_DIRETA_ONLINE,
+    link="https://venda-imoveis.caixa.gov.br/sistema/detalhe-imovel.asp?hdnimovel=1000000000001",
+)
+
+_PREFERENCIAS_PADRAO = Preferencias(
+    caixa_disponivel=Decimal("61000"),
+    cidades=frozenset({"Porto Alegre"}),
+    preco_minimo=Decimal("100000"),
+    preco_maximo=Decimal("200000"),
+    desconto_minimo=Decimal("10"),
+    financiar=True,
+    percentual_financiado=Decimal("80"),
+)
+
+_CUSTOS_PADRAO = ParametrosCusto(
+    itbi_percentual_padrao=Decimal("2"),
+    itbi_por_cidade={"Porto Alegre": Decimal("3")},
+    registro_percentual=Decimal("1.5"),
+    comissao_leiloeiro_percentual=Decimal("5"),
+    manutencao_mensal=Decimal("400"),
+)
+
+
+def imovel(**campos: Any) -> Imovel:
+    return replace(_IMOVEL_PADRAO, **campos)
+
+
+def preferencias(**campos: Any) -> Preferencias:
+    return replace(_PREFERENCIAS_PADRAO, **campos)
+
+
+def custos(**campos: Any) -> ParametrosCusto:
+    return replace(_CUSTOS_PADRAO, **campos)
