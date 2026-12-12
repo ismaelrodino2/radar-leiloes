@@ -64,7 +64,8 @@ def _converter(campos: list[str]) -> Imovel:
 
 
 def ler_csv_caixa(conteudo: bytes) -> LeituraCsv:
-    linhas = list(csv.reader(conteudo.decode("iso-8859-1").splitlines(), delimiter=";"))
+    texto = conteudo.decode("iso-8859-1").lstrip("\r\n")  # o CSV real começa com linha em branco
+    linhas = list(csv.reader(texto.splitlines(), delimiter=";"))
     if len(linhas) < 2 or not _cabecalho_valido(linhas[1]):
         raise CsvInvalido("o arquivo não parece o CSV de imóveis da Caixa")
 

@@ -1,0 +1,19 @@
+# Preferências da etapa 1. Perfil de exemplo: troque pelos seus valores.
+[preferencias]
+caixa_disponivel = 20000
+cidades = ["Porto Alegre"]     # lista vazia = todas as cidades do RS
+preco_minimo = 100000
+preco_maximo = 200000
+desconto_minimo = 0            # em %, sobre a avaliação do banco
+financiar = true
+percentual_financiado = 80     # em %
+
+# Parâmetros seus, não dados do imóvel. São estimativas: confira antes de usar.
+[custos]
+itbi_percentual_padrao = 3
+registro_percentual = 1.5
+comissao_leiloeiro_percentual = 5   # só Leilão SFI e Licitação Aberta
+manutencao_mensal = 500             # condomínio, IPTU, luz etc. por mês, enquanto não vende ou aluga
+
+[custos.itbi_por_cidade]
+"Porto Alegre" = 3
