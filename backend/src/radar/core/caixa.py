@@ -1,0 +1,62 @@
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
+
+from radar.core.imovel import Imovel
+from radar.core.preferencias import ParametrosCusto, Preferencias
+
+RESERVA_DIVIDAS_PERCENTUAL = Decimal("10")
+MESES_MANUTENCAO = 12
+
+_CEM = Decimal("100")
+_CENTAVO = Decimal("0.01")
+
+
+@dataclass(frozen=True)
+class CaixaNecessario:
+    entrada: Decimal
+    itbi: Decimal
+    registro: Decimal
+    comissao: Decimal
+    reserva_dividas: Decimal
+    manutencao: Decimal
+
+    @property
+    def total(self) -> Decimal:
+        return (
+            self.entrada
+            + self.itbi
+            + self.registro
+            + self.comissao
+            + self.reserva_dividas
+            + self.manutencao
+        )
+
+
+def _centavos(valor: Decimal) -> Decimal:
+    return valor.quantize(_CENTAVO, ROUND_HALF_UP)
+
+
+def _percentual(base: Decimal, percentual: Decimal) -> Decimal:
+    return _centavos(base * percentual / _CEM)
+
+
+def calcular_caixa_necessario(
+    imovel: Imovel, preferencias: Preferencias, custos: ParametrosCusto
+) -> CaixaNecessario:
+    if preferencias.financiar and imovel.aceita_financiamento:
+        entrada = _percentual(imovel.preco, _CEM - preferencias.percentual_financiado)
+    else:
+        entrada = _centavos(imovel.preco)
+    comissao = (
+        _percentual(imovel.preco, custos.comissao_leiloeiro_percentual)
+        if imovel.modalidade.cobra_comissao
+        else _centavos(Decimal(0))
+    )
+    return CaixaNecessario(
+        entrada=entrada,
+        itbi=_percentual(imovel.preco, custos.itbi_percentual(imovel.cidade)),
+        registro=_percentual(imovel.preco, custos.registro_percentual),
+        comissao=comissao,
+        reserva_dividas=_percentual(imovel.avaliacao, RESERVA_DIVIDAS_PERCENTUAL),
+        manutencao=_centavos(custos.manutencao_mensal * MESES_MANUTENCAO),
+    )
