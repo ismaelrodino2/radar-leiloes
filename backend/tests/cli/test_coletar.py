@@ -1,7 +1,9 @@
+import re
 from pathlib import Path
 
 import httpx
 import pytest
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.download_caixa import criar_cliente
@@ -100,3 +102,54 @@ def test_banco_fora_do_ar_explica_o_que_fazer(tmp_path: Path) -> None:
     env = {**ENV, "RADAR_DATABASE_URL": "postgresql+pg8000://radar:x@127.0.0.1:1/radar"}
     r = runner.invoke(app, ["coletar", "--arquivo", str(tmp_path / "a.csv")], env=env)
     assert r.exit_code == 1 and "docker compose up -d" in r.output and "Traceback" not in r.output
+
+
+LINHA_COM_HORARIO = re.compile(r"^\d{2}/\d{2}/\d{4} \d{2}:\d{2}")
+
+
+def _toda_linha_tem_horario(saida: str) -> None:
+    linhas = [linha for linha in saida.splitlines() if linha.strip()]
+    assert linhas
+    for linha in linhas:
+        assert LINHA_COM_HORARIO.match(linha), f"linha sem horário: {linha!r}"
+
+
+def test_coletar_302_em_terminal_estreito_nao_quebra_a_linha(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mock_caixa(monkeypatch, httpx.Response(302, headers={"Location": "/x"}))
+    env = {**_env(url_teste), "COLUMNS": "80"}
+    r = runner.invoke(app, ["coletar", "--dados-dir", str(tmp_path)], env=env)
+    assert r.exit_code == 1 and "302" in r.output
+    _toda_linha_tem_horario(r.output)
+
+
+def test_coletar_banco_fora_do_ar_comeca_com_horario(tmp_path: Path) -> None:
+    env = {"COLUMNS": "80", "RADAR_DATABASE_URL": "postgresql+pg8000://radar:x@127.0.0.1:1/radar"}
+    r = runner.invoke(app, ["coletar", "--arquivo", str(tmp_path / "a.csv")], env=env)
+    assert r.exit_code == 1 and "docker compose up -d" in r.output and "Traceback" not in r.output
+    _toda_linha_tem_horario(r.output)
+
+
+def test_coletar_sem_database_url_aponta_o_env_example(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from radar.adapters import ambiente
+
+    original = ambiente.carregar_ambiente
+    monkeypatch.setattr(
+        "radar.cli.main.carregar_ambiente", lambda: original(tmp_path / "sem-env" / ".env")
+    )
+    monkeypatch.delenv("RADAR_DATABASE_URL", raising=False)
+    r = runner.invoke(app, ["coletar", "--arquivo", str(tmp_path / "a.csv")], env={"COLUMNS": "80"})
+    assert r.exit_code == 1 and ".env.example" in r.output and "Traceback" not in r.output
+    _toda_linha_tem_horario(r.output)
+
+
+def test_coletar_sem_tabelas_manda_rodar_o_alembic(url_teste: str, tmp_path: Path) -> None:
+    url_postgres = (
+        make_url(url_teste).set(database="postgres").render_as_string(hide_password=False)
+    )
+    env = {"COLUMNS": "200", "RADAR_DATABASE_URL": url_postgres}
+    r = runner.invoke(app, ["coletar", "--arquivo", str(tmp_path / "a.csv")], env=env)
+    assert r.exit_code == 1 and "alembic upgrade head" in r.output and "Traceback" not in r.output

@@ -124,11 +124,12 @@ def test_erro_do_banco_desfaz_a_versao(
     fabrica: sessionmaker[Session], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def quebra(*args: Any, **kwargs: Any) -> None:
-        raise SQLAlchemyError("simulado")
+        raise SQLAlchemyError("simulado\n[SQL: insert ...]")
 
     monkeypatch.setattr("radar.servicos.coleta.gravar_nova_versao", quebra)
     rel = _coletar(fabrica, tmp_path, CSV)
     assert rel.registro.resultado == "falha" and "simulado" in (rel.registro.erro or "")
+    assert "[SQL" not in (rel.registro.erro or "")
     with fabrica() as s:
         assert ultima_versao(s) is None and len(ultimas_coletas(s)) == 1
 

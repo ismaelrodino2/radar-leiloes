@@ -24,7 +24,8 @@ $gatilhos = foreach ($hora in '00:00', '06:00', '12:00', '18:00') {
 }
 
 # Se o PC estava desligado no horario, roda quando ligar (o intervalo de 60 min evita rodadas em sequencia).
-$config = New-ScheduledTaskSettingsSet -StartWhenAvailable
+# Roda tambem na bateria (o padrao do Windows pularia a coleta) e para se passar de 30 minutos.
+$config = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
 
 Register-ScheduledTask -TaskName $nomeTarefa -Action $acao -Trigger $gatilhos -Settings $config -Force | Out-Null
 

@@ -36,7 +36,7 @@ def baixar_csv_caixa(cliente: httpx.Client, destino: Path, url: str = URL_CSV_RS
         raise ErroDownload(
             f"A Caixa respondeu com status {resposta.status_code} (redirecionamento), "
             "provavelmente o bloqueio anti-robô. Tente de novo mais tarde; se já tem um CSV "
-            "salvo, use `radar funil --arquivo <caminho>`.",
+            "salvo, use `uv run python -m radar coletar --arquivo <caminho>`.",
             status_http=resposta.status_code,
         )
     if resposta.status_code != 200:

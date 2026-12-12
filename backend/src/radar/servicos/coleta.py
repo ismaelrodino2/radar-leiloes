@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import (
@@ -42,6 +42,13 @@ class RelatorioColeta:
     registro: RegistroColeta
     ignoradas: int
     duplicados: int
+
+
+def _erro_curto(erro: SQLAlchemyError) -> str:
+    if isinstance(erro, DBAPIError):
+        return f"{type(erro).__name__}: {erro.orig}"
+    primeira = str(erro).splitlines()[0] if str(erro) else ""
+    return f"{type(erro).__name__}: {primeira}"
 
 
 def _gravar_copia(conteudo: bytes, destino: Path) -> None:
@@ -159,7 +166,7 @@ def executar_coleta(
                 ResultadoColeta.FALHA,
                 status_http=status_ok,
                 hash_csv=hash_csv,
-                erro=str(erro),
+                erro=_erro_curto(erro),
                 ignoradas=leitura.ignoradas,
             )
         except SQLAlchemyError:
