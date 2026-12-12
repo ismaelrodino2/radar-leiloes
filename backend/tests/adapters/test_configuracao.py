@@ -66,3 +66,13 @@ def test_percentual_de_itbi_por_cidade_fora_de_0_a_100(tmp_path: Path) -> None:
 
     with pytest.raises(ConfiguracaoInvalida, match="Porto Alegre"):
         carregar_configuracao(_escrever(tmp_path, texto))
+
+
+def test_arquivo_que_nao_e_utf8(tmp_path: Path) -> None:
+    caminho = tmp_path / "preferencias.toml"
+    caminho.write_bytes(TOML_VALIDO.replace("Porto Alegre", "Taquarí").encode("latin-1"))
+
+    with pytest.raises(ConfiguracaoInvalida, match="preferencias.toml") as erro:
+        carregar_configuracao(caminho)
+
+    assert "UTF-8" in str(erro.value)
