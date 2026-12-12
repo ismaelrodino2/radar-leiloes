@@ -52,3 +52,20 @@ def preferencias(**campos: Any) -> Preferencias:
 
 def custos(**campos: Any) -> ParametrosCusto:
     return replace(_CUSTOS_PADRAO, **campos)
+
+
+TITULO = " Lista de Imóveis da Caixa;;Data de geração:;11/12/2026;;;;;;;"
+CABECALHO = (
+    " N° do imóvel;UF;Cidade;Bairro;Endereço;Preço;Valor de avaliação;Desconto;"
+    "Financiamento;Descrição;Modalidade de venda;Link de acesso"
+)
+LINHA_OK = (
+    " 1000000000001 ;RS ;PORTO ALEGRE ;SÃO JOÃO ; RUA EXEMPLO, N. 10 ;150.000,00;"
+    "187.500,00;20.00;Sim;Apartamento, 50.00 de área total, 1 vaga(s) de garagem.;"
+    "Venda Direta Online;"
+    "https://venda-imoveis.caixa.gov.br/sistema/detalhe-imovel.asp?hdnimovel=1000000000001"
+)
+
+
+def montar_csv(*linhas: str) -> bytes:
+    return "\n".join([TITULO, CABECALHO, "", *linhas, ""]).encode("iso-8859-1")
