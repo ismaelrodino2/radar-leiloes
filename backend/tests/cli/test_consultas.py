@@ -41,6 +41,7 @@ def test_coletas_mostra_tentativas(fabrica: sessionmaker[Session], url_teste: st
     assert r.exit_code == 0, r.output
     assert "302" in r.output and "nova versão" in r.output and "falha" in r.output
     assert "Downloads nos últimos 7 dias: 2, bloqueados (3xx): 1" in r.output
+    assert "None" not in r.output
 
 
 def test_historico_mostra_a_queda_de_preco(

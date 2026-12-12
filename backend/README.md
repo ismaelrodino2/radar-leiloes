@@ -30,6 +30,6 @@ powershell -ExecutionPolicy Bypass -File backend\scripts\agendar-coleta.ps1
 
 Para remover: `Unregister-ScheduledTask -TaskName 'radar-leiloes coletar'`
 
-O que precisa estar ligado: o Docker Desktop (configure para iniciar com o Windows) e você logado, porque a tarefa só roda com o usuário logado. Se o PC estava desligado num horário, a tarefa roda quando ele ligar.
+O que precisa estar ligado: o Docker Desktop (configure para iniciar com o Windows) e você logado, porque a tarefa só roda com o usuário logado. Se o PC estava desligado num horário, a tarefa roda quando ele ligar. Ela também roda com o notebook na bateria, e é encerrada se passar de 30 minutos.
 
 O log fica em `dados/logs/coleta.log`.

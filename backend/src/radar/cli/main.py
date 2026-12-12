@@ -94,13 +94,21 @@ def _abrir_banco() -> sessionmaker[Session]:
 
 
 @contextmanager
-def _erros_de_banco() -> Iterator[None]:
+def _erros_de_banco(prefixo: str | None = None) -> Iterator[None]:
+    """Traduz erros de ambiente e de banco; com `prefixo`, a linha de erro começa com ele."""
+
+    def falhar(mensagem: str) -> typer.Exit:
+        if prefixo is None:
+            return _falhar(mensagem)
+        typer.echo(f"{prefixo} · erro: {mensagem}", err=True)
+        return typer.Exit(code=1)
+
     try:
         yield
     except AmbienteInvalido as erro:
-        raise _falhar(str(erro)) from erro
+        raise falhar(str(erro)) from erro
     except SQLAlchemyError as erro:
-        raise _falhar(MENSAGEM_BANCO) from erro
+        raise falhar(MENSAGEM_BANCO) from erro
 
 
 @app.command()
@@ -112,7 +120,7 @@ def coletar(
 ) -> None:
     """Baixa o CSV da Caixa (RS), grava a versão nova no banco e atualiza o histórico."""
     agora = datetime.now(UTC)
-    console = Console()
+    console = Console(soft_wrap=True)
     prefixo = formatar_horario(agora)
 
     def obter_csv() -> bytes:
@@ -122,7 +130,7 @@ def coletar(
             destino = baixar_csv_caixa(cliente, dados_dir / "caixa" / "Lista_imoveis_RS.csv")
         return destino.read_bytes()
 
-    with _erros_de_banco():
+    with _erros_de_banco(prefixo):
         ambiente = carregar_ambiente()
         fabrica = criar_fabrica(criar_engine(ambiente.database_url))
         try:
@@ -190,9 +198,9 @@ def coletas(
             r.origem.value,
             ROTULO_RESULTADO[r.resultado],
             _ou_traco(r.status_http),
-            str(r.entraram),
-            str(r.sairam),
-            str(r.alterados),
+            _ou_traco(r.entraram),
+            _ou_traco(r.sairam),
+            _ou_traco(r.alterados),
             escape(r.erro[:80]) if r.erro else "—",
         )
     Console().print(tabela)
