@@ -1,0 +1,191 @@
+"""Consultas e gravações no banco. Nada aqui dá commit: quem chama controla a transação."""
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from radar.adapters.banco.modelos import (
+    ColetaModelo,
+    HistoricoImovelModelo,
+    ImovelModelo,
+    VersaoCsvModelo,
+)
+from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, VersaoCsv
+from radar.core.historico import Diferencas, EventoHistorico, RegistroHistorico
+from radar.core.imovel import Imovel, Modalidade
+
+_CAMPOS_IMOVEL = (
+    "uf",
+    "cidade",
+    "bairro",
+    "endereco",
+    "preco",
+    "avaliacao",
+    "desconto",
+    "aceita_financiamento",
+    "descricao",
+    "link",
+)
+
+
+def _campos(imovel: Imovel) -> dict[str, Any]:
+    campos: dict[str, Any] = {nome: getattr(imovel, nome) for nome in _CAMPOS_IMOVEL}
+    campos["modalidade"] = imovel.modalidade.value
+    return campos
+
+
+def _para_imovel(modelo: ImovelModelo | HistoricoImovelModelo) -> Imovel:
+    return Imovel(
+        numero=modelo.numero,
+        modalidade=Modalidade(modelo.modalidade),
+        **{nome: getattr(modelo, nome) for nome in _CAMPOS_IMOVEL},
+    )
+
+
+def ultima_versao(sessao: Session) -> VersaoCsv | None:
+    modelo = sessao.scalars(
+        select(VersaoCsvModelo).order_by(
+            VersaoCsvModelo.criada_em.desc(), VersaoCsvModelo.id.desc()
+        )
+    ).first()
+    if modelo is None:
+        return None
+    return VersaoCsv(
+        hash=modelo.hash,
+        data_geracao=modelo.data_geracao,
+        arquivo=modelo.arquivo,
+        criada_em=modelo.criada_em,
+    )
+
+
+def imoveis_ativos(sessao: Session) -> dict[str, Imovel]:
+    modelos = sessao.scalars(select(ImovelModelo).where(ImovelModelo.saiu_em.is_(None)))
+    return {m.numero: _para_imovel(m) for m in modelos}
+
+
+def numeros_fora_da_lista(sessao: Session) -> set[str]:
+    return set(sessao.scalars(select(ImovelModelo.numero).where(ImovelModelo.saiu_em.is_not(None))))
+
+
+def gravar_nova_versao(sessao: Session, versao: VersaoCsv, diferencas: Diferencas) -> None:
+    quando = versao.criada_em
+    modelo_versao = VersaoCsvModelo(
+        hash=versao.hash,
+        data_geracao=versao.data_geracao,
+        arquivo=versao.arquivo,
+        criada_em=quando,
+    )
+    sessao.add(modelo_versao)
+    sessao.flush()
+
+    def registrar(numero: str, campos: dict[str, Any], evento: EventoHistorico) -> None:
+        sessao.add(
+            HistoricoImovelModelo(
+                numero=numero,
+                versao_id=modelo_versao.id,
+                registrado_em=quando,
+                evento=evento.value,
+                **campos,
+            )
+        )
+
+    for imovel in diferencas.novos:
+        campos = _campos(imovel)
+        sessao.add(
+            ImovelModelo(
+                numero=imovel.numero,
+                primeiro_visto_em=quando,
+                atualizado_em=quando,
+                saiu_em=None,
+                **campos,
+            )
+        )
+        sessao.flush()
+        registrar(imovel.numero, campos, EventoHistorico.ENTROU)
+
+    for imoveis, evento in (
+        (diferencas.voltaram, EventoHistorico.VOLTOU),
+        (diferencas.alterados, EventoHistorico.MUDOU),
+    ):
+        for imovel in imoveis:
+            modelo = sessao.get(ImovelModelo, imovel.numero)
+            assert modelo is not None
+            campos = _campos(imovel)
+            for nome, valor in campos.items():
+                setattr(modelo, nome, valor)
+            modelo.atualizado_em = quando
+            modelo.saiu_em = None
+            registrar(imovel.numero, campos, evento)
+
+    for numero in diferencas.sairam:
+        modelo = sessao.get(ImovelModelo, numero)
+        assert modelo is not None
+        modelo.saiu_em = quando
+        modelo.atualizado_em = quando
+        registrar(numero, _campos(_para_imovel(modelo)), EventoHistorico.SAIU)
+    sessao.flush()
+
+
+def registrar_coleta(sessao: Session, registro: RegistroColeta) -> None:
+    sessao.add(
+        ColetaModelo(
+            iniciada_em=registro.iniciada_em,
+            origem=registro.origem.value,
+            resultado=registro.resultado.value,
+            status_http=registro.status_http,
+            hash_csv=registro.hash_csv,
+            entraram=registro.entraram,
+            sairam=registro.sairam,
+            alterados=registro.alterados,
+            erro=registro.erro,
+        )
+    )
+    sessao.flush()
+
+
+def ultima_tentativa_download(sessao: Session) -> datetime | None:
+    return sessao.scalars(
+        select(ColetaModelo.iniciada_em)
+        .where(ColetaModelo.origem == OrigemColeta.DOWNLOAD.value)
+        .order_by(ColetaModelo.iniciada_em.desc())
+    ).first()
+
+
+def ultimas_coletas(sessao: Session, limite: int = 20) -> list[RegistroColeta]:
+    modelos = sessao.scalars(
+        select(ColetaModelo)
+        .order_by(ColetaModelo.iniciada_em.desc(), ColetaModelo.id.desc())
+        .limit(limite)
+    )
+    return [
+        RegistroColeta(
+            iniciada_em=m.iniciada_em,
+            origem=OrigemColeta(m.origem),
+            resultado=ResultadoColeta(m.resultado),
+            status_http=m.status_http,
+            hash_csv=m.hash_csv,
+            entraram=m.entraram,
+            sairam=m.sairam,
+            alterados=m.alterados,
+            erro=m.erro,
+        )
+        for m in modelos
+    ]
+
+
+def historico_do_imovel(sessao: Session, numero: str) -> list[RegistroHistorico]:
+    modelos = sessao.scalars(
+        select(HistoricoImovelModelo)
+        .where(HistoricoImovelModelo.numero == numero)
+        .order_by(HistoricoImovelModelo.registrado_em, HistoricoImovelModelo.id)
+    )
+    return [
+        RegistroHistorico(
+            registrado_em=m.registrado_em,
+            evento=EventoHistorico(m.evento),
+            imovel=_para_imovel(m),
+        )
+        for m in modelos
+    ]
