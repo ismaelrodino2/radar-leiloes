@@ -13,9 +13,11 @@ $pastaLogs = Join-Path $raiz 'dados\logs'
 New-Item -ItemType Directory -Force -Path $pastaLogs | Out-Null
 $log = Join-Path $pastaLogs 'coleta.log'
 
-$comando = "`$env:PYTHONUTF8='1'; Set-Location '$backend'; & '$uv' run python -m radar coletar *>> '$log'"
-$acao = New-ScheduledTaskAction -Execute 'powershell.exe' `
-    -Argument "-NoProfile -WindowStyle Hidden -Command `"$comando`""
+# cmd.exe anexa os bytes UTF-8 do Python direto no log (o redirecionamento do PowerShell 5.1 gravaria UTF-16).
+$comando = "`$env:PYTHONUTF8='1'; Set-Location '$backend'; cmd.exe /c '`"$uv`" run python -m radar coletar >> `"$log`" 2>&1'"
+$aspas = [string][char]34
+$argumento = '-NoProfile -WindowStyle Hidden -Command ' + $aspas + $comando.Replace($aspas, '\' + $aspas) + $aspas
+$acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argumento
 
 $gatilhos = foreach ($hora in '00:00', '06:00', '12:00', '18:00') {
     New-ScheduledTaskTrigger -Daily -At $hora
