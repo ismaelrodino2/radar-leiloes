@@ -85,7 +85,7 @@ backend/
 
 - [ ] **Step 1: Escrever o workflow**
 
-`backend.yml`: dispara em `push` e `pull_request`; `runs-on: ubuntu-latest`; `defaults.run.working-directory: backend`; serviço `postgres:18` com `POSTGRES_USER: radar`, `POSTGRES_PASSWORD: radar-ci`, `POSTGRES_DB: radar_teste`, porta 5432 e health check `pg_isready`; `astral-sh/setup-uv` com cache; passos `uv sync --locked`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src tests`, `uv run pytest`. Variáveis do job: `RADAR_DATABASE_URL` e `RADAR_DATABASE_URL_TESTE`, as duas `postgresql+psycopg://radar:radar-ci@localhost:5432/radar_teste` (a senha do CI não é segredo: o banco só existe dentro do job).
+`backend.yml`: dispara em `push` e `pull_request`; `runs-on: ubuntu-latest`; `defaults.run.working-directory: backend`; serviço `postgres:18` com `POSTGRES_USER: radar`, `POSTGRES_PASSWORD: radar-ci`, `POSTGRES_DB: radar_teste`, porta 5432 e health check `pg_isready`; `astral-sh/setup-uv` com cache; passos `uv sync --locked`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src tests`, `uv run pytest`. Variáveis do job: `RADAR_DATABASE_URL` e `RADAR_DATABASE_URL_TESTE`, as duas `postgresql+pg8000://radar:radar-ci@localhost:5432/radar_teste` (driver pg8000, ver plano 2) (a senha do CI não é segredo: o banco só existe dentro do job).
 
 - [ ] **Step 2: Escrever o pre-commit**
 
@@ -354,7 +354,7 @@ git commit -m "feat: single-row configuration table and active-property evaluati
   - `perfil NOME`: aplica o perfil (mantém `area_minima_m2`). Saída: `"Perfil agressivo aplicado: 0 regras ligadas, folga de 10%."`
   - `regra NOME (--ligar | --desligar)`: muda um switch. Saída: `"Regra gravame desligada (perfil equilibrado, alterado)."`
   - `configuracao`: mostra preferências, custos (rotulados "parâmetro seu"), perfil (com "(alterado)" quando for o caso), cada regra com "ligada"/"desligada", folga e área mínima.
-  - `funil [--arquivo PATH] [--config PATH]`: sem `--config`, usa a configuração do banco; com `--config`, usa o TOML e as regras do banco (ou Conservador, se o banco não tiver). Novas colunas: "Alertas" (regras desligadas que acharam algo, em vermelho) e "Informativos". A sobra de quem `so_pela_folga` sai em vermelho com "cabe só pela folga". O preço de Leilão SFI sai como `"R$ 150.000,00 (lance mínimo)"`.
+  - `funil [--arquivo PATH] [--config PATH]`: sem `--arquivo`, lê os imóveis e a configuração do banco; com `--config`, troca só preferências e custos pelo TOML (as regras continuam as do banco, ou Conservador se o banco não tiver). Com `--arquivo`, não usa o banco nem a rede (como no plano 2): preferências e custos do TOML (`--config`, padrão `backend/preferencias.toml`) e regras do Conservador. Assim os testes com `--arquivo` não dependem do banco de uso. Novas colunas: "Alertas" (regras desligadas que acharam algo, em vermelho) e "Informativos". A sobra de quem `so_pela_folga` sai em vermelho com "cabe só pela folga". O preço de Leilão SFI sai como `"R$ 150.000,00 (lance mínimo)"`.
 
 - [ ] **Step 1: Escrever os testes que falham**
 
@@ -412,6 +412,30 @@ No `README.md` do backend e no `AGENTS.md`: `configurar`, `perfil`, `regra` e `c
 ```bash
 git add backend/src/radar/cli backend/tests/cli backend/README.md AGENTS.md
 git commit -m "feat(cli): configure, profile and rule commands; funnel shows alerts and informative findings"
+```
+
+---
+
+### Task 6: CSV mais antigo que a última versão não reescreve o histórico
+
+Achado da revisão final do plano 2: `coletar --arquivo` com um CSV mais antigo que a última versão gravada vira uma versão nova datada de agora e cria eventos falsos (`saiu`, `mudou`, `voltou`), que se desfazem no próximo download. O e-mail do plano 8 lê esse histórico, então isso precisa entrar antes dele.
+
+**Files:**
+- Modify: `backend/src/radar/core/coleta.py`, `backend/src/radar/servicos/coleta.py`
+- Test: `backend/tests/core/test_coleta.py`, `backend/tests/servicos/test_coleta.py`
+
+**Interfaces:**
+- Produces: `data_geracao_anterior(nova: str | None, ultima: str | None) -> bool` em `core/coleta.py`: `True` só quando as duas datas são `dd/mm/aaaa` válidas e `nova` é anterior a `ultima`; data ausente ou num formato inesperado → `False` (na dúvida, não bloqueia).
+- `executar_coleta`, depois de ler o CSV e antes de gravar a cópia: se `data_geracao_anterior(leitura.data_geracao, ultima.data_geracao)`, registra `falha` com o erro `"CSV gerado em <nova>, mais antigo que a última versão (<ultima>); nada foi alterado"` e não muda nenhum imóvel. Vale para download e para arquivo. A mesma data (arquivo regerado no mesmo dia) continua aceita.
+
+- [ ] **Step 1: Testes que falham**: no core, datas anterior, igual, posterior, ausente e fora do formato; no serviço, coletar `montar_csv(LINHA_OK)` com a data `12/12/2026` e depois o mesmo CSV com `11/12/2026` e outro imóvel → `falha` com "mais antigo", e os ativos continuam os da primeira coleta.
+- [ ] **Step 2: Rodar e ver falhar.**
+- [ ] **Step 3: Implementar.**
+- [ ] **Step 4: Rodar tudo (pytest, ruff, format, mypy) e commitar**
+
+```bash
+git add backend/src/radar/core/coleta.py backend/src/radar/servicos/coleta.py backend/tests/core/test_coleta.py backend/tests/servicos/test_coleta.py
+git commit -m "fix(servicos): refuse a CSV older than the latest stored version"
 ```
 
 ---
