@@ -1,7 +1,7 @@
 [project]
 name = "radar"
 version = "0.1.0"
-description = "Add your description here"
+description = "Radar de imóveis da Caixa (RS): coleta o CSV oficial e aplica um funil determinístico"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [

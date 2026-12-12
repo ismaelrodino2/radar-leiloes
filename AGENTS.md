@@ -34,4 +34,6 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 
 - O HTML de detalhe da Caixa vem em encoding latino. Decodifique explicitamente em vez de assumir UTF-8.
 - A matrícula em PDF da Caixa é escaneada, só imagem. Extrair o texto direto devolve vazio, então use OCR (Tesseract em português).
+- O CSV real da Caixa começa com uma linha em branco antes do título (o leitor já trata isso).
+- Baixar o CSV duas vezes seguidas, em pouco tempo, devolveu um redirecionamento HTTP 302 (provável bloqueio anti-robô). Evite downloads repetidos e, ao testar, use `--arquivo` com o arquivo já salvo.
 
