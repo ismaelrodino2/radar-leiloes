@@ -270,7 +270,7 @@ Mudar preferências, perfil ou switches recalcula os estados sem nova coleta. "V
 
 - O repositório é público e os dados coletados ficam em `dados/`. Por isso, os testes não usam arquivos reais copiados.
 - Os exemplos versionados (linhas de CSV, texto de página, texto de edital) são escritos à mão, imitando a estrutura e o vocabulário reais, com ids, endereços e valores trocados e sem nenhum nome ou CPF.
-- O plano 4 começa com uma fase só de captura: a extensão envia o texto e o servidor só guarda. O parser é escrito depois, olhando os textos reais guardados em `dados/` e testado com os exemplos escritos à mão.
+- O plano 5 começa com uma fase só de captura: a extensão envia o texto e o servidor só guarda. O parser é escrito depois, olhando os textos reais guardados em `dados/` e testado com os exemplos escritos à mão.
 - Um teste opcional, fora do CI, pode rodar o parser sobre os textos reais em `dados/`.
 
 ## 15. Ordem dos planos **[proposta]**
@@ -280,19 +280,20 @@ Cada plano é curto e termina com algo que roda.
 1. **Ponta a ponta no terminal** [decisão do autor]: baixar o CSV, ler, aplicar a etapa 1 com preferências fixas em arquivo e listar no terminal.
 2. **Banco e histórico:** Postgres, versões do CSV por hash, histórico de preço, saída da lista, coleta agendada.
 3. **Caixa necessário completo, perfis e switches** da etapa 1, com preferências no banco.
-4. **API e extensão mínima:** token local, fila, play no popup, visita em aba de fundo, envio do texto; parser da página e regras da etapa 2 no servidor.
-5. **Matrícula e edital:** downloads, texto do edital, datas do leilão.
-6. **Página do Radar:** lista, detalhe, configurações, anotações e acompanhamento.
-7. **E-mail:** diário e sob demanda; teste do link "Abrir o Radar".
-8. **IA I:** OCR, `DocumentAnalyzer`, extração da matrícula, regras alimentadas pela IA.
-9. **IA II:** LangGraph com checagem de confiança, comparação Ollama e API, evals no LangSmith.
+4. **Servidor MCP só de leitura** [decisão do autor]: poucas ferramentas de consulta ao banco do radar (imóveis que cabem no caixa, histórico de preço, últimas coletas), para um assistente de IA responder perguntas como "o que caiu de preço esta semana?". Nunca escreve no banco nem aciona coleta. Reaproveita o `core` e os adapters do banco; o MCP fica numa camada própria, como a `api` e a `cli`.
+5. **API e extensão mínima:** token local, fila, play no popup, visita em aba de fundo, envio do texto; parser da página e regras da etapa 2 no servidor.
+6. **Matrícula e edital:** downloads, texto do edital, datas do leilão.
+7. **Página do Radar:** lista, detalhe, configurações, anotações e acompanhamento.
+8. **E-mail:** diário e sob demanda; teste do link "Abrir o Radar".
+9. **IA I:** OCR, `DocumentAnalyzer`, extração da matrícula, regras alimentadas pela IA.
+10. **IA II:** LangGraph com checagem de confiança, comparação Ollama e API, evals no LangSmith.
 
 ## 16. Fica para depois
 
 - Conectores de leiloeiros, um por plataforma, seguindo as mesmas regras de navegação. O botão "Dê seu lance" da Caixa já revela quais plataformas aparecem.
 - Estimativa automática do valor de mercado.
 - Login, multiusuário, deploy, push, WhatsApp pela API oficial da Meta.
-- RAG com pgvector, chat no painel e servidor MCP.
+- RAG com pgvector e chat no painel. Um MCP que escreve (anotar, disparar coleta) também fica para depois; o de leitura é o plano 4.
 - Nome público (não pode usar "Caixa" nem o nome de um concorrente).
 
 ## 17. Deixado para quem constrói
@@ -301,7 +302,7 @@ Cada plano é curto e termina com algo que roda.
 - Biblioteca de PDF para o edital e de HTML/texto para o parser.
 - Como agendar no Windows (agendador do sistema ou agendador dentro do processo).
 - Intervalo exato entre visitas (alguns segundos) e tempo máximo de espera por página.
-- Layout visual da extensão; o design system é decidido no plano 6.
+- Layout visual da extensão; o design system é decidido no plano 7.
 - Formato do token local e da configuração da extensão.
 
 ## 18. Riscos
