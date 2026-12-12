@@ -28,9 +28,22 @@ class LeituraCsv:
 def ler_numero_br(texto: str) -> Decimal:
     limpo = texto.strip().replace(".", "").replace(",", ".")
     try:
-        return Decimal(limpo)
+        numero = Decimal(limpo)
     except InvalidOperation:
         raise ValueError(f"número inválido: {texto!r}") from None
+    if not numero.is_finite():
+        raise ValueError(f"número inválido: {texto!r}")
+    return numero
+
+
+def _ler_decimal(texto: str) -> Decimal:
+    try:
+        numero = Decimal(texto)
+    except InvalidOperation:
+        raise ValueError(f"número inválido: {texto!r}") from None
+    if not numero.is_finite():
+        raise ValueError(f"número inválido: {texto!r}")
+    return numero
 
 
 def modalidade_de_texto(texto: str) -> Modalidade:
@@ -55,7 +68,7 @@ def _converter(campos: list[str]) -> Imovel:
         endereco=c[4],
         preco=ler_numero_br(c[5]),
         avaliacao=ler_numero_br(c[6]),
-        desconto=Decimal(c[7]),
+        desconto=_ler_decimal(c[7]),
         aceita_financiamento=c[8] == "Sim",
         descricao=c[9],
         modalidade=modalidade_de_texto(c[10]),

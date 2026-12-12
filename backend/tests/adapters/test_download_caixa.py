@@ -10,6 +10,9 @@ from radar.adapters.download_caixa import (
     baixar_csv_caixa,
     criar_cliente,
 )
+from tests.fabricas import LINHA_OK, montar_csv
+
+CSV_BOM = montar_csv(LINHA_OK)
 
 
 def _cliente(handler: httpx.MockTransport) -> httpx.Client:
@@ -17,13 +20,13 @@ def _cliente(handler: httpx.MockTransport) -> httpx.Client:
 
 
 def test_grava_o_csv_e_cria_pastas(tmp_path: Path) -> None:
-    cliente = _cliente(httpx.MockTransport(lambda r: httpx.Response(200, content=b"Lista;...")))
+    cliente = _cliente(httpx.MockTransport(lambda r: httpx.Response(200, content=CSV_BOM)))
     destino = tmp_path / "caixa" / "Lista_imoveis_RS.csv"
 
     resultado = baixar_csv_caixa(cliente, destino)
 
     assert resultado == destino
-    assert destino.read_bytes() == b"Lista;..."
+    assert destino.read_bytes() == CSV_BOM
     assert not destino.with_suffix(".csv.tmp").exists()
 
 
@@ -32,7 +35,7 @@ def test_envia_user_agent_identificavel(tmp_path: Path) -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         vistas.append(request)
-        return httpx.Response(200, content=b"Lista;...")
+        return httpx.Response(200, content=CSV_BOM)
 
     baixar_csv_caixa(_cliente(httpx.MockTransport(handler)), tmp_path / "a.csv")
 
@@ -68,8 +71,9 @@ def test_redirecionamento_e_erro(tmp_path: Path) -> None:
     resposta = httpx.Response(302, headers={"Location": "https://outro.example/x"})
     cliente = _cliente(httpx.MockTransport(lambda r: resposta))
 
-    with pytest.raises(ErroDownload, match="302"):
+    with pytest.raises(ErroDownload, match="302") as info:
         baixar_csv_caixa(cliente, tmp_path / "a.csv")
+    assert "--arquivo" in str(info.value)
 
 
 def test_falha_de_rede(tmp_path: Path) -> None:
@@ -78,3 +82,16 @@ def test_falha_de_rede(tmp_path: Path) -> None:
 
     with pytest.raises(ErroDownload, match="sem rede"):
         baixar_csv_caixa(_cliente(httpx.MockTransport(handler)), tmp_path / "a.csv")
+
+
+@pytest.mark.parametrize("corpo", [b"", b"  \r\n ", b"Service Unavailable"])
+def test_corpo_que_nao_e_o_csv_mantem_arquivo_anterior(tmp_path: Path, corpo: bytes) -> None:
+    destino = tmp_path / "a.csv"
+    destino.write_bytes(b"antigo")
+    cliente = _cliente(httpx.MockTransport(lambda r: httpx.Response(200, content=corpo)))
+
+    with pytest.raises(ErroDownload):
+        baixar_csv_caixa(cliente, destino)
+
+    assert destino.read_bytes() == b"antigo"
+    assert not destino.with_suffix(".csv.tmp").exists()
