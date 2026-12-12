@@ -1,0 +1,44 @@
+from pathlib import Path
+
+import pytest
+
+from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
+
+VARS = ("RADAR_DATABASE_URL", "RADAR_DATABASE_URL_TESTE", "RADAR_INTERVALO_MINIMO_MINUTOS")
+URL = "postgresql+pg8000://u:s@127.0.0.1:5432/radar"
+
+
+@pytest.fixture(autouse=True)
+def _limpa_ambiente(monkeypatch: pytest.MonkeyPatch) -> None:
+    for nome in VARS:
+        monkeypatch.delenv(nome, raising=False)
+
+
+def test_le_o_arquivo_env(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text(f"RADAR_DATABASE_URL={URL}\n", encoding="utf-8")
+    amb = carregar_ambiente(env)
+    assert amb.database_url == URL
+    assert amb.database_url_teste is None
+    assert amb.intervalo_minimo_minutos == 60
+
+
+def test_variavel_de_ambiente_vence_o_arquivo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = tmp_path / ".env"
+    env.write_text("RADAR_DATABASE_URL=do-arquivo\n", encoding="utf-8")
+    monkeypatch.setenv("RADAR_DATABASE_URL", "do-ambiente")
+    assert carregar_ambiente(env).database_url == "do-ambiente"
+
+
+def test_sem_url_do_banco_explica_o_que_fazer(tmp_path: Path) -> None:
+    with pytest.raises(AmbienteInvalido, match=r"RADAR_DATABASE_URL.*\.env\.example"):
+        carregar_ambiente(tmp_path / "nao-existe.env")
+
+
+def test_intervalo_zero_e_invalido(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RADAR_DATABASE_URL", "x")
+    monkeypatch.setenv("RADAR_INTERVALO_MINIMO_MINUTOS", "0")
+    with pytest.raises(AmbienteInvalido, match="RADAR_INTERVALO_MINIMO_MINUTOS"):
+        carregar_ambiente(tmp_path / "nao-existe.env")

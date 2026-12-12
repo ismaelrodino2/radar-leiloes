@@ -5,8 +5,12 @@ description = "Radar de imóveis da Caixa (RS): coleta o CSV oficial e aplica um
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "alembic>=1.20.1",
     "httpx>=0.29.0",
+    "pg8000>=1.31.8",
     "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.1.10",
     "typer>=0.29.3",
 ]
 
