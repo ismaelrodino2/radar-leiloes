@@ -67,5 +67,5 @@ Fontes futuras: sites de leiloeiros (judicial e extrajudicial). Vários rodam na
 
 ## 9. Objetivos pessoais
 - Aprender Python (nunca usei) e aplicar conceitos de engenharia de IA.
-- Aprender a usar o BMad Method para organizar o trabalho com IA.
+- Aprender a usar o Superpowers (brainstorming, planos, TDD e subagentes) para organizar o trabalho com IA.
 - Ter um projeto de portfólio com stack de mercado.
