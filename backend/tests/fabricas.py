@@ -69,3 +69,24 @@ LINHA_OK = (
 
 def montar_csv(*linhas: str) -> bytes:
     return "\n".join([TITULO, CABECALHO, "", *linhas, ""]).encode("iso-8859-1")
+
+
+TOML_VALIDO = """\
+[preferencias]
+caixa_disponivel = 61000
+cidades = ["Porto Alegre"]
+preco_minimo = 100000
+preco_maximo = 200000
+desconto_minimo = 10
+financiar = true
+percentual_financiado = 80
+
+[custos]
+itbi_percentual_padrao = 2
+registro_percentual = 1.5
+comissao_leiloeiro_percentual = 5
+manutencao_mensal = 400
+
+[custos.itbi_por_cidade]
+"Porto Alegre" = 3
+"""
