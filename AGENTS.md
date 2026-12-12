@@ -18,8 +18,9 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 
 ## Rodando e verificando
 
-- Backend (rodar em `backend/`): `uv sync`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src tests` e `uv run radar funil [--arquivo CAMINHO]` (baixa o CSV da Caixa para `dados/caixa/` e lista quem passa na etapa 1; as preferências ficam em `backend/preferencias.toml`).
-- TODO, porque ainda não existem: frontend/extensão (Next.js com TypeScript), Postgres via Docker Compose, `pre-commit` e CI. Os comandos reais serão confirmados quando existirem.
+- Backend (rodar em `backend/`, sempre com `python -m`, porque o Windows deste PC bloqueia os `.exe`): `uv sync`, `uv run python -m pytest`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run python -m mypy src tests`, `uv run python -m alembic upgrade head` e `uv run python -m radar ...` com `coletar [--arquivo CAMINHO]` (baixa o CSV da Caixa e grava a versão no banco), `funil [--arquivo CAMINHO]` (lista quem passa na etapa 1; sem `--arquivo`, lê o banco), `coletas` e `historico NUMERO`. As preferências ficam em `backend/preferencias.toml`.
+- Os testes de banco precisam de `docker compose up -d` (na raiz) e de `RADAR_DATABASE_URL_TESTE` no `.env`; sem ela, são pulados.
+- TODO, porque ainda não existem: frontend/extensão (Next.js com TypeScript), `pre-commit` e CI. Os comandos reais serão confirmados quando existirem.
 
 ## Convenções que diferem do padrão
 
@@ -37,4 +38,5 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 - A matrícula em PDF da Caixa é escaneada, só imagem. Extrair o texto direto devolve vazio, então use OCR (Tesseract em português).
 - O CSV real da Caixa começa com uma linha em branco antes do título (o leitor já trata isso).
 - Baixar o CSV duas vezes seguidas, em pouco tempo, devolveu um redirecionamento HTTP 302 (provável bloqueio anti-robô). Evite downloads repetidos e, ao testar, use `--arquivo` com o arquivo já salvo.
-
+- O download da Caixa tem intervalo mínimo de 60 minutos entre tentativas, contando as que falharam. Para testar, use `coletar --arquivo`.
+- A DLL do psycopg é bloqueada pelo Windows neste PC, por isso o driver do banco é o pg8000.
