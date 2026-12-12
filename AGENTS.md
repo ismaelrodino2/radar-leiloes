@@ -22,6 +22,7 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 
 ## Convenções que diferem do padrão
 
+- Desenvolvimento com TDD: primeiro o teste, visto falhando, depois o código mínimo que o faz passar. Vale para backend e frontend.
 - `core` (domínio e regras) não importa framework, banco, HTTP nem IA. O I/O fica em `adapters` e o HTTP em `api`.
 - O funil é código determinístico. A IA roda só sobre imóveis que passaram no funil, nunca sobre a lista inteira.
 - LangChain só na camada de modelo, atrás da interface `DocumentAnalyzer`. Nenhum outro módulo importa LangChain.
