@@ -18,7 +18,8 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 
 ## Rodando e verificando
 
-- TODO, porque ainda não há código: o backend usará `uv` (ferramentas via `uv run`), `ruff`, `mypy`, `pytest` e `pre-commit`; o frontend será Next.js com TypeScript; o Postgres rodará via Docker Compose. Os comandos reais serão confirmados no primeiro refresh depois que existirem `pyproject.toml`, `package.json` e o CI.
+- Backend (rodar em `backend/`): `uv sync`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src tests` e `uv run radar funil [--arquivo CAMINHO]` (baixa o CSV da Caixa para `dados/caixa/` e lista quem passa na etapa 1; as preferências ficam em `backend/preferencias.toml`).
+- TODO, porque ainda não existem: frontend/extensão (Next.js com TypeScript), Postgres via Docker Compose, `pre-commit` e CI. Os comandos reais serão confirmados quando existirem.
 
 ## Convenções que diferem do padrão
 

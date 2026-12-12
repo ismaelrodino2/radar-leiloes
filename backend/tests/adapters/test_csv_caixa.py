@@ -73,3 +73,10 @@ def test_linha_vazia_no_fim_nao_conta() -> None:
 def test_arquivo_que_nao_e_o_csv_da_caixa() -> None:
     with pytest.raises(CsvInvalido):
         ler_csv_caixa(b"<html><body>Aguarde</body></html>")
+
+
+def test_csv_real_comeca_com_linha_em_branco() -> None:
+    leitura = ler_csv_caixa(b"\n" + montar_csv(LINHA_OK))
+
+    assert len(leitura.imoveis) == 1
+    assert leitura.data_geracao == "11/12/2026"
