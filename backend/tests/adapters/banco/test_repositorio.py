@@ -5,6 +5,7 @@ from decimal import Decimal
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import (
+    contar_downloads,
     gravar_nova_versao,
     historico_do_imovel,
     imoveis_ativos,
@@ -94,3 +95,20 @@ def test_banco_vazio(fabrica: sessionmaker[Session]) -> None:
         assert ultima_versao(s) is None
         assert ultima_tentativa_download(s) is None
         assert historico_do_imovel(s, "999") == []
+
+
+def test_conta_downloads_e_bloqueios(fabrica: sessionmaker[Session]) -> None:
+    with fabrica.begin() as s:
+        for horas, status in ((1, 302), (2, 200), (200, 302)):  # o de 200 h fica fora da janela
+            registrar_coleta(
+                s,
+                RegistroColeta(
+                    T1 - timedelta(hours=horas),
+                    OrigemColeta.DOWNLOAD,
+                    ResultadoColeta.FALHA,
+                    status_http=status,
+                ),
+            )
+        registrar_coleta(s, RegistroColeta(T1, OrigemColeta.ARQUIVO, ResultadoColeta.NOVA_VERSAO))
+    with fabrica() as s:
+        assert contar_downloads(s, T1 - timedelta(days=7)) == (2, 1)
