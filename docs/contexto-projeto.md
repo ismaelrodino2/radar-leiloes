@@ -40,7 +40,7 @@ Fontes futuras: sites de leiloeiros (judicial e extrajudicial). Vários rodam na
   - `core` (domínio e regras puras, sem framework);
   - `adapters` (fontes de dados, banco, notificação, IA);
   - `api` (FastAPI).
-- **Frontend:** Next.js com TypeScript, consumindo a API do FastAPI (contrato via OpenAPI).
+- **Frontend:** Next.js com TypeScript, Tailwind CSS e shadcn/ui, consumindo a API do FastAPI (contrato via OpenAPI).
 - **Infra:** Docker Compose (Postgres, API, frontend) e GitHub Actions (lint, tipos, testes).
 - **Coleta:** `httpx` com `selectolax` ou BeautifulSoup. Playwright só quando um site exigir. Rate limit e User-Agent identificável.
 - **Notificação:** interface trocável. Primeiro e-mail diário e painel web. Depois web push, e WhatsApp só pela API oficial da Meta quando houver usuários pagantes. Sem Telegram.
