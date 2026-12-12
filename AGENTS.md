@@ -1,9 +1,6 @@
-<!-- bmad:context -->
-<!-- Verificado em 2026-12-11 contra 5c404cc. Gerenciado por bmad-project-context; edições dentro deste bloco são substituídas no refresh. Mantenha o que quiser preservar fora dos marcadores. -->
-
 ## radar-leiloes
 
-Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da Caixa no RS. Ele filtra tudo com regras determinísticas e só depois usa IA nos poucos imóveis que sobram. É um monorepo planejado, com `backend/` em Python (FastAPI) e `frontend/` em Next.js, e ainda não tem código. As decisões de produto, as regras de negócio e a stack estão em `docs/contexto-projeto.md`. O planejamento do BMad vai para `_bmad-output/`.
+Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da Caixa no RS. Ele filtra tudo com regras determinísticas e só depois usa IA nos poucos imóveis que sobram. É um monorepo planejado, com `backend/` em Python (FastAPI) e `frontend/` em Next.js, e ainda não tem código. As decisões de produto, as regras de negócio e a stack estão em `docs/contexto-projeto.md`. O trabalho é organizado com o plugin Superpowers: specs em `docs/superpowers/specs/` e planos em `docs/superpowers/plans/`.
 
 ## Política
 
@@ -17,7 +14,7 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 ## Onde estão as coisas
 
 - Antes de propor stack, fonte de dados ou regra de negócio, leia `docs/contexto-projeto.md`.
-- Brief, PRD, arquitetura e tickets ficam em `_bmad-output/`.
+- Specs (saída do brainstorming) ficam em `docs/superpowers/specs/` e planos de implementação em `docs/superpowers/plans/`.
 
 ## Rodando e verificando
 
@@ -36,4 +33,3 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 - O HTML de detalhe da Caixa vem em encoding latino. Decodifique explicitamente em vez de assumir UTF-8.
 - A matrícula em PDF da Caixa é escaneada, só imagem. Extrair o texto direto devolve vazio, então use OCR (Tesseract em português).
 
-<!-- /bmad:context -->
