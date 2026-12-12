@@ -46,10 +46,11 @@ class _ModeloCustos(BaseModel):
 def carregar_configuracao(caminho: Path) -> tuple[Preferencias, ParametrosCusto]:
     try:
         texto = caminho.read_text(encoding="utf-8")
+    except UnicodeDecodeError as e:
+        raise ConfiguracaoInvalida(f"{caminho}: o arquivo precisa estar em UTF-8") from e
     except OSError as e:
-        raise ConfiguracaoInvalida(
-            f"{caminho}: não foi possível ler o arquivo ({e.strerror})"
-        ) from e
+        motivo = e.strerror or type(e).__name__
+        raise ConfiguracaoInvalida(f"{caminho}: não foi possível ler o arquivo ({motivo})") from e
     try:
         dados = tomllib.loads(texto, parse_float=Decimal)
     except tomllib.TOMLDecodeError as e:
