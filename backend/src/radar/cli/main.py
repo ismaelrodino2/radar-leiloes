@@ -14,7 +14,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
-from radar.adapters.banco.repositorio import imoveis_ativos, ultima_versao
+from radar.adapters.banco.repositorio import (
+    contar_downloads,
+    historico_do_imovel,
+    imoveis_ativos,
+    ultima_versao,
+    ultimas_coletas,
+)
 from radar.adapters.configuracao import ConfiguracaoInvalida, carregar_configuracao
 from radar.adapters.csv_caixa import CsvInvalido, ler_csv_caixa
 from radar.adapters.download_caixa import baixar_csv_caixa, criar_cliente
@@ -72,6 +78,9 @@ def _montar_tabela(aprovados: list[ResultadoEtapa1], data_geracao: str) -> Table
         )
     return tabela
 
+
+AVISO_DESCONTO = "Desconto sobre a avaliação do banco; confira o valor de mercado."
+AVISO_ESTUDO = "Estudo e triagem, não assessoria jurídica nem financeira."
 
 MENSAGEM_BANCO = (
     "Não consegui usar o banco. Confira se ele está no ar (`docker compose up -d`, "
@@ -154,6 +163,76 @@ def coletar(
         raise typer.Exit(code=1)
 
 
+def _ou_traco(valor: object) -> str:
+    return "—" if valor is None else escape(str(valor))
+
+
+@app.command()
+def coletas(
+    limite: Annotated[int, typer.Option(min=1, help="Quantas tentativas mostrar.")] = 20,
+) -> None:
+    """Mostra as últimas tentativas de coleta e quantos downloads foram bloqueados."""
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica() as sessao:
+            registros = ultimas_coletas(sessao, limite)
+            downloads, bloqueados = contar_downloads(sessao, datetime.now(UTC) - timedelta(days=7))
+
+    tabela = Table(title="Últimas coletas")
+    for titulo in ("Horário", "Origem", "Resultado"):
+        tabela.add_column(titulo)
+    for titulo in ("HTTP", "Entraram", "Saíram", "Mudaram"):
+        tabela.add_column(titulo, justify="right")
+    tabela.add_column("Erro")
+    for r in registros:
+        tabela.add_row(
+            formatar_horario(r.iniciada_em),
+            r.origem.value,
+            ROTULO_RESULTADO[r.resultado],
+            _ou_traco(r.status_http),
+            str(r.entraram),
+            str(r.sairam),
+            str(r.alterados),
+            escape(r.erro[:80]) if r.erro else "—",
+        )
+    Console().print(tabela)
+    Console().print(f"Downloads nos últimos 7 dias: {downloads}, bloqueados (3xx): {bloqueados}")
+
+
+@app.command()
+def historico(numero: Annotated[str, typer.Argument(help="Número do imóvel.")]) -> None:
+    """Mostra a história de um imóvel: quando entrou, mudou, saiu ou voltou."""
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica() as sessao:
+            registros = historico_do_imovel(sessao, numero)
+    if not registros:
+        raise _falhar(f"Imóvel {numero} não encontrado no banco.")
+
+    tabela = Table(title=f"Histórico do imóvel {escape(numero)}")
+    for titulo in ("Data", "Evento"):
+        tabela.add_column(titulo)
+    for titulo in ("Preço", "Avaliação", "Desconto"):
+        tabela.add_column(titulo, justify="right", no_wrap=True)
+    tabela.add_column("Modalidade")
+    tabela.add_column("Aceita financiamento")
+    for r in registros:
+        im = r.imovel
+        tabela.add_row(
+            formatar_horario(r.registrado_em),
+            r.evento.value,
+            formatar_reais(im.preco),
+            formatar_reais(im.avaliacao),
+            formatar_percentual(im.desconto),
+            escape(im.modalidade.value),
+            "Sim" if im.aceita_financiamento else "Não",
+        )
+    console = Console()
+    console.print(tabela)
+    console.print(AVISO_DESCONTO)
+    console.print(AVISO_ESTUDO)
+
+
 def _imprimir_funil(
     console: Console,
     imoveis: list[Imovel],
@@ -187,8 +266,8 @@ def _imprimir_funil(
         "para dívidas + 12 meses de manutenção. ITBI, registro, comissão e manutenção são "
         f"parâmetros seus, em {escape(str(config))}."
     )
-    console.print("Desconto sobre a avaliação do banco; confira o valor de mercado.")
-    console.print("Estudo e triagem, não assessoria jurídica nem financeira.")
+    console.print(AVISO_DESCONTO)
+    console.print(AVISO_ESTUDO)
 
 
 @app.command()

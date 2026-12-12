@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from radar.adapters.banco.modelos import (
@@ -189,3 +189,15 @@ def historico_do_imovel(sessao: Session, numero: str) -> list[RegistroHistorico]
         )
         for m in modelos
     ]
+
+
+def contar_downloads(sessao: Session, desde: datetime) -> tuple[int, int]:
+    """Devolve (tentativas de download desde `desde`, quantas com status HTTP 3xx)."""
+    bloqueado = func.count().filter(ColetaModelo.status_http.between(300, 399))
+    linha = sessao.execute(
+        select(func.count(), bloqueado).where(
+            ColetaModelo.origem == OrigemColeta.DOWNLOAD.value,
+            ColetaModelo.iniciada_em >= desde,
+        )
+    ).one()
+    return linha[0], linha[1]
