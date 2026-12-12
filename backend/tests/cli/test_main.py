@@ -1,28 +1,14 @@
 from pathlib import Path
 
-import httpx
-import pytest
-from typer.testing import CliRunner, Result
+from typer.testing import Result
 
-from radar.adapters.download_caixa import criar_cliente
 from radar.cli.main import app
+from tests.cli import AVISO, ENV, _arquivos, runner
 from tests.fabricas import LINHA_OK, TOML_VALIDO, montar_csv
-
-runner = CliRunner()
-ENV = {"COLUMNS": "200"}
-AVISO = "Estudo e triagem, não assessoria jurídica nem financeira."
 
 
 def _invocar(*args: str | Path) -> Result:
     return runner.invoke(app, [str(a) for a in args], env=ENV)
-
-
-def _arquivos(tmp_path: Path, csv: bytes, toml: str = TOML_VALIDO) -> tuple[Path, Path]:
-    arquivo = tmp_path / "lista.csv"
-    arquivo.write_bytes(csv)
-    config = tmp_path / "preferencias.toml"
-    config.write_text(toml, encoding="utf-8")
-    return arquivo, config
 
 
 def test_help_lista_comando_funil() -> None:
@@ -82,53 +68,9 @@ def test_funil_arquivo_inexistente(tmp_path: Path) -> None:
     assert "Erro:" in resultado.output
 
 
-def test_funil_baixa_para_dados_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "radar.cli.main.criar_cliente",
-        lambda: criar_cliente(
-            transport=httpx.MockTransport(
-                lambda r: httpx.Response(200, content=montar_csv(LINHA_OK))
-            )
-        ),
-    )
-    _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
-    resultado = _invocar("funil", "--config", config, "--dados-dir", tmp_path)
-    assert resultado.exit_code == 0, resultado.output
-    assert (tmp_path / "caixa" / "Lista_imoveis_RS.csv").exists()
-
-
-def test_funil_erro_de_download(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "radar.cli.main.criar_cliente",
-        lambda: criar_cliente(transport=httpx.MockTransport(lambda r: httpx.Response(500))),
-    )
-    _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
-    resultado = _invocar("funil", "--config", config, "--dados-dir", tmp_path)
-    assert resultado.exit_code == 1
-    assert "Erro:" in resultado.output
-
-
 def test_funil_arquivo_e_uma_pasta(tmp_path: Path) -> None:
     _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
     resultado = _invocar("funil", "--arquivo", tmp_path, "--config", config)
-    assert resultado.exit_code == 1
-    assert "Erro:" in resultado.output
-    assert "Traceback" not in resultado.output
-
-
-def test_funil_dados_dir_e_um_arquivo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "radar.cli.main.criar_cliente",
-        lambda: criar_cliente(
-            transport=httpx.MockTransport(
-                lambda r: httpx.Response(200, content=montar_csv(LINHA_OK))
-            )
-        ),
-    )
-    _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
-    arquivo_comum = tmp_path / "nao_e_pasta"
-    arquivo_comum.write_text("x", encoding="utf-8")
-    resultado = _invocar("funil", "--config", config, "--dados-dir", arquivo_comum)
     assert resultado.exit_code == 1
     assert "Erro:" in resultado.output
     assert "Traceback" not in resultado.output
