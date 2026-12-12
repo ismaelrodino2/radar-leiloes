@@ -1,0 +1,21 @@
+services:
+  banco:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: radar
+      POSTGRES_DB: radar
+      POSTGRES_PASSWORD: ${RADAR_DB_SENHA:?defina RADAR_DB_SENHA no .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - radar-pg:/var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U radar"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  radar-pg:

@@ -4,9 +4,9 @@
 
 **Goal:** `radar coletar` baixa o CSV da Caixa (no máximo uma tentativa por hora), grava cada versão nova num Postgres local, mantém o histórico de cada imóvel (entrou, mudou, saiu, voltou) e registra toda tentativa de download; o Agendador do Windows roda isso 4 vezes por dia, e `radar funil` passa a ler do banco.
 
-**Architecture:** O `core` ganha duas regras puras: comparar a lista nova com a do banco (`comparar_listas`) e decidir se já pode baixar de novo (`proximo_download_liberado`). Os `adapters` ganham o banco (SQLAlchemy 2.0 + Alembic + psycopg) e a leitura do `.env` (pydantic-settings). Uma camada nova, `servicos`, orquestra uma coleta: obter o CSV, calcular o hash, comparar, gravar e registrar a tentativa. A `cli` só chama o serviço e imprime. O Postgres roda no Docker Compose, na raiz do repositório.
+**Architecture:** O `core` ganha duas regras puras: comparar a lista nova com a do banco (`comparar_listas`) e decidir se já pode baixar de novo (`proximo_download_liberado`). Os `adapters` ganham o banco (SQLAlchemy 2.0 + Alembic + pg8000) e a leitura do `.env` (pydantic-settings). Uma camada nova, `servicos`, orquestra uma coleta: obter o CSV, calcular o hash, comparar, gravar e registrar a tentativa. A `cli` só chama o serviço e imprime. O Postgres roda no Docker Compose, na raiz do repositório.
 
-**Tech Stack:** o do plano 1 mais SQLAlchemy 2.0, Alembic, `psycopg[binary]` (v3), `pydantic-settings`, PostgreSQL 18 em Docker Compose, Agendador de Tarefas do Windows.
+**Tech Stack:** o do plano 1 mais SQLAlchemy 2.0, Alembic, `pg8000`, `pydantic-settings`, PostgreSQL 18 em Docker Compose, Agendador de Tarefas do Windows.
 
 **Spec:** `docs/superpowers/specs/2026-12-12-radar-leiloes-design.md` (seções 6, 7 "Etapa 1", 8.5 "Saiu da lista", 13 e 15, item 2).
 
@@ -22,7 +22,7 @@
 ## Global Constraints
 
 - TDD em toda tarefa: o teste primeiro, visto falhando, depois o código mínimo.
-- `radar.core` importa só a biblioteca padrão. SQLAlchemy, Alembic, psycopg e pydantic-settings ficam em `radar.adapters`; `radar.servicos` pode importar `core` e `adapters`; a `cli` pode importar tudo. Nada importa a `cli`.
+- `radar.core` importa só a biblioteca padrão. SQLAlchemy, Alembic, pg8000 e pydantic-settings ficam em `radar.adapters`; `radar.servicos` pode importar `core` e `adapters`; a `cli` pode importar tudo. Nada importa a `cli`.
 - Dinheiro e percentuais em `Decimal`. No banco, colunas `Numeric` **sem precisão nem escala** (o `numeric` livre do Postgres), para o valor voltar idêntico ao do CSV.
 - Horários sempre com fuso: grave em UTC (`datetime.now(UTC)`) em colunas `DateTime(timezone=True)`; mostre no terminal no horário local (`.astimezone()`), formato `12/12/2026 15:04`.
 - Nomes de tabelas, colunas e funções em português. Branch e commits em inglês.
@@ -98,8 +98,8 @@ backend/
 
 - [ ] **Step 1: Adicionar as dependências**
 
-Run (em `backend/`): `uv add sqlalchemy alembic "psycopg[binary]" pydantic-settings`
-Expected: `uv.lock` atualizado e `uv run python -c "import psycopg, sqlalchemy, alembic, pydantic_settings"` sem erro (confirma que o Windows não bloqueia os binários do psycopg).
+Run (em `backend/`): `uv add sqlalchemy alembic pg8000 pydantic-settings`
+Expected: `uv.lock` atualizado e `uv run python -c "import pg8000, sqlalchemy, alembic, pydantic_settings"` sem erro. Usamos o driver pg8000 (Python puro) porque a DLL binária do psycopg é bloqueada pelo Controle de Aplicativo do Windows neste PC.
 
 - [ ] **Step 2: Escrever os testes que falham**
 
@@ -114,9 +114,9 @@ def _limpa_ambiente(monkeypatch):
 
 def test_le_o_arquivo_env(tmp_path):
     env = tmp_path / ".env"
-    env.write_text("RADAR_DATABASE_URL=postgresql+psycopg://u:s@127.0.0.1:5432/radar\n", encoding="utf-8")
+    env.write_text("RADAR_DATABASE_URL=postgresql+pg8000://u:s@127.0.0.1:5432/radar\n", encoding="utf-8")
     amb = carregar_ambiente(env)
-    assert amb.database_url == "postgresql+psycopg://u:s@127.0.0.1:5432/radar"
+    assert amb.database_url == "postgresql+pg8000://u:s@127.0.0.1:5432/radar"
     assert amb.database_url_teste is None
     assert amb.intervalo_minimo_minutos == 60
 
@@ -270,7 +270,7 @@ git commit -m "feat(core): list diff between CSV versions and download interval 
 **Interfaces:**
 - Consumes: `carregar_ambiente`, `AmbienteInvalido` (Task 1)
 - Produces:
-  - `criar_engine(url: str) -> Engine` (`pool_pre_ping=True`, `connect_args={"connect_timeout": 5}`)
+  - `criar_engine(url: str) -> Engine` (`pool_pre_ping=True`, `connect_args={"timeout": 5}`)
   - `criar_fabrica(engine: Engine) -> sessionmaker[Session]` (`expire_on_commit=False`)
   - `class Base(DeclarativeBase)` e os modelos `VersaoCsvModelo` (`versoes_csv`), `ColetaModelo` (`coletas`), `ImovelModelo` (`imoveis`), `HistoricoImovelModelo` (`historico_imoveis`)
   - Fixtures em `tests/conftest.py`: `url_teste -> str` (sessão), `engine -> Engine` (sessão), `fabrica -> sessionmaker[Session]` (por teste)
@@ -290,7 +290,7 @@ Os campos de `Imovel` podem vir de um mixin compartilhado pelas duas últimas ta
 
 `tests/conftest.py`:
 - `url_teste`: `carregar_ambiente()`; se der `AmbienteInvalido` ou `database_url_teste` for `None`, `pytest.skip("RADAR_DATABASE_URL_TESTE não configurada (veja .env.example)")`. Se `make_url(url).database` não terminar em `_teste`, `pytest.fail("RADAR_DATABASE_URL_TESTE precisa apontar para um banco *_teste")`.
-- `engine`: `criar_engine(url_teste)`; executa `DROP SCHEMA public CASCADE; CREATE SCHEMA public`; roda `alembic upgrade head` por código (`Config(<backend>/alembic.ini)` com `cfg.attributes["url"] = url_teste`). `OperationalError` vira `pytest.fail("Banco de teste fora do ar. Rode `docker compose up -d` na raiz do repositório.")`.
+- `engine`: `criar_engine(url_teste)`; executa `DROP SCHEMA public CASCADE; CREATE SCHEMA public`; roda `alembic upgrade head` por código (`Config(<backend>/alembic.ini)` com `cfg.attributes["url"] = url_teste`). `sqlalchemy.exc.DBAPIError` (o pg8000 reporta conexão recusada como InterfaceError) vira `pytest.fail("Banco de teste fora do ar. Rode `docker compose up -d` na raiz do repositório.")`.
 - `fabrica`: `TRUNCATE historico_imoveis, imoveis, versoes_csv, coletas RESTART IDENTITY CASCADE` e devolve `criar_fabrica(engine)`.
 
 ```python
@@ -640,7 +640,7 @@ def test_funil_com_banco_vazio(fabrica, url_teste, tmp_path):
     assert r.exit_code == 1 and "radar coletar" in r.output
 
 def test_banco_fora_do_ar_explica_o_que_fazer(tmp_path):
-    env = {**ENV, "RADAR_DATABASE_URL": "postgresql+psycopg://radar:x@127.0.0.1:1/radar"}
+    env = {**ENV, "RADAR_DATABASE_URL": "postgresql+pg8000://radar:x@127.0.0.1:1/radar"}
     r = runner.invoke(app, ["coletar", "--arquivo", str(tmp_path / "a.csv")], env=env)
     assert r.exit_code == 1 and "docker compose up -d" in r.output and "Traceback" not in r.output
 ```
