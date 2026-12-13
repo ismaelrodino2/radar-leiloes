@@ -1,3 +1,5 @@
+import { urlPermitida } from "./desafio"
+import { carregou, leituraSemScript } from "./leitura"
 import { TempoEsgotado, type LeituraAba, type Navegador } from "./tipos"
 
 const NOME_GRUPO = "Radar"
@@ -21,8 +23,16 @@ function esperarCarregar(tabId: number, timeoutMs: number): Promise<void> {
       chrome.tabs.onUpdated.removeListener(ouvinte)
       acao()
     }
+    const verificar = () => {
+      chrome.tabs.get(tabId).then(
+        (aba) => {
+          if (carregou(aba)) fim(resolve)
+        },
+        () => undefined,
+      )
+    }
     const ouvinte = (id: number, info: { status?: string }) => {
-      if (id === tabId && info.status === "complete") fim(resolve)
+      if (id === tabId && info.status === "complete") verificar()
     }
     const relogio = setTimeout(
       () => fim(() => reject(new TempoEsgotado(`a página não carregou em ${Math.round(timeoutMs / 1000)} s`))),
@@ -30,12 +40,7 @@ function esperarCarregar(tabId: number, timeoutMs: number): Promise<void> {
     )
     chrome.tabs.onUpdated.addListener(ouvinte)
     // A aba pode já ter terminado de carregar antes do ouvinte existir.
-    chrome.tabs.get(tabId).then(
-      (aba) => {
-        if (aba.status === "complete") fim(resolve)
-      },
-      () => undefined,
-    )
+    verificar()
   })
 }
 
@@ -58,6 +63,9 @@ export function criarNavegadorChrome(): Navegador {
       try {
         await agruparAba(tabId)
         await esperarCarregar(tabId, timeoutMs)
+        // Fora do site da Caixa (ex.: desafio anti-robô) o Chrome não deixa rodar script: só devolve a URL.
+        const urlAtual = (await chrome.tabs.get(tabId)).url ?? ""
+        if (!urlPermitida(urlAtual)) return leituraSemScript(urlAtual)
         const [resultado] = await chrome.scripting.executeScript({ target: { tabId }, func: lerDocumento })
         if (!resultado?.result) throw new Error("não foi possível ler a página")
         return resultado.result
