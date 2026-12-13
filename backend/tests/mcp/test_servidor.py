@@ -143,6 +143,20 @@ def test_imoveis_que_cabem_marca_verificacao_antiga(
     assert item["verificacao_antiga"] is True
 
 
+def test_imoveis_que_cabem_marca_dados_que_mudaram(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    registrar(fabrica, visita(texto=PAGINA_SEM_ONUS, links=LINKS_SFI), datetime.now(UTC))
+    assert (
+        _consultar(criar_servidor(fabrica), "imoveis_que_cabem")["itens"][0]["dados_mudaram"]
+        is False
+    )
+    _coletar(fabrica, tmp_path, BARATO, minutos=90)
+    item = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")["itens"][0]
+    assert item["estado"] == "verificado pelo radar" and item["dados_mudaram"] is True
+
+
 def test_perfil_alterado_aparece(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     with fabrica.begin() as s:
         gravar_configuracao(

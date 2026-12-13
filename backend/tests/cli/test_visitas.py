@@ -10,7 +10,7 @@ from radar.core.estado import StatusVisita
 from radar.core.textos import FICA_COM_VOCE
 from radar.servicos.verificacao import registrar_visita
 from tests.cli import _env, runner
-from tests.fabricas import AGORA, LINHA_OK, _preparar, visita
+from tests.fabricas import AGORA, LINHA_OK, _coletar_arquivo, _preparar, visita
 from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR, PAGINA_SEM_ONUS
 
 TEXTO = PAGINA_SEM_ONUS + "RUA EXEMPLO. " * 100
@@ -144,3 +144,20 @@ def test_funil_mostra_alerta_da_pagina_em_regra_desligada(
     assert r.exit_code == 0, r.output
     linha = next(x for x in r.output.splitlines() if "1000000000001" in x)
     assert "verificado*" in linha and "gravame" in linha
+
+
+def test_funil_avisa_que_os_dados_mudaram_depois_da_visita(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    agora = datetime.now(UTC)
+    _preparar(fabrica, tmp_path, [LINHA_OK], agora - timedelta(hours=3))
+    registrar_visita(
+        fabrica, visita(texto=PAGINA_SEM_ONUS, links=LINKS_SFI), agora - timedelta(hours=2)
+    )
+    mudou = LINHA_OK.replace("150.000,00", "149.000,00")
+    _coletar_arquivo(fabrica, tmp_path, [mudou], agora - timedelta(hours=1))
+    r = runner.invoke(app, ["funil"], env=_env(url_teste))
+    assert r.exit_code == 0, r.output
+    # A coluna Estado dobra o texto: cada pedaço fica numa linha da mesma linha da tabela.
+    palavras = r.output.split()
+    assert "verificado*" in palavras and "(dados" in palavras and "mudaram)" in palavras

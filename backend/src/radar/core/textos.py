@@ -31,6 +31,8 @@ ROTULO_ESTADO_TABELA = {
     EstadoImovel.SAIU_DA_LISTA: "saiu da lista",
 }
 ROTULO_ANTIGA_TABELA = "antiga"
+# O CSV mudou depois da última leitura: o estado ainda é o da página velha (volta para a fila).
+ROTULO_DADOS_MUDARAM = "dados mudaram"
 MENSAGEM_BANCO = (
     "Não consegui usar o banco. Confira se ele está no ar (`docker compose up -d`, "
     "na raiz do repositório) e se as tabelas existem "
