@@ -4,6 +4,7 @@ from typing import Any
 
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.preferencias import ParametrosCusto, Preferencias
+from radar.core.regras import ConfiguracaoRegras, Perfil, aplicar_perfil
 
 _IMOVEL_PADRAO = Imovel(
     numero="1000000000001",
@@ -52,6 +53,10 @@ def preferencias(**campos: Any) -> Preferencias:
 
 def custos(**campos: Any) -> ParametrosCusto:
     return replace(_CUSTOS_PADRAO, **campos)
+
+
+def regras(**campos: Any) -> ConfiguracaoRegras:
+    return replace(aplicar_perfil(Perfil.CONSERVADOR), **campos)
 
 
 TITULO = " Lista de Imóveis da Caixa;;Data de geração:;11/12/2026;;;;;;;"
