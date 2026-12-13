@@ -123,7 +123,8 @@ class MatriculaSaida(BaseModel):
     status: str | None
     url_caixa: str
     disponivel_local: bool
-    # Da última leitura por IA (ISO, ou null sem leitura) e o modelo que leu.
+    # Da última leitura por IA (ISO; null sem leitura ou quando a data não aparece no texto lido)
+    # e o modelo que leu.
     data_certidao: str | None
     analisada_por: str | None
 

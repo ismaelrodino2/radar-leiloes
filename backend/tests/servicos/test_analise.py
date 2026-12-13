@@ -34,11 +34,14 @@ from tests.fabricas import AGORA, HORA, LINHA_OK, _coletar_arquivo, _preparar, v
 from tests.ia_exemplos import (
     EDITAL_OCUPADO,
     EDITAL_OCUPADO_LONGO,
+    MATRICULA_COM_CERTIDAO,
     MATRICULA_COM_PENHORA,
     MATRICULA_FRACAO_IDEAL,
+    MATRICULA_PENHORA_COM_CNPJ,
     TRECHO_FRACAO,
     TRECHO_IMOVEL_INTEIRO,
     TRECHO_PENHORA,
+    TRECHO_PENHORA_ANONIMIZADO,
 )
 from tests.paginas import LINKS_SFI, PAGINA_SEM_ONUS
 
@@ -138,7 +141,7 @@ def test_penhora_da_matricula_vence_a_pagina(
     _preparar_com_matricula(fabrica, tmp_path, [LINHA_OK])
     registrar_visita(fabrica, visita(texto=PAGINA_SEM_ONUS, links=LINKS_SFI), AGORA)
     r = analisar_pendentes(
-        fabrica, OcrFalso(MATRICULA_COM_PENHORA), AnalisadorFalso(PENHORA), tmp_path, AGORA
+        fabrica, OcrFalso(MATRICULA_COM_CERTIDAO), AnalisadorFalso(PENHORA), tmp_path, AGORA
     )
     assert (r.analisadas, r.erros, r.pendentes) == (1, 0, 0)
     av = _avaliado(fabrica)
@@ -150,6 +153,32 @@ def test_penhora_da_matricula_vence_a_pagina(
     assert (Fonte.PAGINA, ResultadoRegra.PASSOU) in gravame
     assert (Fonte.MATRICULA_IA, ResultadoRegra.ACHOU) in gravame
     assert av.data_certidao == CERTIDAO and av.analisada_por == "dublê"
+
+
+def test_data_da_certidao_que_nao_esta_no_texto_nao_aparece(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_OK])
+    analisar_pendentes(
+        fabrica, OcrFalso(MATRICULA_COM_PENHORA), AnalisadorFalso(PENHORA), tmp_path, AGORA
+    )
+    av = _avaliado(fabrica)
+    assert av.data_certidao is None and av.analisada_por == "dublê"
+
+
+def test_leitura_externa_confere_o_trecho_no_texto_anonimizado(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_OK])
+    onus = Onus(TipoOnus.PENHORA, "R-7", False, TRECHO_PENHORA_ANONIMIZADO)
+    externa = AnaliseMatricula((onus,), None, None, "anthropic:x", anonimizado=True)
+    analisar_pendentes(
+        fabrica, OcrFalso(MATRICULA_PENHORA_COM_CNPJ), AnalisadorFalso(externa), tmp_path, AGORA
+    )
+    av = _avaliado(fabrica)
+    assert av.estado == EstadoImovel.RED_FLAG
+    [flag] = av.red_flags(frozenset({Regra.GRAVAME}))
+    assert flag.fonte == Fonte.MATRICULA_IA and flag.nota == "R-7: penhora"
 
 
 def test_ocr_curto_nao_chama_o_modelo(fabrica: sessionmaker[Session], tmp_path: Path) -> None:

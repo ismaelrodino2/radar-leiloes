@@ -1,5 +1,8 @@
 """Instruções dadas ao modelo, escritas para este projeto."""
 
+# Mude a versão sempre que um prompt mudar: cada análise guarda a versão com que foi feita.
+VERSAO_PROMPT = "2026-12-13"
+
 PROMPT_MATRICULA = """Você lê o texto de uma matrícula de imóvel brasileira, obtido por OCR, e \
 extrai fatos para uma triagem. Responda somente no formato pedido.
 

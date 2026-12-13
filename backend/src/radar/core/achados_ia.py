@@ -1,7 +1,9 @@
 import re
+from datetime import date
 
 from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra
 from radar.core.analise import AnaliseEdital, AnaliseMatricula, Onus, TipoOnus
+from radar.core.anonimizar import anonimizar
 from radar.core.anotacoes import Ocupacao
 from radar.core.regras import Regra
 from radar.core.texto import normalizar_texto
@@ -75,6 +77,45 @@ _PREFIXOS_DO_ATO = {
     "r": "(?:r|registro)",
     "registro": "(?:r|registro)",
 }
+
+
+def texto_conferido(texto: str, anonimizado: bool) -> str:
+    """O texto contra o qual os trechos são conferidos: o mesmo que o modelo leu (anonimizado,
+    quando foi para um modelo externo)."""
+    return anonimizar(texto).texto if anonimizado else texto
+
+
+_MESES = (
+    "janeiro",
+    "fevereiro",
+    "marco",
+    "abril",
+    "maio",
+    "junho",
+    "julho",
+    "agosto",
+    "setembro",
+    "outubro",
+    "novembro",
+    "dezembro",
+)
+
+
+def data_confere(data: date, texto: str) -> bool:
+    """A data aparece no texto como dd/mm/aaaa, d/m/aaaa, dd.mm.aaaa ou "dd de <mês> de aaaa"
+    (sem ligar para acento nem caixa)?"""
+    dia, mes, ano = data.day, data.month, data.year
+    numerica = rf"(?<!\d)0?{dia}\s?[/.]\s?0?{mes}\s?[/.]\s?{ano}(?!\d)"
+    extenso = rf"(?<!\d)0?{dia}o?\s+de\s+{_MESES[mes - 1]}\s+de\s+{ano}(?!\d)"
+    return re.search(f"{numerica}|{extenso}", _colapsar(texto)) is not None
+
+
+def data_certidao_conferida(analise: AnaliseMatricula, texto_ocr: str) -> date | None:
+    """A data da certidão, só se ela aparece no texto lido; senão None."""
+    data = analise.data_certidao
+    if data is None or not data_confere(data, texto_conferido(texto_ocr, analise.anonimizado)):
+        return None
+    return data
 
 
 def _nota_do_onus(onus: Onus) -> str:
@@ -160,6 +201,7 @@ def _achado_gravame(analise: AnaliseMatricula, texto_ocr: str) -> Achado:
 def achados_da_matricula(
     analise: AnaliseMatricula, texto_ocr: str
 ) -> tuple[tuple[Achado, ...], tuple[Informativo, ...]]:
+    texto_ocr = texto_conferido(texto_ocr, analise.anonimizado)
     achados = [_achado_gravame(analise, texto_ocr)]
     if analise.fracao_ideal is not None:
         trecho = analise.trecho_fracao
@@ -230,16 +272,27 @@ def ocupacao_confere(ocupacao: Ocupacao, trecho: str) -> bool:
     return _DESOCUPADO.search(colapsado) is not None
 
 
+def problema_do_edital(analise: AnaliseEdital, texto: str, numero: str) -> str | None:
+    """Por que a ocupação lida no edital não pode ser verificada; None se o trecho existe no
+    texto (anonimizado, se o modelo leu assim), diz o que o modelo afirma e fica perto do número
+    do imóvel. Sem ocupação, nada a conferir."""
+    if analise.ocupacao is None:
+        return None
+    texto = texto_conferido(texto, analise.anonimizado)
+    if analise.trecho is None or not trecho_confere(analise.trecho, texto):
+        return "trecho não encontrado no texto do edital"
+    if not ocupacao_confere(analise.ocupacao, analise.trecho):
+        return _NOTA_OCUPACAO_NAO_CONFERE
+    if not numero_perto_do_trecho(analise.trecho, texto, numero):
+        return _NOTA_SEM_LIGACAO
+    return None
+
+
 def achados_do_edital(analise: AnaliseEdital, texto: str, numero: str) -> tuple[Achado, ...]:
     if analise.ocupacao is None:
         return ()
-    if analise.trecho is None or not trecho_confere(analise.trecho, texto):
-        nota = "trecho não encontrado no texto do edital"
-    elif not ocupacao_confere(analise.ocupacao, analise.trecho):
-        nota = _NOTA_OCUPACAO_NAO_CONFERE
-    elif not numero_perto_do_trecho(analise.trecho, texto, numero):
-        nota = _NOTA_SEM_LIGACAO
-    else:
+    nota = problema_do_edital(analise, texto, numero)
+    if nota is None:
         resultado = (
             ResultadoRegra.ACHOU if analise.ocupacao == Ocupacao.OCUPADO else ResultadoRegra.PASSOU
         )

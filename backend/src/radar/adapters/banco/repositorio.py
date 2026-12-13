@@ -779,12 +779,29 @@ def gravar_texto_ocr(
     sessao.flush()
 
 
+def _proveniencia(analise: AnaliseMatricula | AnaliseEdital) -> dict[str, Any]:
+    # Chaves acrescentadas depois da migração 0009: análise antiga não as tem (vale o padrão).
+    return {
+        "anonimizado": analise.anonimizado,
+        "versao_prompt": analise.versao_prompt,
+        "tamanho_texto": analise.tamanho_texto,
+    }
+
+
+def _proveniencia_do_json(dados: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "anonimizado": bool(dados.get("anonimizado", False)),
+        "versao_prompt": dados.get("versao_prompt"),
+        "tamanho_texto": dados.get("tamanho_texto"),
+    }
+
+
 def _analise_para_json(analise: AnaliseMatricula | AnaliseEdital | None) -> dict[str, Any] | None:
     if analise is None:
         return None
     if isinstance(analise, AnaliseEdital):
         ocupacao = analise.ocupacao.value if analise.ocupacao is not None else None
-        return {"ocupacao": ocupacao, "trecho": analise.trecho}
+        return {"ocupacao": ocupacao, "trecho": analise.trecho, **_proveniencia(analise)}
     certidao = analise.data_certidao
     return {
         "onus": [
@@ -800,6 +817,7 @@ def _analise_para_json(analise: AnaliseMatricula | AnaliseEdital | None) -> dict
         "fracao_ideal": analise.fracao_ideal,
         "trecho_fracao": analise.trecho_fracao,
         "data_certidao": certidao.isoformat() if certidao is not None else None,
+        **_proveniencia(analise),
     }
 
 
@@ -811,7 +829,10 @@ def _analise_do_json(
     if tipo is TipoDocumento.EDITAL:
         ocupacao = dados.get("ocupacao")
         return AnaliseEdital(
-            Ocupacao(ocupacao) if ocupacao is not None else None, dados.get("trecho"), modelo
+            Ocupacao(ocupacao) if ocupacao is not None else None,
+            dados.get("trecho"),
+            modelo,
+            **_proveniencia_do_json(dados),
         )
     certidao = dados.get("data_certidao")
     return AnaliseMatricula(
@@ -829,6 +850,7 @@ def _analise_do_json(
         data_certidao=date.fromisoformat(certidao) if certidao is not None else None,
         modelo=modelo,
         trecho_fracao=dados.get("trecho_fracao"),
+        **_proveniencia_do_json(dados),
     )
 
 

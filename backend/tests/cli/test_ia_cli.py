@@ -23,6 +23,7 @@ from tests.fabricas import AGORA, HORA, LINHA_OK, _preparar
 from tests.ia_exemplos import (
     EDITAL_OCUPADO,
     EDITAL_OCUPADO_LONGO,
+    MATRICULA_COM_CERTIDAO,
     MATRICULA_COM_PENHORA,
     TRECHO_IMOVEL_INTEIRO,
     TRECHO_PENHORA,
@@ -120,7 +121,12 @@ def test_ia_analisar_com_configuracao_que_vaza_ou_falta_para_antes(
     assert "Traceback" not in r.output
 
 
-def _gravar_analises(fabrica: sessionmaker[Session], *, com_erro_depois: bool = False) -> None:
+def _gravar_analises(
+    fabrica: sessionmaker[Session],
+    *,
+    com_erro_depois: bool = False,
+    texto_matricula: str = MATRICULA_COM_CERTIDAO,
+) -> None:
     with fabrica.begin() as s:
         doc = gravar_documento(
             s,
@@ -133,7 +139,7 @@ def _gravar_analises(fabrica: sessionmaker[Session], *, com_erro_depois: bool = 
                 arquivo=f"caixa/matriculas/{NUMERO}.pdf",
             ),
         )
-        gravar_texto_ocr(s, doc, MATRICULA_COM_PENHORA, 85.0)
+        gravar_texto_ocr(s, doc, texto_matricula, 85.0)
         edital = gravar_documento(
             s,
             RegistroDocumento(
@@ -151,7 +157,12 @@ def _gravar_analises(fabrica: sessionmaker[Session], *, com_erro_depois: bool = 
             Onus(TipoOnus.HIPOTECA, "R-9", True, "R-9 HIPOTECA inventada pelo modelo"),
         )
         analise = AnaliseMatricula(
-            onus, False, date(2026, 8, 28), "ollama:qwen3:8b", TRECHO_IMOVEL_INTEIRO
+            onus,
+            False,
+            date(2026, 8, 28),
+            "ollama:qwen3:8b",
+            TRECHO_IMOVEL_INTEIRO,
+            versao_prompt="2026-12-13",
         )
         gravar_analise(
             s,
@@ -216,8 +227,15 @@ def test_ia_ver_mostra_onus_fracao_certidao_e_modelo(
     assert "trecho não encontrado no texto da matrícula" in saida
     assert f'Fração ideal: não · trecho: "{TRECHO_IMOVEL_INTEIRO}"' in saida
     assert "Edital EL00000000CPAEX, lido por IA" in saida
-    assert "Data da certidão: 28/08/2026" in saida
-    assert "Modelo: ollama:qwen3:8b" in saida and "61 s" in saida
+    assert "Data da certidão: 28/08/2026 (confira no PDF)" in saida
+    assert "Modelo: ollama:qwen3:8b · prompt 2026-12-13" in saida and "61 s" in saida
+    assert "prompt não registrado" in saida  # o edital foi gravado sem a versão do prompt
+    # Em venda direta o edital não vale: a leitura dele aparece marcada.
+    linhas = [" ".join(linha.split()) for linha in r.output.splitlines()]
+    [edital] = [linha for linha in linhas if linha.startswith("Edital EL00000000CPAEX")]
+    assert edital.endswith("(leitura antiga: não vale mais)")
+    [matricula] = [linha for linha in linhas if linha.startswith("Matrícula, lida por IA")]
+    assert "leitura antiga" not in matricula
     assert "Ocupação: ocupado" in saida
     assert "confira no PDF" in saida and AVISO in saida
 
@@ -231,6 +249,44 @@ def test_ia_ver_mostra_a_ultima_tentativa_com_erro(
     saida = " ".join(r.output.split())
     assert r.exit_code == 0, r.output
     assert "Ollama fora do ar" in saida and "R-4 · penhora" in saida
+
+
+def test_ia_ver_nao_mostra_como_certa_a_data_que_nao_esta_no_texto(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    _gravar_analises(fabrica, texto_matricula=MATRICULA_COM_PENHORA)
+    r = runner.invoke(app, ["ia", "ver", NUMERO], env=_env_ia(url_teste))
+    assert r.exit_code == 0, r.output
+    saida = " ".join(r.output.split())
+    assert (
+        "Data da certidão: não encontrada no texto (o modelo disse 28/08/2026; confira no PDF)"
+        in saida
+    )
+
+
+def test_ia_ver_marca_a_leitura_de_uma_matricula_antiga(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    _gravar_analises(fabrica)
+    with fabrica.begin() as s:
+        gravar_documento(
+            s,
+            RegistroDocumento(
+                numero=NUMERO,
+                tipo=TipoDocumento.MATRICULA,
+                url="https://exemplo.test/m.pdf",
+                status=StatusDocumento.BAIXADO,
+                tentado_em=AGORA + HORA,
+                arquivo=f"caixa/matriculas/{NUMERO}.pdf",
+            ),
+        )
+    r = runner.invoke(app, ["ia", "ver", NUMERO], env=_env_ia(url_teste))
+    assert r.exit_code == 0, r.output
+    linhas = [" ".join(linha.split()) for linha in r.output.splitlines()]
+    [matricula] = [linha for linha in linhas if linha.startswith("Matrícula, lida por IA")]
+    assert matricula.endswith("(leitura antiga: não vale mais)")
 
 
 def test_ia_ver_sem_analise(fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path) -> None:

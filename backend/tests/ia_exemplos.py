@@ -25,6 +25,25 @@ juízo da execução. Data: 05/05/2014.
 """
 )
 
+# A mesma matrícula, com a data de emissão da certidão no fim (28/08/2026).
+MATRICULA_COM_CERTIDAO = (
+    MATRICULA_COM_PENHORA
+    + """
+CERTIDÃO emitida em 28/08/2026 por um cartório fictício, para fins de exemplo.
+"""
+)
+
+# Uma penhora cujo trecho tem um CNPJ: o modelo externo recebe o texto anonimizado e cita o
+# trecho com o rótulo no lugar do número.
+MATRICULA_PENHORA_COM_CNPJ = (
+    MATRICULA_COM_PENHORA
+    + """
+R-7 PENHORA em execução fiscal contra o titular do CNPJ 11.111.111/0001-11,
+processo nº 0000001. Data: 07/07/2017.
+"""
+)
+TRECHO_PENHORA_ANONIMIZADO = "R-7 PENHORA em execução fiscal contra o titular do CNPJ [CNPJ]"
+
 # Trecho de MATRICULA_COM_PENHORA, como o modelo o citaria.
 TRECHO_PENHORA = "R-4 PENHORA. Penhora do imóvel em ação de execução"
 

@@ -38,7 +38,7 @@ from tests.fabricas import (
     preferencias,
     regras,
 )
-from tests.ia_exemplos import MATRICULA_COM_PENHORA, TRECHO_PENHORA
+from tests.ia_exemplos import MATRICULA_COM_CERTIDAO, TRECHO_PENHORA
 from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR
 
 FabricaSessao = sessionmaker[Session]
@@ -387,7 +387,7 @@ def test_detalhe_mostra_a_pagina_e_a_matricula_lida_por_ia_lado_a_lado(
                 tentado_em=AGORA,
             ),
         )
-        gravar_texto_ocr(s, doc, MATRICULA_COM_PENHORA, 85.0)
+        gravar_texto_ocr(s, doc, MATRICULA_COM_CERTIDAO, 85.0)
         penhora = Onus(TipoOnus.PENHORA, "R-4", False, TRECHO_PENHORA)
         analise = AnaliseMatricula((penhora,), None, date(2026, 8, 28), "ollama:qwen3:8b")
         gravar_analise(

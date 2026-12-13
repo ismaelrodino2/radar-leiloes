@@ -33,7 +33,7 @@ class ImovelAvaliado:
     desconto_real: Decimal | None = None
     achado_ocupacao: Achado | None = None
     # O que a IA leu na matrícula e no edital (já conferido contra o texto), a data da certidão
-    # da matrícula e o modelo que a leu.
+    # da matrícula (só quando aparece no texto lido) e o modelo que a leu.
     achados_ia: tuple[Achado, ...] = ()
     data_certidao: date | None = None
     analisada_por: str | None = None
