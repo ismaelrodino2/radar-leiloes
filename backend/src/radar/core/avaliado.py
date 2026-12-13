@@ -40,6 +40,9 @@ class ImovelAvaliado:
     achados_ia: tuple[Achado, ...] = ()
     data_certidao: date | None = None
     analisada_por: str | None = None
+    # A nota (0 a 1) que o código deu à leitura da matrícula e os motivos; None sem nota.
+    confianca: Decimal | None = None
+    motivos_confianca: tuple[str, ...] = ()
 
     @property
     def achados_da_visita(self) -> tuple[Achado, ...]:

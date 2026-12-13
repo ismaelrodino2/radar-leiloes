@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -52,8 +53,21 @@ def _sem_rede_no_edital(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("radar.api.app.baixar_edital", lambda *a: None)
 
 
-def _cliente(fabrica: FabricaSessao, dados_dir: Path = Path("dados-nao-usado")) -> TestClient:
-    return TestClient(criar_app(fabrica, "segredo", dados_dir, NotificadorArquivo(dados_dir), None))
+def _cliente(
+    fabrica: FabricaSessao,
+    dados_dir: Path = Path("dados-nao-usado"),
+    confianca_minima: Decimal = Decimal("0.7"),
+) -> TestClient:
+    return TestClient(
+        criar_app(
+            fabrica,
+            "segredo",
+            dados_dir,
+            NotificadorArquivo(dados_dir),
+            None,
+            confianca_minima=confianca_minima,
+        )
+    )
 
 
 def _visitar(fabrica: FabricaSessao, numero: str = NUMERO, **campos: Any) -> dict[str, Any]:
@@ -363,6 +377,9 @@ def test_detalhe_traz_a_matricula(fabrica: FabricaSessao, tmp_path: Path) -> Non
         "disponivel_local": False,
         "data_certidao": None,
         "analisada_por": None,
+        "confianca": None,
+        "confianca_baixa": False,
+        "motivos_confianca": [],
     }
     (dados / "caixa" / "matriculas").mkdir(parents=True)
     (dados / "caixa" / "matriculas" / f"{NUMERO}.pdf").write_bytes(b"%PDF-1.4 exemplo")
@@ -420,6 +437,65 @@ def test_detalhe_mostra_a_pagina_e_a_matricula_lida_por_ia_lado_a_lado(
     assert {a["regra"]: a["fonte"] for a in d["achados"]}["gravame"] == "matrícula, lida por IA"
     assert d["matricula"]["data_certidao"] == "2026-08-28"
     assert d["matricula"]["analisada_por"] == "ollama:qwen3:8b"
+
+
+def _gravar_matricula_com_nota(fabrica: FabricaSessao, tmp_path: Path, nota: str | None) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    with fabrica.begin() as s:
+        doc = gravar_documento(
+            s,
+            RegistroDocumento(
+                numero=NUMERO,
+                tipo=TipoDocumento.MATRICULA,
+                url="https://exemplo.test/m.pdf",
+                status=StatusDocumento.BAIXADO,
+                tentado_em=AGORA,
+            ),
+        )
+        gravar_texto_ocr(s, doc, MATRICULA_COM_CERTIDAO, 85.0)
+        penhora = Onus(TipoOnus.PENHORA, "R-4", False, TRECHO_PENHORA)
+        analise = AnaliseMatricula((penhora,), None, date(2026, 8, 28), "ollama:qwen3:8b")
+        if nota is not None:
+            analise = replace(
+                analise, confianca=Decimal(nota), motivos_confianca=("OCR com confiança 50",)
+            )
+        gravar_analise(
+            s,
+            RegistroAnalise(
+                doc,
+                NUMERO,
+                TipoDocumento.MATRICULA,
+                "ollama:qwen3:8b",
+                AGORA,
+                True,
+                analise,
+                None,
+                None,
+                1000,
+            ),
+        )
+
+
+def test_detalhe_traz_a_confianca_e_se_ela_e_baixa(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _gravar_matricula_com_nota(fabrica, tmp_path, "0.60")
+    m = _cliente(fabrica).get(f"/imoveis/{NUMERO}", headers=AUTH).json()["matricula"]
+    assert m["confianca"] == "0.60" and m["confianca_baixa"] is True
+    assert m["motivos_confianca"] == ["OCR com confiança 50"]
+    m = (
+        _cliente(fabrica, confianca_minima=Decimal("0.6"))
+        .get(f"/imoveis/{NUMERO}", headers=AUTH)
+        .json()["matricula"]
+    )
+    assert m["confianca_baixa"] is False
+
+
+def test_analise_sem_nota_nao_e_dada_como_baixa_nem_alta(
+    fabrica: FabricaSessao, tmp_path: Path
+) -> None:
+    _gravar_matricula_com_nota(fabrica, tmp_path, None)
+    m = _cliente(fabrica).get(f"/imoveis/{NUMERO}", headers=AUTH).json()["matricula"]
+    assert m["analisada_por"] == "ollama:qwen3:8b"
+    assert m["confianca"] is None and m["confianca_baixa"] is False
 
 
 def test_matricula_local(fabrica: FabricaSessao, tmp_path: Path) -> None:

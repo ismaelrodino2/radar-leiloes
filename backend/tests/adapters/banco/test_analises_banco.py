@@ -1,5 +1,6 @@
 from dataclasses import replace
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -12,7 +13,14 @@ from radar.adapters.banco.repositorio import (
     gravar_texto_ocr,
     ultimas_analises,
 )
-from radar.core.analise import AnaliseEdital, AnaliseMatricula, Onus, RegistroAnalise, TipoOnus
+from radar.core.analise import (
+    AnaliseEdital,
+    AnaliseMatricula,
+    Onus,
+    RegistroAnalise,
+    TipoOnus,
+    UsoModelo,
+)
 from radar.core.anotacoes import Ocupacao
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from tests.adapters.banco import T1, _gravar
@@ -152,6 +160,10 @@ def test_todos_os_campos_da_analise_sobrevivem_ao_banco(fabrica: sessionmaker[Se
         anonimizado=True,
         versao_prompt="2026-12-13",
         tamanho_texto=1234,
+        confianca=Decimal("0.60"),
+        motivos_confianca=("trecho do R-9 não encontrado", "modelo forte falhou: sem crédito"),
+        escalou=True,
+        usos=(UsoModelo("ollama:qwen3:8b", 1200, 80, 2.5), UsoModelo("anthropic:x", 900, 60, 1.25)),
     )
     edital = AnaliseEdital(
         Ocupacao.DESOCUPADO,
@@ -193,3 +205,24 @@ def test_analise_gravada_sem_as_chaves_novas_volta_com_os_padroes(
     with fabrica() as s:
         lida = ultimas_analises(s)[NUMERO][TipoDocumento.MATRICULA].analise
     assert lida == AnaliseMatricula((), False, None, "ollama:qwen3:8b")
+
+
+def test_analise_antiga_sem_confianca_nem_usos_volta_com_os_padroes(
+    fabrica: sessionmaker[Session],
+) -> None:
+    _gravar(fabrica, "a", T1, [imovel()])
+    matricula = AnaliseMatricula(
+        (), False, None, "ollama:qwen3:8b", usos=(UsoModelo("m", 1, 2, 3.0),)
+    )
+    with fabrica.begin() as s:
+        doc = _documento(s, TipoDocumento.MATRICULA, MATRICULA_COM_PENHORA)
+        id_analise = gravar_analise(s, _registro(doc, TipoDocumento.MATRICULA, analise=matricula))
+        modelo = s.get(AnaliseModelo, id_analise)
+        assert modelo is not None and modelo.resultado is not None
+        assert "usos" in modelo.resultado and modelo.confianca is None
+        modelo.resultado = {k: v for k, v in modelo.resultado.items() if k != "usos"}
+        modelo.motivos_confianca = None
+    with fabrica() as s:
+        lida = ultimas_analises(s)[NUMERO][TipoDocumento.MATRICULA].analise
+    assert lida == AnaliseMatricula((), False, None, "ollama:qwen3:8b")
+    assert isinstance(lida, AnaliseMatricula) and lida.confianca is None and lida.usos == ()

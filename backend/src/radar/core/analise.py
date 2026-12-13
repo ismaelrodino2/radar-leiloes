@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
@@ -52,6 +53,16 @@ class Onus:
 
 
 @dataclass(frozen=True)
+class UsoModelo:
+    """Uma chamada a um modelo: quem foi, quantos tokens gastou e quanto levou."""
+
+    modelo: str
+    tokens_entrada: int
+    tokens_saida: int
+    duracao_s: float
+
+
+@dataclass(frozen=True)
 class AnaliseMatricula:
     onus: tuple[Onus, ...]
     fracao_ideal: bool | None
@@ -65,6 +76,14 @@ class AnaliseMatricula:
     # Proveniência: a versão do prompt e o tamanho do texto que o modelo recebeu.
     versao_prompt: str | None = None
     tamanho_texto: int | None = None
+    # Nota de 0 a 1 dada pelo código (`core/confianca.py`), nunca pelo modelo, e os motivos dela.
+    # None: análise sem nota (feita antes do plano 10).
+    confianca: Decimal | None = None
+    motivos_confianca: tuple[str, ...] = ()
+    # O modelo forte foi chamado para este documento (uma vez só, mesmo que tenha perdido).
+    escalou: bool = False
+    # Cada chamada a modelo que levou a esta análise (local e, se houve, forte).
+    usos: tuple[UsoModelo, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -84,7 +103,11 @@ class DocumentAnalyzer(Protocol):
         """Nome do modelo ("provedor:modelo"), para registrar quem leu o documento."""
         ...
 
-    def analisar_matricula(self, texto: str) -> AnaliseMatricula: ...
+    def analisar_matricula(
+        self, texto: str, confianca_ocr: float | None = None
+    ) -> AnaliseMatricula:
+        """`confianca_ocr` (0 a 100, do OCR do documento) entra só na nota de confiança."""
+        ...
 
     def analisar_edital(self, texto: str, numero: str, endereco: str) -> AnaliseEdital:
         """O edital pode ter vários lotes: o modelo responde sobre o imóvel `numero`/`endereco`."""

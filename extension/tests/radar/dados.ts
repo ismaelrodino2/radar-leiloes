@@ -82,6 +82,9 @@ export const DETALHE: DetalheImovel = {
     disponivel_local: true,
     data_certidao: null,
     analisada_por: null,
+    confianca: null,
+    confianca_baixa: false,
+    motivos_confianca: [],
   },
   anotacoes: [
     {
@@ -136,5 +139,16 @@ export const CONFIG: Configuracao = {
     ligadas: ["gravame", "ocupado"],
     folga_caixa_percentual: "0.00",
     area_minima_m2: "30.00",
+  },
+}
+
+/** A leitura por IA saiu com nota abaixo do limiar: a página diz para conferir no PDF. */
+export const DETALHE_COM_IA_CONFIANCA_BAIXA: DetalheImovel = {
+  ...DETALHE_COM_IA,
+  matricula: {
+    ...DETALHE_COM_IA.matricula,
+    confianca: "0.60",
+    confianca_baixa: true,
+    motivos_confianca: ["trecho do R-9 não encontrado"],
   },
 }

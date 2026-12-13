@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -75,11 +76,15 @@ class AnalisadorFalso:
         edital: AnaliseEdital | None = None,
     ) -> None:
         self.analise, self.erro, self.chamadas = analise, erro, 0
+        self.confiancas_ocr: list[float | None] = []
         self.edital = edital or AnaliseEdital(None, None, "dublê")
         self.editais: list[tuple[str, str, str]] = []
 
-    def analisar_matricula(self, texto: str) -> AnaliseMatricula:
+    def analisar_matricula(
+        self, texto: str, confianca_ocr: float | None = None
+    ) -> AnaliseMatricula:
         self.chamadas += 1
+        self.confiancas_ocr.append(confianca_ocr)
         if self.erro:
             raise self.erro
         assert self.analise is not None
@@ -569,3 +574,92 @@ def test_edital_longo_vai_ao_modelo_recortado_e_confere_no_texto_inteiro(
     assert EDITAL_OCUPADO_LONGO in recebido and len(recebido) < len(longo)
     assert _ocupado_por_ia(fabrica)
     assert _avaliado(fabrica).achados[Regra.OCUPADO].resultado == ResultadoRegra.ACHOU
+
+
+def test_a_confianca_do_ocr_do_documento_vai_para_o_analisador(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_OK])
+    analisador = AnalisadorFalso(PENHORA)
+    analisar_pendentes(fabrica, OcrFalso(MATRICULA_COM_PENHORA), analisador, tmp_path, AGORA)
+    assert analisador.confiancas_ocr == [85.0]
+
+
+def _baixa(escalou: bool = False, confianca: str | None = "0.50") -> AnaliseMatricula:
+    nota = Decimal(confianca) if confianca is not None else None
+    return replace(PENHORA, confianca=nota, escalou=escalou)
+
+
+LIMIAR = Decimal("0.7")
+
+
+def test_confianca_baixa_volta_para_a_fila_so_com_forte_configurado(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_OK])
+    ocr = OcrFalso(MATRICULA_COM_PENHORA)
+    analisar_pendentes(fabrica, ocr, AnalisadorFalso(_baixa()), tmp_path, AGORA)
+    # Sem modelo forte, reler não adiantaria: a análise fica como está.
+    r = analisar_pendentes(fabrica, ocr, AnalisadorFalso(_baixa()), tmp_path, AGORA + HORA)
+    assert (r.analisadas, r.pendentes) == (0, 0)
+    # Com modelo forte, o documento volta; depois de escalar, não volta mais.
+    r = analisar_pendentes(
+        fabrica,
+        ocr,
+        AnalisadorFalso(_baixa(escalou=True)),
+        tmp_path,
+        AGORA + 2 * HORA,
+        reler_abaixo_de=LIMIAR,
+    )
+    assert (r.analisadas, r.pendentes) == (1, 0)
+    analisador = AnalisadorFalso(_baixa())
+    r = analisar_pendentes(
+        fabrica, ocr, analisador, tmp_path, AGORA + 3 * HORA, reler_abaixo_de=LIMIAR
+    )
+    assert (r.analisadas, analisador.chamadas) == (0, 0)
+
+
+def test_analise_antiga_sem_nota_tambem_volta_com_forte(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_OK])
+    ocr = OcrFalso(MATRICULA_COM_PENHORA)
+    analisar_pendentes(fabrica, ocr, AnalisadorFalso(_baixa(confianca=None)), tmp_path, AGORA)
+    r = analisar_pendentes(
+        fabrica,
+        ocr,
+        AnalisadorFalso(_baixa(escalou=True)),
+        tmp_path,
+        AGORA + HORA,
+        reler_abaixo_de=LIMIAR,
+    )
+    assert r.analisadas == 1
+
+
+def test_confianca_no_limiar_ou_acima_nao_volta(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_OK])
+    ocr = OcrFalso(MATRICULA_COM_PENHORA)
+    analisar_pendentes(fabrica, ocr, AnalisadorFalso(_baixa(confianca="0.70")), tmp_path, AGORA)
+    r = analisar_pendentes(
+        fabrica, ocr, AnalisadorFalso(PENHORA), tmp_path, AGORA + HORA, reler_abaixo_de=LIMIAR
+    )
+    assert (r.analisadas, r.pendentes) == (0, 0)
+
+
+def test_documento_a_reler_vai_depois_dos_nunca_analisados(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_OK])
+    ocr = OcrFalso(MATRICULA_COM_PENHORA)
+    analisar_pendentes(fabrica, ocr, AnalisadorFalso(_baixa()), tmp_path, AGORA)
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_OK, LINHA_OUTRO])
+    analisador = AnalisadorFalso(_baixa(escalou=True))
+    r = analisar_pendentes(
+        fabrica, ocr, analisador, tmp_path, AGORA + HORA, limite=1, reler_abaixo_de=LIMIAR
+    )
+    assert (r.analisadas, r.pendentes) == (1, 1)
+    with fabrica() as s:
+        assert [a.ok for a in analises_do_imovel(s, OUTRO)] == [True]
+        assert len(analises_do_imovel(s, NUMERO)) == 1

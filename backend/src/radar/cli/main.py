@@ -853,7 +853,14 @@ def api(
     except AmbienteInvalido as erro:
         raise _falhar(str(erro)) from erro
     uvicorn.run(
-        criar_app(fabrica, ambiente.api_token, dados_dir, notificador, ambiente.link_radar or None),
+        criar_app(
+            fabrica,
+            ambiente.api_token,
+            dados_dir,
+            notificador,
+            ambiente.link_radar or None,
+            confianca_minima=ambiente.ia_confianca_minima,
+        ),
         host=host,
         port=ambiente.api_porta,
     )
@@ -986,7 +993,13 @@ def _segundos(duracao_ms: int) -> str:
 def _linha_do_andamento(registro: RegistroAnalise) -> str:
     inicio = f"{registro.numero} · {ROTULO_DOCUMENTO[registro.tipo]}"
     if registro.ok:
-        return f"{inicio} · lida em {_segundos(registro.duracao_ms)}"
+        lida = f"{inicio} · lida em {_segundos(registro.duracao_ms)}"
+        analise = registro.analise
+        if isinstance(analise, AnaliseMatricula) and analise.confianca is not None:
+            lida += f" · confiança {str(analise.confianca).replace('.', ',')}"
+            if analise.escalou:
+                lida += " (escalou para o modelo forte)"
+        return lida
     return f"{inicio} · erro: {escape(registro.erro or 'erro desconhecido')}"
 
 
@@ -1020,17 +1033,10 @@ def ia_analisar(
         comando = dividir_comando(ambiente.ocr_comando)
     except OcrFalhou as erro:
         raise _falhar(str(erro)) from erro
-    # Importado aqui: o LangChain demora a carregar e só este comando precisa dele.
-    from radar.adapters.ia import langchain_analyzer
+    # Importado aqui: o LangChain e o LangGraph demoram a carregar e só este comando precisa deles.
+    from radar.adapters.ia.fluxo import criar_analisador
 
-    analisador = langchain_analyzer.LangChainAnalyzer(
-        ambiente.modelo_ia,
-        ambiente.ia_permite_externo,
-        ollama_url=ambiente.ollama_url,
-        ollama_num_ctx=ambiente.ollama_num_ctx,
-        api_key=ambiente.anthropic_api_key,
-        timeout_s=ambiente.ia_timeout_s,
-    )
+    analisador = criar_analisador(ambiente)
     try:
         analisador.conferir()
     except AnaliseFalhou as erro:
@@ -1039,6 +1045,13 @@ def ia_analisar(
         f"Lendo até {limite} documentos com {escape(ambiente.modelo_ia)}; "
         "o modelo local é lento e pode levar minutos por documento."
     )
+    if analisador.forte is not None:
+        console.print(
+            f"Modelo forte: {escape(analisador.forte.modelo)}, chamado uma vez por matrícula "
+            f"quando a confiança da leitura local fica abaixo de {ambiente.ia_confianca_minima}."
+        )
+    elif analisador.aviso is not None:
+        console.print(escape(analisador.aviso))
     with _erros_de_banco():
         resumo = analisar_pendentes(
             fabrica,
@@ -1048,6 +1061,7 @@ def ia_analisar(
             datetime.now(UTC),
             limite=limite,
             ao_registrar=lambda registro: console.print(_linha_do_andamento(registro)),
+            reler_abaixo_de=ambiente.ia_confianca_minima if analisador.forte is not None else None,
         )
     analisadas = _plural(resumo.analisadas, "analisada", "analisadas")
     pendentes = _plural(resumo.pendentes, "pendente", "pendentes")
@@ -1137,6 +1151,12 @@ def _detalhes_da_leitura(registro: RegistroAnalise) -> str:
         detalhes.append(f"confiança do OCR {registro.confianca_ocr:.0f}%")
     if analise is not None and analise.anonimizado:
         detalhes.append("texto anonimizado")
+    if isinstance(analise, AnaliseMatricula) and analise.confianca is not None:
+        detalhes.append(f"confiança da leitura {str(analise.confianca).replace('.', ',')}")
+        if analise.escalou:
+            detalhes.append("escalou para o modelo forte")
+        if analise.motivos_confianca:
+            detalhes.append(escape("motivos: " + "; ".join(analise.motivos_confianca)))
     return f"  {' · '.join(detalhes)}"
 
 

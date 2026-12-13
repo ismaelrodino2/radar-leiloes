@@ -1,7 +1,7 @@
 """Consultas e gravações no banco. Nada aqui dá commit: quem chama controla a transação."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
@@ -22,7 +22,14 @@ from radar.adapters.banco.modelos import (
     VisitaModelo,
 )
 from radar.core.achados import Achado, Fonte, ResultadoRegra
-from radar.core.analise import AnaliseEdital, AnaliseMatricula, Onus, RegistroAnalise, TipoOnus
+from radar.core.analise import (
+    AnaliseEdital,
+    AnaliseMatricula,
+    Onus,
+    RegistroAnalise,
+    TipoOnus,
+    UsoModelo,
+)
 from radar.core.anotacoes import Anotacao, Ocupacao
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, VersaoCsv
 from radar.core.configuracao import Configuracao
@@ -817,6 +824,15 @@ def _analise_para_json(analise: AnaliseMatricula | AnaliseEdital | None) -> dict
         "fracao_ideal": analise.fracao_ideal,
         "trecho_fracao": analise.trecho_fracao,
         "data_certidao": certidao.isoformat() if certidao is not None else None,
+        "usos": [
+            {
+                "modelo": u.modelo,
+                "tokens_entrada": u.tokens_entrada,
+                "tokens_saida": u.tokens_saida,
+                "duracao_s": u.duracao_s,
+            }
+            for u in analise.usos
+        ],
         **_proveniencia(analise),
     }
 
@@ -850,6 +866,13 @@ def _analise_do_json(
         data_certidao=date.fromisoformat(certidao) if certidao is not None else None,
         modelo=modelo,
         trecho_fracao=dados.get("trecho_fracao"),
+        # Análise anterior ao plano 10 não tem `usos`.
+        usos=tuple(
+            UsoModelo(
+                u["modelo"], int(u["tokens_entrada"]), int(u["tokens_saida"]), float(u["duracao_s"])
+            )
+            for u in dados.get("usos", [])
+        ),
         **_proveniencia_do_json(dados),
     )
 
@@ -867,6 +890,10 @@ def gravar_analise(sessao: Session, registro: RegistroAnalise) -> int:
         duracao_ms=registro.duracao_ms,
         confianca_ocr=registro.confianca_ocr,
     )
+    if isinstance(registro.analise, AnaliseMatricula):
+        modelo.confianca = registro.analise.confianca
+        modelo.escalou = registro.analise.escalou
+        modelo.motivos_confianca = list(registro.analise.motivos_confianca)
     sessao.add(modelo)
     sessao.flush()
     return modelo.id
@@ -876,6 +903,14 @@ def _registro_analise(
     m: AnaliseModelo, texto: str | None, codigo: str | None = None
 ) -> RegistroAnalise:
     tipo = TipoDocumento(m.tipo)
+    analise = _analise_do_json(tipo, m.resultado, m.modelo)
+    if isinstance(analise, AnaliseMatricula):
+        analise = replace(
+            analise,
+            confianca=m.confianca,
+            motivos_confianca=tuple(m.motivos_confianca or ()),
+            escalou=bool(m.escalou),
+        )
     return RegistroAnalise(
         documento_id=m.documento_id,
         numero=m.numero,
@@ -883,7 +918,7 @@ def _registro_analise(
         modelo=m.modelo,
         criada_em=m.criada_em,
         ok=m.ok,
-        analise=_analise_do_json(tipo, m.resultado, m.modelo),
+        analise=analise,
         texto=texto,
         erro=m.erro,
         duracao_ms=m.duracao_ms,
@@ -948,16 +983,32 @@ def analises_do_imovel(sessao: Session, numero: str) -> list[RegistroAnalise]:
     return [_registro_analise(m, texto, codigo) for m, texto, codigo in linhas]
 
 
-def tentativas_de_analise(sessao: Session) -> dict[int, list[tuple[bool, str | None]]]:
-    """Por documento, cada tentativa de análise: (ok, erro)."""
+@dataclass(frozen=True)
+class TentativaDeAnalise:
+    ok: bool
+    erro: str | None
+    # Da matrícula `ok`: a nota da análise (None nas anteriores ao plano 10) e se o modelo forte
+    # já foi chamado para ela.
+    confianca: Decimal | None
+    escalou: bool
+
+
+def tentativas_de_analise(sessao: Session) -> dict[int, list[TentativaDeAnalise]]:
+    """Por documento, cada tentativa de análise, da mais velha para a mais nova."""
     linhas = sessao.execute(
-        select(AnaliseModelo.documento_id, AnaliseModelo.ok, AnaliseModelo.erro).order_by(
-            AnaliseModelo.criada_em, AnaliseModelo.id
-        )
+        select(
+            AnaliseModelo.documento_id,
+            AnaliseModelo.ok,
+            AnaliseModelo.erro,
+            AnaliseModelo.confianca,
+            AnaliseModelo.escalou,
+        ).order_by(AnaliseModelo.criada_em, AnaliseModelo.id)
     )
-    resultado: dict[int, list[tuple[bool, str | None]]] = {}
-    for documento_id, ok, erro in linhas:
-        resultado.setdefault(documento_id, []).append((ok, erro))
+    resultado: dict[int, list[TentativaDeAnalise]] = {}
+    for documento_id, ok, erro, confianca, escalou in linhas:
+        resultado.setdefault(documento_id, []).append(
+            TentativaDeAnalise(ok, erro, confianca, bool(escalou))
+        )
     return resultado
 
 

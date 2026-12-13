@@ -4,12 +4,14 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import (
     DocumentoParaAnalise,
+    TentativaDeAnalise,
     documentos_para_analise,
     gravar_analise,
     gravar_texto_ocr,
@@ -63,10 +65,20 @@ class _Pendente:
     endereco: str
 
 
-def _pendentes(fabrica: sessionmaker[Session]) -> list[_Pendente]:
+def _vale_reler(feitas: list[TentativaDeAnalise], limiar: Decimal) -> bool:
+    """A última análise `ok` da matrícula não escalou e tem nota abaixo do limiar (ou nenhuma)."""
+    ultima = [t for t in feitas if t.ok][-1]
+    return not ultima.escalou and (ultima.confianca is None or ultima.confianca < limiar)
+
+
+def _pendentes(
+    fabrica: sessionmaker[Session], reler_abaixo_de: Decimal | None = None
+) -> list[_Pendente]:
     """A matrícula atual e o edital vigente, `baixados`, de quem passa na etapa 1 sem análise
     `ok` desse documento.
 
+    Com `reler_abaixo_de` (só quando há modelo forte), a matrícula cuja análise `ok` não escalou e
+    ficou abaixo desse limiar também entra; depois de escalar, nunca mais.
     Primeiro os nunca tentados; dentro de cada grupo, quem cabe no caixa com mais folga.
     """
     with fabrica() as sessao:
@@ -87,7 +99,13 @@ def _pendentes(fabrica: sessionmaker[Session]) -> list[_Pendente]:
         ):
             continue  # só o edital vigente; sem edital vigente, nenhum
         feitas = tentativas.get(doc.id, [])
-        if any(ok or erro in _ERROS_DEFINITIVOS[doc.tipo] for ok, erro in feitas):
+        if any(not t.ok and t.erro in _ERROS_DEFINITIVOS[doc.tipo] for t in feitas):
+            continue
+        if any(t.ok for t in feitas) and not (
+            reler_abaixo_de is not None
+            and doc.tipo is TipoDocumento.MATRICULA
+            and _vale_reler(feitas, reler_abaixo_de)
+        ):
             continue
         fila.append((bool(feitas), posicao[doc.numero], _ORDEM_DOS_TIPOS.index(doc.tipo), doc))
     fila.sort(key=lambda item: item[:3])
@@ -139,7 +157,7 @@ def _analisar(
         if len(texto.strip()) < MINIMO_DE_CARACTERES:
             erro = TEXTO_CURTO[doc.tipo]
         elif doc.tipo is TipoDocumento.MATRICULA:
-            analise = analisador.analisar_matricula(texto)
+            analise = analisador.analisar_matricula(texto, confianca)
         else:
             # O modelo lê só a parte em volta do número; a conferência usa o texto inteiro.
             recorte = recortar_edital(texto, doc.numero)
@@ -176,6 +194,7 @@ def analisar_pendentes(
     limite: int = 5,
     relogio: Callable[[], float] = time.monotonic,
     ao_registrar: Callable[[RegistroAnalise], None] | None = None,
+    reler_abaixo_de: Decimal | None = None,
 ) -> ResumoAnalise:
     """Lê com IA até `limite` documentos pendentes; cada falha vira uma análise com erro.
 
@@ -183,8 +202,10 @@ def analisar_pendentes(
     do imóvel, não vai ao modelo e tira o documento da fila; os outros erros (OCR, Ollama fora do
     ar, modelo que não respondeu a tempo) voltam na próxima rodada.
     `ao_registrar` recebe cada análise assim que ela é gravada (a CLI mostra o andamento).
+    `reler_abaixo_de`: o limiar de confiança; passe só com modelo forte configurado, para a
+    matrícula de nota baixa voltar à fila uma vez e escalar.
     """
-    fila = _pendentes(fabrica)
+    fila = _pendentes(fabrica, reler_abaixo_de)
     analisadas = erros = 0
     for pendente in fila[:limite]:
         registro = _analisar(fabrica, pendente, ocr, analisador, dados_dir, agora, relogio)
@@ -195,4 +216,4 @@ def analisar_pendentes(
         if ao_registrar is not None:
             ao_registrar(registro)
     # Pendentes: o que entra na próxima execução, inclusive o que deu erro agora (volta).
-    return ResumoAnalise(analisadas, erros, len(_pendentes(fabrica)))
+    return ResumoAnalise(analisadas, erros, len(_pendentes(fabrica, reler_abaixo_de)))
