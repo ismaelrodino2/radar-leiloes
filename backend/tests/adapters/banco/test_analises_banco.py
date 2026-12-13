@@ -135,3 +135,32 @@ def test_ultimas_analises_filtra_por_numero_e_traz_o_codigo_do_edital(
         assert ultimas_analises(s, ["9999999999999"]) == {}
         registro = ultimas_analises(s, [NUMERO])[NUMERO][TipoDocumento.EDITAL]
     assert registro.codigo == "EL00000000CPAEX"
+
+
+def test_todos_os_campos_da_analise_sobrevivem_ao_banco(fabrica: sessionmaker[Session]) -> None:
+    _gravar(fabrica, "a", T1, [imovel()])
+    matricula = AnaliseMatricula(
+        (
+            Onus(TipoOnus.PENHORA, "R-4", True, TRECHO_PENHORA, "AV-5 cancelamento da penhora"),
+            Onus(TipoOnus.OUTRO, None, False, "AV-3 CONSOLIDAÇÃO", None),
+        ),
+        True,
+        date(2026, 8, 28),
+        "ollama:qwen3:8b",
+        "detém a fração ideal de 50% do imóvel",
+    )
+    edital = AnaliseEdital(Ocupacao.DESOCUPADO, "encontra-se desocupado", "ollama:qwen3:8b")
+    with fabrica.begin() as s:
+        doc_m = _documento(s, TipoDocumento.MATRICULA, MATRICULA_COM_PENHORA)
+        doc_e = _documento(s, TipoDocumento.EDITAL, EDITAL_OCUPADO, codigo="EL00000000CPAEX")
+        gravar_analise(s, _registro(doc_m, TipoDocumento.MATRICULA, analise=matricula))
+        gravar_analise(s, _registro(doc_e, TipoDocumento.EDITAL, analise=edital))
+    with fabrica() as s:
+        lidas = ultimas_analises(s)[NUMERO]
+        todas = analises_do_imovel(s, NUMERO)
+    assert lidas[TipoDocumento.MATRICULA].analise == matricula
+    assert lidas[TipoDocumento.EDITAL].analise == edital
+    assert {a.tipo: a.analise for a in todas} == {
+        TipoDocumento.MATRICULA: matricula,
+        TipoDocumento.EDITAL: edital,
+    }

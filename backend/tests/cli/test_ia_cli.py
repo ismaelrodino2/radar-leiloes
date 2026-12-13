@@ -24,6 +24,7 @@ from tests.ia_exemplos import (
     EDITAL_OCUPADO,
     EDITAL_OCUPADO_LONGO,
     MATRICULA_COM_PENHORA,
+    TRECHO_IMOVEL_INTEIRO,
     TRECHO_PENHORA,
 )
 
@@ -149,7 +150,9 @@ def _gravar_analises(fabrica: sessionmaker[Session], *, com_erro_depois: bool = 
             Onus(TipoOnus.PENHORA, "R-4", False, TRECHO_PENHORA),
             Onus(TipoOnus.HIPOTECA, "R-9", True, "R-9 HIPOTECA inventada pelo modelo"),
         )
-        analise = AnaliseMatricula(onus, False, date(2026, 8, 28), "ollama:qwen3:8b")
+        analise = AnaliseMatricula(
+            onus, False, date(2026, 8, 28), "ollama:qwen3:8b", TRECHO_IMOVEL_INTEIRO
+        )
         gravar_analise(
             s,
             RegistroAnalise(
@@ -211,7 +214,7 @@ def test_ia_ver_mostra_onus_fracao_certidao_e_modelo(
     assert TRECHO_PENHORA in saida
     assert "R-9 · hipoteca · cancelado" in saida
     assert "trecho não encontrado no texto da matrícula" in saida
-    assert "Fração ideal: não (trecho não encontrado no texto da matrícula)" in saida
+    assert f'Fração ideal: não · trecho: "{TRECHO_IMOVEL_INTEIRO}"' in saida
     assert "Edital EL00000000CPAEX, lido por IA" in saida
     assert "Data da certidão: 28/08/2026" in saida
     assert "Modelo: ollama:qwen3:8b" in saida and "61 s" in saida

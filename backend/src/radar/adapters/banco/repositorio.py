@@ -798,6 +798,7 @@ def _analise_para_json(analise: AnaliseMatricula | AnaliseEdital | None) -> dict
             for o in analise.onus
         ],
         "fracao_ideal": analise.fracao_ideal,
+        "trecho_fracao": analise.trecho_fracao,
         "data_certidao": certidao.isoformat() if certidao is not None else None,
     }
 
@@ -827,6 +828,7 @@ def _analise_do_json(
         fracao_ideal=dados.get("fracao_ideal"),
         data_certidao=date.fromisoformat(certidao) if certidao is not None else None,
         modelo=modelo,
+        trecho_fracao=dados.get("trecho_fracao"),
     )
 
 
