@@ -143,6 +143,8 @@ Eu não pude rodar a IA de verdade à noite: o Tesseract e o Ollama não estão 
   uv run python -m radar ia ver NUMERO_DO_IMOVEL
   ```
   Abra o PDF da matrícula (fica na raiz da worktree, em `dados\caixa\matriculas\NUMERO_DO_IMOVEL.pdf`) e compare: os ônus, se foram cancelados e a data da certidão. Anote cada erro do modelo (ônus que faltou, ônus inventado, cancelamento errado, data errada). Essas anotações viram a base da avaliação do plano 10.
+- [ ] **d) Antes de ligar `RADAR_IA_PERMITE_EXTERNO=true`, conferir o mascaramento.** Faça isso com uma matrícula sua de verdade: depois de uma análise local, rode `uv run python -m radar ia ver NUMERO_DO_IMOVEL`, e/ou peça ao Claude para rodar o `anonimizar` no texto guardado e mostrar só o resultado mascarado.
+  - Nomes sem palavra-marca antes (proprietário, adquirente etc.) não são mascarados. Se achar um nome solto, não ligue o modo externo.
 
 ## Planos anteriores (ainda abertas)
 
