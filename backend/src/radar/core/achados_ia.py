@@ -29,6 +29,10 @@ _NOME_DO_ONUS = {
 _TAMANHO_MINIMO_TRECHO = 10
 _NOTA_NAO_ENCONTRADO = "trecho não encontrado no texto da matrícula"
 _NOTA_SEM_CANCELAMENTO = "cancelamento não encontrado no texto da matrícula"
+_NOTA_CANCELAMENTO_SEM_ATO = "cancelamento não ligado ao ato"
+_NOTA_SEM_TIPO = "trecho não mostra o tipo do ônus"
+_NOTA_TIPO_DUVIDOSO = "o trecho fala de um ônus que pesa (confira o tipo)"
+_NOTA_OCUPACAO_NAO_CONFERE = "o trecho não confirma a ocupação informada"
 _NOTA_CONFIRA_PDF = "confira no PDF"
 _NOTA_CONFIRA_EDITAL = "confira no edital"
 
@@ -50,6 +54,29 @@ def trecho_confere(trecho: str, texto: str) -> bool:
     return procurado in _colapsar(texto)
 
 
+# A palavra que o trecho de cada tipo de ônus precisa ter (no texto sem acento e em minúscula).
+_PALAVRA_DO_TIPO: dict[TipoOnus, re.Pattern[str]] = {
+    TipoOnus.PENHORA: re.compile(r"penhor"),
+    TipoOnus.INDISPONIBILIDADE: re.compile(r"indisponib"),
+    TipoOnus.ARROLAMENTO: re.compile(r"arrolament"),
+    TipoOnus.ACAO_JUDICIAL: re.compile(r"\bac(?:ao|oes)\b|citac|premonit"),
+    TipoOnus.HIPOTECA: re.compile(r"hipotec"),
+    TipoOnus.USUFRUTO: re.compile(r"usufrut"),
+    TipoOnus.ALIENACAO_FIDUCIARIA: re.compile(r"fiduci"),
+}
+_PALAVRA_DE_RED_FLAG = re.compile(
+    "|".join(_PALAVRA_DO_TIPO[tipo].pattern for tipo in TipoOnus if tipo in ONUS_RED_FLAG)
+)
+# O ato do ônus como o modelo o escreve: "R-4", "AV-7", "R.4", "R4", "R-4/00.000".
+_ATO = re.compile(r"\s*(av|averbacao|r|registro)?[\s.\-]*0*(\d+)(?!\d)")
+_PREFIXOS_DO_ATO = {
+    "av": "(?:av|averbacao)",
+    "averbacao": "(?:av|averbacao)",
+    "r": "(?:r|registro)",
+    "registro": "(?:r|registro)",
+}
+
+
 def _nota_do_onus(onus: Onus) -> str:
     nome = _NOME_DO_ONUS[onus.tipo]
     return f"{onus.ato}: {nome}" if onus.ato else nome
@@ -65,20 +92,56 @@ def cancelamento_confere(onus: Onus, texto_ocr: str) -> bool:
     )
 
 
+def cancelamento_cita_o_ato(onus: Onus) -> bool:
+    """O trecho do cancelamento cita o ato do ônus (mesma letra e mesmo número: "R-4", "R.4",
+    "registro 4", "AV-4")? Sem o ato, não dá para ligar o cancelamento ao ônus."""
+    if onus.ato is None or onus.trecho_cancelamento is None:
+        return False
+    ato = _ATO.match(normalizar_texto(onus.ato))
+    if ato is None:
+        return False
+    prefixo = _PREFIXOS_DO_ATO.get(ato.group(1) or "", "(?:av|averbacao|r|registro)")
+    citado = re.compile(rf"\b{prefixo}(?:\s*n[o°.]*)?\s*[-.]?\s*0*{ato.group(2)}(?!\d)")
+    return citado.search(_colapsar(onus.trecho_cancelamento)) is not None
+
+
+def problema_do_onus(onus: Onus, texto: str) -> str | None:
+    """Por que o ônus não pode ser verificado contra o texto; None se trecho, tipo e
+    cancelamento conferem.
+
+    O trecho precisa existir no texto e ter a palavra do tipo. "Outro" ou alienação fiduciária
+    cujo trecho fala de penhora, hipoteca etc. fica em dúvida (o modelo pode ter errado o tipo).
+    O cancelamento precisa existir no texto, falar em cancelamento e citar o ato do ônus.
+    """
+    if not trecho_confere(onus.trecho, texto):
+        return _NOTA_NAO_ENCONTRADO
+    trecho = _colapsar(onus.trecho)
+    if onus.tipo not in ONUS_RED_FLAG and _PALAVRA_DE_RED_FLAG.search(trecho):
+        return _NOTA_TIPO_DUVIDOSO
+    palavra = _PALAVRA_DO_TIPO.get(onus.tipo)
+    if palavra is not None and not palavra.search(trecho):
+        return _NOTA_SEM_TIPO
+    if onus.cancelado:
+        if not cancelamento_confere(onus, texto):
+            return _NOTA_SEM_CANCELAMENTO
+        if not cancelamento_cita_o_ato(onus):
+            return _NOTA_CANCELAMENTO_SEM_ATO
+    return None
+
+
 def _achado_gravame(analise: AnaliseMatricula, texto_ocr: str) -> Achado:
     ativos: list[str] = []
     notas_nao_verificado: list[str] = []
     for onus in analise.onus:
+        nota = problema_do_onus(onus, texto_ocr)
         if onus.tipo not in ONUS_RED_FLAG:
-            continue
-        if not trecho_confere(onus.trecho, texto_ocr):
-            nota = _NOTA_NAO_ENCONTRADO
-        elif not onus.cancelado:
-            ativos.append(_nota_do_onus(onus))
-            continue
-        elif not cancelamento_confere(onus, texto_ocr):
-            nota = _NOTA_SEM_CANCELAMENTO
-        else:
+            # Alienação fiduciária e "outro" não pesam, a não ser que o trecho fale de um ônus
+            # que pesa.
+            if nota != _NOTA_TIPO_DUVIDOSO:
+                continue
+        elif nota is None:
+            if not onus.cancelado:
+                ativos.append(_nota_do_onus(onus))
             continue
         if nota not in notas_nao_verificado:
             notas_nao_verificado.append(nota)
@@ -118,7 +181,7 @@ def achados_da_matricula(
     if any(
         o.tipo == TipoOnus.ALIENACAO_FIDUCIARIA
         and not o.cancelado
-        and trecho_confere(o.trecho, texto_ocr)
+        and problema_do_onus(o, texto_ocr) is None
         for o in analise.onus
     ):
         informativos = (Informativo.ALIENACAO_FIDUCIARIA,)
@@ -154,11 +217,26 @@ def numero_perto_do_trecho(trecho: str, texto: str, numero: str) -> bool:
     return False
 
 
+_OCUPADO = re.compile(r"\bocupad")
+_DESOCUPADO = re.compile(r"desocupad|\bvag[oa]\b|\blivre\b")
+
+
+def ocupacao_confere(ocupacao: Ocupacao, trecho: str) -> bool:
+    """O trecho diz mesmo o que o modelo afirma? "Ocupado" precisa da palavra (e não de
+    "desocupado"); "desocupado" precisa de "desocupado", "vago" ou "livre"."""
+    colapsado = _colapsar(trecho)
+    if ocupacao is Ocupacao.OCUPADO:
+        return bool(_OCUPADO.search(colapsado)) and "desocupad" not in colapsado
+    return _DESOCUPADO.search(colapsado) is not None
+
+
 def achados_do_edital(analise: AnaliseEdital, texto: str, numero: str) -> tuple[Achado, ...]:
     if analise.ocupacao is None:
         return ()
     if analise.trecho is None or not trecho_confere(analise.trecho, texto):
         nota = "trecho não encontrado no texto do edital"
+    elif not ocupacao_confere(analise.ocupacao, analise.trecho):
+        nota = _NOTA_OCUPACAO_NAO_CONFERE
     elif not numero_perto_do_trecho(analise.trecho, texto, numero):
         nota = _NOTA_SEM_LIGACAO
     else:

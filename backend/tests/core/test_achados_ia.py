@@ -1,3 +1,5 @@
+import pytest
+
 from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra
 from radar.core.achados_ia import achados_da_matricula, achados_do_edital, trecho_confere
 from radar.core.analise import AnaliseEdital, AnaliseMatricula, Onus, TipoOnus
@@ -82,7 +84,7 @@ def test_cancelado_e_nao_cancelado_mistos() -> None:
         _analise(cancelado_ok, cancelado_falso), MATRICULA_PENHORA_CANCELADA
     )
     assert achados[0].resultado == ResultadoRegra.NAO_VERIFICADO
-    ativo = Onus(TipoOnus.ARROLAMENTO, "R-6", False, "R-1 COMPRA E VENDA. Adquirente")
+    ativo = Onus(TipoOnus.PENHORA, "R-4", False, TRECHO_PENHORA)
     achados, _ = achados_da_matricula(_analise(cancelado_falso, ativo), MATRICULA_PENHORA_CANCELADA)
     assert achados[0].resultado == ResultadoRegra.ACHOU
 
@@ -163,7 +165,11 @@ def test_edital_ocupado_desocupado_e_inventado() -> None:
     assert ocupado == (
         Achado(Regra.OCUPADO, ResultadoRegra.ACHOU, Fonte.EDITAL_IA, "confira no edital"),
     )
-    livre = achados_do_edital(AnaliseEdital(Ocupacao.DESOCUPADO, trecho, "dublê"), texto, NUMERO)
+    livre = achados_do_edital(
+        AnaliseEdital(Ocupacao.DESOCUPADO, "totalmente desocupado e livre", "dublê"),
+        "O imóvel nº 1000000000001 está totalmente desocupado e livre de pessoas.",
+        NUMERO,
+    )
     assert livre[0].resultado == ResultadoRegra.PASSOU
     falso = achados_do_edital(
         AnaliseEdital(Ocupacao.DESOCUPADO, "imóvel totalmente desocupado e livre", "dublê"),
@@ -209,3 +215,135 @@ def test_trecho_confere_une_hifenizacao_do_ocr() -> None:
     texto = "Penhora do imóvel em ação de exe-\ncução, processo nº 0000000."
     assert trecho_confere("ação de execução, processo", texto)
     assert trecho_confere("ação de exe- cução, processo", "ação de execução, processo nº 1")
+
+
+# R13: cada afirmação do modelo precisa estar ligada ao seu trecho.
+MATRICULA_CANCELA_OUTRO_ATO = (
+    MATRICULA_COM_PENHORA
+    + """
+AV-5 CANCELAMENTO. Fica cancelada a alienação fiduciária objeto do R-2, a pedido da
+credora. Data: 05/05/2014.
+"""
+)
+CANCELA_R2 = "AV-5 CANCELAMENTO. Fica cancelada a alienação fiduciária objeto do R-2"
+
+
+def test_cancelamento_de_outro_ato_nao_cancela_a_penhora() -> None:
+    onus = Onus(TipoOnus.PENHORA, "R-4", True, TRECHO_PENHORA, CANCELA_R2)
+    achados, _ = achados_da_matricula(_analise(onus), MATRICULA_CANCELA_OUTRO_ATO)
+    assert achados[0].resultado == ResultadoRegra.NAO_VERIFICADO
+    assert achados[0].nota == "cancelamento não ligado ao ato"
+
+
+def test_cancelamento_sem_o_ato_do_onus_nao_e_verificado() -> None:
+    onus = Onus(TipoOnus.PENHORA, None, True, TRECHO_PENHORA, CANCELAMENTO)
+    achados, _ = achados_da_matricula(_analise(onus), MATRICULA_PENHORA_CANCELADA)
+    assert (achados[0].resultado, achados[0].nota) == (
+        ResultadoRegra.NAO_VERIFICADO,
+        "cancelamento não ligado ao ato",
+    )
+
+
+@pytest.mark.parametrize("ato", ["R-4", "R.4", "R4", "R 4", "r-04", "R-4/00.000"])
+def test_cancelamento_reconhece_as_formas_do_ato(ato: str) -> None:
+    onus = Onus(TipoOnus.PENHORA, ato, True, TRECHO_PENHORA, CANCELAMENTO)
+    achados, _ = achados_da_matricula(_analise(onus), MATRICULA_PENHORA_CANCELADA)
+    assert achados[0].resultado == ResultadoRegra.PASSOU, ato
+
+
+@pytest.mark.parametrize(
+    ("texto_do_ato", "ato", "confere"),
+    [
+        ("objeto do registro 4", "R-4", True),
+        ("objeto do R.4", "R-4", True),
+        ("objeto da AV-4", "AV-4", True),
+        ("objeto da AV-4", "R-4", False),
+        ("objeto do R-4", "AV-4", False),
+        ("objeto do R-14", "R-4", False),
+        ("objeto do R-45", "R-4", False),
+    ],
+)
+def test_cancelamento_confere_letra_e_numero_do_ato(
+    texto_do_ato: str, ato: str, confere: bool
+) -> None:
+    cancelamento = f"AV-9 CANCELAMENTO. Fica cancelado o ônus {texto_do_ato}"
+    texto = MATRICULA_COM_PENHORA + "\n" + cancelamento + ". Data: 09/09/2019.\n"
+    onus = Onus(TipoOnus.PENHORA, ato, True, TRECHO_PENHORA, cancelamento)
+    achados, _ = achados_da_matricula(_analise(onus), texto)
+    esperado = ResultadoRegra.PASSOU if confere else ResultadoRegra.NAO_VERIFICADO
+    assert achados[0].resultado == esperado
+
+
+TRECHO_ALIENACAO = "R-2 ALIENAÇÃO FIDUCIÁRIA. O adquirente deu o imóvel em alienação fiduciária"
+
+
+def test_penhora_rotulada_como_outro_nao_passa() -> None:
+    onus = Onus(TipoOnus.OUTRO, "R-4", False, TRECHO_PENHORA)
+    achados, _ = achados_da_matricula(_analise(onus), MATRICULA_COM_PENHORA)
+    assert achados[0].resultado == ResultadoRegra.NAO_VERIFICADO
+    assert achados[0].nota == "o trecho fala de um ônus que pesa (confira o tipo)"
+
+
+def test_penhora_rotulada_como_alienacao_nao_passa_nem_vira_informativo() -> None:
+    onus = Onus(TipoOnus.ALIENACAO_FIDUCIARIA, "R-4", False, TRECHO_PENHORA)
+    achados, info = achados_da_matricula(_analise(onus), MATRICULA_COM_PENHORA)
+    assert achados[0].resultado == ResultadoRegra.NAO_VERIFICADO
+    assert info == ()
+
+
+def test_alienacao_rotulada_como_penhora_nao_e_verificada() -> None:
+    onus = Onus(TipoOnus.PENHORA, "R-2", False, TRECHO_ALIENACAO)
+    achados, _ = achados_da_matricula(_analise(onus), MATRICULA_COM_PENHORA)
+    assert (achados[0].resultado, achados[0].nota) == (
+        ResultadoRegra.NAO_VERIFICADO,
+        "trecho não mostra o tipo do ônus",
+    )
+
+
+def test_alienacao_com_trecho_sem_a_palavra_nao_vira_informativo() -> None:
+    onus = Onus(TipoOnus.ALIENACAO_FIDUCIARIA, "R-1", False, "R-1 COMPRA E VENDA. Adquirente")
+    achados, info = achados_da_matricula(_analise(onus), MATRICULA_COM_PENHORA)
+    assert achados[0].resultado == ResultadoRegra.PASSOU and info == ()
+
+
+@pytest.mark.parametrize(
+    ("tipo", "trecho"),
+    [
+        (TipoOnus.INDISPONIBILIDADE, "AV-7 INDISPONIBILIDADE de bens decretada"),
+        (TipoOnus.ARROLAMENTO, "AV-7 ARROLAMENTO de bens pela receita"),
+        (TipoOnus.ACAO_JUDICIAL, "AV-7 AVERBAÇÃO PREMONITÓRIA de execução"),
+        (TipoOnus.ACAO_JUDICIAL, "AV-7 CITAÇÃO em ação real reipersecutória"),
+        (TipoOnus.HIPOTECA, "R-7 HIPOTECA de primeiro grau"),
+        (TipoOnus.USUFRUTO, "R-7 USUFRUTO vitalício instituído"),
+    ],
+)
+def test_trecho_com_a_palavra_do_tipo_vira_red_flag(tipo: TipoOnus, trecho: str) -> None:
+    texto = MATRICULA_COM_PENHORA + "\n" + trecho + ". Data: 07/07/2017.\n"
+    achados, _ = achados_da_matricula(_analise(Onus(tipo, "AV-7", False, trecho)), texto)
+    assert achados[0].resultado == ResultadoRegra.ACHOU, tipo
+
+
+def test_edital_ocupado_com_trecho_que_diz_desocupado_nao_e_verificado() -> None:
+    texto = "O imóvel nº 1000000000001 está totalmente desocupado e livre de pessoas."
+    analise = AnaliseEdital(Ocupacao.OCUPADO, "totalmente desocupado e livre", "dublê")
+    [achado] = achados_do_edital(analise, texto, NUMERO)
+    assert (achado.resultado, achado.nota) == (
+        ResultadoRegra.NAO_VERIFICADO,
+        "o trecho não confirma a ocupação informada",
+    )
+
+
+def test_edital_desocupado_com_trecho_que_diz_ocupado_nao_e_verificado() -> None:
+    analise = AnaliseEdital(Ocupacao.DESOCUPADO, "encontra-se ocupado por terceiros", "dublê")
+    [achado] = achados_do_edital(analise, EDITAL_OCUPADO_LONGO, NUMERO)
+    assert (achado.resultado, achado.nota) == (
+        ResultadoRegra.NAO_VERIFICADO,
+        "o trecho não confirma a ocupação informada",
+    )
+
+
+@pytest.mark.parametrize("trecho", ["o imóvel está vago", "imóvel livre de pessoas e coisas"])
+def test_edital_desocupado_aceita_vago_e_livre(trecho: str) -> None:
+    texto = f"Imóvel nº 1000000000001: {trecho}, conforme vistoria."
+    [achado] = achados_do_edital(AnaliseEdital(Ocupacao.DESOCUPADO, trecho, "dublê"), texto, NUMERO)
+    assert achado.resultado == ResultadoRegra.PASSOU
