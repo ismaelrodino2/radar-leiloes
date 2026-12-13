@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from radar.core.achados import Achado, Fonte, ResultadoRegra
+from radar.core.formato import formatar_reais
 from radar.core.funil import aplicar_etapa1
 from radar.core.pendencias import motivos_de_interesse, pendencias
 from radar.core.regras import Regra
@@ -38,3 +39,20 @@ def test_motivos_sem_financiamento_nem_sobra() -> None:
         regras(),
     )[0]
     assert "aceita financiamento" not in motivos_de_interesse(r)
+
+
+def test_motivo_de_quem_cabe_so_pela_folga_mostra_o_que_falta() -> None:
+    folga = regras(folga_caixa_percentual=Decimal("10"))
+    [r] = aplicar_etapa1([imovel()], preferencias(), custos(), folga)
+    caixa_curto = preferencias(caixa_disponivel=r.caixa.total - Decimal("500"))
+    [r] = aplicar_etapa1([imovel()], caixa_curto, custos(), folga)
+    assert r.passou and r.so_pela_folga and r.sobra == Decimal("-500.00")
+    motivos = motivos_de_interesse(r)
+    assert motivos[0] == "cabe só pela folga do perfil (faltam R$ 500,00 do seu caixa)"
+    assert not any("sobra" in m for m in motivos)
+
+
+def test_motivo_de_quem_cabe_no_caixa_mostra_a_sobra() -> None:
+    [r] = aplicar_etapa1([imovel()], preferencias(), custos(), regras())
+    assert not r.so_pela_folga
+    assert motivos_de_interesse(r)[0] == f"cabe no seu caixa com sobra de {formatar_reais(r.sobra)}"
