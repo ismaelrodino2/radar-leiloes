@@ -29,6 +29,7 @@ from radar.adapters.banco.repositorio import (
     ultima_versao,
     ultimas_coletas,
     ultimo_documento,
+    ultimos_envios,
 )
 from radar.adapters.configuracao import ConfiguracaoInvalida, carregar_configuracao
 from radar.adapters.csv_caixa import CsvInvalido, ler_csv_caixa
@@ -47,6 +48,7 @@ from radar.core.edital import FUSO, DadosEdital
 from radar.core.estado import EstadoImovel
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
 from radar.core.imovel import Modalidade
+from radar.core.notificacao import ErroEnvio, Mensagem
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra, aplicar_perfil
 from radar.core.textos import (
@@ -62,6 +64,7 @@ from radar.core.textos import (
 from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado
 from radar.servicos.coleta import ColetaAdiada, executar_coleta
 from radar.servicos.documentos import ResumoDocumentos, baixar_matriculas_pendentes
+from radar.servicos.email import criar_notificador, enviar_resumo_diario
 from radar.servicos.verificacao import reprocessar_visitas
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[3]
@@ -825,6 +828,91 @@ def api(
         raise _falhar("Defina RADAR_API_TOKEN no .env (gere com `radar token`).")
     fabrica = criar_fabrica(criar_engine(ambiente.database_url))
     dados_dir = ambiente.dados_dir or DADOS_PADRAO
+    try:
+        notificador = criar_notificador(ambiente, dados_dir)
+    except AmbienteInvalido as erro:
+        raise _falhar(str(erro)) from erro
     uvicorn.run(
-        criar_app(fabrica, ambiente.api_token, dados_dir), host=host, port=ambiente.api_porta
+        criar_app(fabrica, ambiente.api_token, dados_dir, notificador, ambiente.link_radar or None),
+        host=host,
+        port=ambiente.api_porta,
     )
+
+
+email_app = typer.Typer(no_args_is_help=True)
+app.add_typer(email_app, name="email")
+
+
+def _onde_foi_parar(ambiente_smtp: bool, destinatario: str | None, pasta: Path) -> str:
+    if ambiente_smtp:
+        return f"enviado para {destinatario}"
+    arquivos = sorted(pasta.glob("*.eml"), key=lambda a: a.stat().st_mtime)
+    nome = arquivos[-1].name if arquivos else "?"
+    return f"gravado em dados/emails/{nome}"
+
+
+@email_app.command("diario")
+def email_diario(
+    dados_dir: Annotated[Path, typer.Option(help="Pasta dos dados coletados.")] = DADOS_PADRAO,
+) -> None:
+    """Manda o resumo do que mudou desde o último e-mail diário que deu certo."""
+    prefixo = formatar_horario(datetime.now(UTC))
+    with _erros_de_banco(prefixo):
+        ambiente = carregar_ambiente()
+        notificador = criar_notificador(ambiente, dados_dir)
+        fabrica = criar_fabrica(criar_engine(ambiente.database_url))
+        registro = enviar_resumo_diario(
+            fabrica, notificador, datetime.now(UTC), ambiente.link_radar or None
+        )
+    if registro.ok:
+        typer.echo(f"{prefixo} · e-mail enviado: {registro.assunto}")
+        return
+    typer.echo(f"{prefixo} · falha no envio: {registro.erro}", err=True)
+    raise typer.Exit(code=1)
+
+
+@email_app.command("teste")
+def email_teste(
+    dados_dir: Annotated[Path, typer.Option(help="Pasta dos dados coletados.")] = DADOS_PADRAO,
+) -> None:
+    """Manda um e-mail de teste, para conferir o SMTP do .env (nada vai para o banco)."""
+    prefixo = formatar_horario(datetime.now(UTC))
+    with _erros_de_banco(prefixo):
+        ambiente = carregar_ambiente()
+        notificador = criar_notificador(ambiente, dados_dir)
+    mensagem = Mensagem(
+        "Radar: teste de envio",
+        "Se você leu isto, o envio de e-mail do radar está funcionando.\n",
+        "<p>Se você leu isto, o envio de e-mail do radar está funcionando.</p>",
+    )
+    try:
+        notificador.enviar(mensagem)
+    except ErroEnvio as erro:
+        typer.echo(f"{prefixo} · falha no envio: {erro}", err=True)
+        raise typer.Exit(code=1) from erro
+    onde = _onde_foi_parar(
+        ambiente.notificador == "smtp", ambiente.email_destinatario, dados_dir / "emails"
+    )
+    typer.echo(f"{prefixo} · {onde}")
+
+
+@app.command()
+def envios(
+    limite: Annotated[int, typer.Option(min=1, help="Quantos envios mostrar.")] = 20,
+) -> None:
+    """Mostra os últimos e-mails que o radar tentou mandar."""
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica() as sessao:
+            registros = ultimos_envios(sessao, limite)
+    tabela = Table(title="Últimos envios")
+    for titulo in ("Horário", "Tipo", "Ok", "Assunto ou erro"):
+        tabela.add_column(titulo)
+    for r in registros:
+        tabela.add_row(
+            formatar_horario(r.enviado_em),
+            r.tipo,
+            "sim" if r.ok else "não",
+            escape(r.assunto if r.ok else (r.erro or "erro desconhecido")),
+        )
+    Console().print(tabela)

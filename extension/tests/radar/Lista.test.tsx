@@ -113,4 +113,28 @@ describe("Lista", () => {
     render(<Lista api={apiFalsa({ imoveis: [] })} />)
     expect(await screen.findByText("Nenhum imóvel aqui.")).toBeInTheDocument()
   })
+
+  it("botão enviar por e-mail mostra o resultado", async () => {
+    const api = apiFalsa({
+      imoveis: [],
+      email: { ok: true, assunto: "Radar: resultado da verificação (5 imóveis)", erro: null },
+    })
+    render(<Lista api={api} />)
+    await userEvent.click(await screen.findByRole("button", { name: "enviar por e-mail" }))
+    expect(await screen.findByText("e-mail enviado")).toBeInTheDocument()
+    expect(api.enviarEmailDaVerificacao).toHaveBeenCalledTimes(1)
+  })
+
+  it("botão enviar por e-mail mostra o erro e fica desligado enquanto envia", async () => {
+    let terminar: (v: { ok: boolean; assunto: string | null; erro: string | null }) => void = () => {}
+    const api = apiFalsa({ imoveis: [] })
+    api.enviarEmailDaVerificacao.mockImplementation(() => new Promise((r) => (terminar = r)))
+    render(<Lista api={api} />)
+    const botao = await screen.findByRole("button", { name: "enviar por e-mail" })
+    await userEvent.click(botao)
+    expect(botao).toBeDisabled()
+    terminar({ ok: false, assunto: null, erro: "nenhuma verificação para enviar" })
+    expect(await screen.findByText("nenhuma verificação para enviar")).toBeInTheDocument()
+    expect(botao).toBeEnabled()
+  })
 })

@@ -23,6 +23,12 @@ class Saude(BaseModel):
     ok: bool
 
 
+class EnvioSaida(BaseModel):
+    ok: bool
+    assunto: str | None
+    erro: str | None
+
+
 class ItemFilaSaida(BaseModel):
     numero: str
     link: str

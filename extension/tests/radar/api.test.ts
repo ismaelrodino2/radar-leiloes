@@ -67,6 +67,14 @@ describe("criarApiPagina", () => {
     ])
   })
 
+  it("envia o e-mail da verificação por POST", async () => {
+    const resposta = { ok: true, assunto: "Radar: nada mudou", erro: null }
+    const { chamadas, buscar } = falso(json(resposta))
+    const api = criarApiPagina("http://x", "t", buscar)
+    expect(await api.enviarEmailDaVerificacao()).toEqual(resposta)
+    expect(chamadas.map(([u, i]) => [i?.method, u])).toEqual([["POST", "http://x/email/verificacao"]])
+  })
+
   it("422 da configuração traz os campos", async () => {
     const detail = [{ campo: "preferencias.percentual_financiado", mensagem: "Input should be less than or equal to 100" }]
     const { buscar } = falso(json({ detail }, 422))

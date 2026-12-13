@@ -4,6 +4,7 @@ import type {
   ApiPagina,
   Configuracao,
   DetalheImovel,
+  EnvioEmail,
   ErroCampo,
   ItemImovel,
   Simulacao,
@@ -14,6 +15,7 @@ interface Opcoes {
   detalhe?: DetalheImovel
   configuracao?: Configuracao
   simulacao?: Simulacao
+  email?: EnvioEmail
   /** Todas as chamadas falham com este erro. */
   falha?: Error
   /** `salvarConfiguracao` responde 422 com este erro de campo. */
@@ -45,6 +47,7 @@ export function apiFalsa(o: Opcoes) {
     gravarValorMercado: resposta(o.detalhe),
     anotar: resposta(o.detalhe),
     reverificar: resposta(o.detalhe),
+    enviarEmailDaVerificacao: resposta(o.email),
     abrirMatricula: vi.fn(async (): Promise<void> => {
       if (o.falha) throw o.falha
     }),

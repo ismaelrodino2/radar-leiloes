@@ -155,6 +155,13 @@ export interface Simulacao {
   total: number
 }
 
+/** Resultado do e-mail sob demanda; `erro` vem pronto para mostrar. */
+export interface EnvioEmail {
+  ok: boolean
+  assunto: string | null
+  erro: string | null
+}
+
 export interface FiltroImoveis {
   estado?: EstadoImovel
   cidade?: string
@@ -178,6 +185,8 @@ export interface ApiPagina {
   gravarValorMercado(numero: string, valor: string | null): Promise<DetalheImovel>
   anotar(numero: string, anotacao: NovaAnotacao): Promise<DetalheImovel>
   reverificar(numero: string): Promise<DetalheImovel>
+  /** Manda por e-mail o resultado da última verificação (o play da extensão). */
+  enviarEmailDaVerificacao(): Promise<EnvioEmail>
   /** Busca o PDF guardado com o token e abre numa aba nova por uma URL de objeto. */
   abrirMatricula(numero: string): Promise<void>
 }
@@ -239,6 +248,7 @@ export function criarApiPagina(
     gravarValorMercado: (numero, valor) => enviar("PUT", `${imovel(numero)}/valor-mercado`, { valor }),
     anotar: (numero, anotacao) => enviar("POST", `${imovel(numero)}/anotacoes`, anotacao),
     reverificar: (numero) => enviar("POST", `${imovel(numero)}/reverificar`),
+    enviarEmailDaVerificacao: () => enviar("POST", "/email/verificacao"),
     async abrirMatricula(numero) {
       const resposta = await chamar(`/documentos/${encodeURIComponent(numero)}/matricula`)
       const url = ambiente.criarUrl(await resposta.blob())

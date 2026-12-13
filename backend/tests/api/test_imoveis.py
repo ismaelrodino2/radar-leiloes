@@ -14,6 +14,7 @@ from radar.adapters.banco.repositorio import (
     gravar_valor_mercado,
     marcar_acompanhado,
 )
+from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.api.app import criar_app
 from radar.api.montagem import ORDEM_DOS_ESTADOS
 from radar.core.anotacoes import Ocupacao
@@ -48,7 +49,7 @@ def _sem_rede_no_edital(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _cliente(fabrica: FabricaSessao, dados_dir: Path = Path("dados-nao-usado")) -> TestClient:
-    return TestClient(criar_app(fabrica, "segredo", dados_dir))
+    return TestClient(criar_app(fabrica, "segredo", dados_dir, NotificadorArquivo(dados_dir), None))
 
 
 def _visitar(fabrica: FabricaSessao, numero: str = NUMERO, **campos: Any) -> dict[str, Any]:

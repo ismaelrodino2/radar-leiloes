@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
+import { BotaoEmail } from "../BotaoEmail"
 import type { ApiPagina, DetalheImovel, Edital, ErroCampo, Ocupacao } from "../api"
 import {
   Carregando,
@@ -284,7 +285,8 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
             )}
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <BotaoEmail api={api} />
           <Button variant="outline" onClick={() => void escrever(() => api.acompanhar(numero, !d.acompanhado))}>
             {d.acompanhado ? "deixar de acompanhar" : "acompanhar"}
           </Button>

@@ -4,6 +4,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { BotaoEmail } from "../BotaoEmail"
 import type { ApiPagina, EstadoImovel, FiltroImoveis, ItemImovel } from "../api"
 import { Carregando, Desconto, Preco, SeloEstado, Sobra } from "../componentes"
 import { ESTADOS_EM_ORDEM, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
@@ -96,13 +97,16 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
             ))}
           </TabsList>
         </Tabs>
-        <div className="flex items-center gap-2">
-          <Switch
-            id="so-acompanhados"
-            checked={soAcompanhados}
-            onCheckedChange={(v) => filtrar(() => setSoAcompanhados(v))}
-          />
-          <Label htmlFor="so-acompanhados">só acompanhados</Label>
+        <div className="flex flex-wrap items-center gap-4">
+          <BotaoEmail api={api} />
+          <div className="flex items-center gap-2">
+            <Switch
+              id="so-acompanhados"
+              checked={soAcompanhados}
+              onCheckedChange={(v) => filtrar(() => setSoAcompanhados(v))}
+            />
+            <Label htmlFor="so-acompanhados">só acompanhados</Label>
+          </div>
         </div>
       </div>
       {itens === null ? (
