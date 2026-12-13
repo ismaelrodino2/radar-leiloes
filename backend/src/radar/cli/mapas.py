@@ -12,6 +12,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
 from radar.adapters.mapas.consultas import versao_mapas
+from radar.adapters.mapas.download import (
+    FONTES,
+    StatusDownloadMapa,
+    baixar_fontes,
+    criar_cliente_mapas,
+)
 from radar.adapters.mapas.referencias import ReferenciasInvalidas, ler_referencias
 from radar.core.localizacao import (
     ATRIBUICAO_MAPAS,
@@ -148,3 +154,22 @@ def localizar_comando(
         fabrica = criar_fabrica(criar_engine(carregar_ambiente().database_url))
         resumo = localizar(fabrica, datetime.now(UTC), todos=todos)
     typer.echo(texto_resumo_localizacao(resumo))
+
+
+@mapas_app.command("baixar")
+def baixar(
+    dados_dir: Annotated[Path, typer.Option(help="Pasta dos dados coletados.")] = DADOS_PADRAO,
+) -> None:
+    """Baixa os mapas públicos (IBGE, UFRGS, OpenStreetMap) para dados/mapas/."""
+    pasta = dados_dir / "mapas"
+    typer.echo(
+        f"Vou baixar cerca de 1 GB de mapas públicos para {pasta}, um arquivo por vez "
+        "(o que já está baixado fica)."
+    )
+    with criar_cliente_mapas() as cliente:
+        resultado = baixar_fontes(cliente, pasta, datetime.now(UTC), FONTES)
+    for fonte, status, erro in resultado:
+        detalhe = erro if status is StatusDownloadMapa.ERRO else fonte.arquivo
+        typer.echo(f"{fonte.nome}: {status.value} ({detalhe})")
+    if any(status is StatusDownloadMapa.ERRO for _, status, _ in resultado):
+        raise typer.Exit(code=1)

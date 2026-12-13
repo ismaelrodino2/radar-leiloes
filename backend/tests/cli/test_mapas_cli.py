@@ -1,9 +1,13 @@
 from pathlib import Path
 
+import httpx
+import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from tests.cli import AVISO, _arquivos, _invocar_banco
+from radar.adapters.mapas.download import FonteMapa, criar_cliente_mapas
+from radar.cli.main import app
+from tests.cli import AVISO, ENV, _arquivos, _invocar_banco, runner
 from tests.fabricas import LINHA_OK, montar_csv
 from tests.mapas_exemplo import CIDADE, carregar_exemplo
 
@@ -99,3 +103,28 @@ def test_localizar_sem_mapas(
         "Localização: faltam os mapas (enderecos, municipios): rode `radar mapas baixar` "
         "e `radar mapas carregar`."
     ) in r.output
+
+
+def _fontes_falsas(monkeypatch: pytest.MonkeyPatch, resposta: httpx.Response) -> None:
+    fonte = FonteMapa("setores", "https://exemplo.test/s.gpkg", "s.gpkg", None)
+    monkeypatch.setattr("radar.cli.mapas.FONTES", (fonte,))
+    monkeypatch.setattr(
+        "radar.cli.mapas.criar_cliente_mapas",
+        lambda: criar_cliente_mapas(transport=httpx.MockTransport(lambda r: resposta)),
+    )
+
+
+def test_baixar(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _fontes_falsas(monkeypatch, httpx.Response(200, content=b"mapa"))
+    r = runner.invoke(app, ["mapas", "baixar", "--dados-dir", str(tmp_path)], env=ENV)
+    assert r.exit_code == 0, r.output
+    assert "cerca de 1 GB" in r.output
+    assert "setores: baixado (s.gpkg)" in r.output
+    assert (tmp_path / "mapas" / "s.gpkg").read_bytes() == b"mapa"
+
+
+def test_baixar_com_erro_sai_com_um(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _fontes_falsas(monkeypatch, httpx.Response(404))
+    r = runner.invoke(app, ["mapas", "baixar", "--dados-dir", str(tmp_path)], env=ENV)
+    assert r.exit_code == 1
+    assert "setores: erro (o servidor respondeu 404)" in r.output
