@@ -99,6 +99,26 @@ def test_404_vira_indisponivel_e_tira_no_conservador(
     assert Regra.MATRICULA_INDISPONIVEL in res.motivos
 
 
+def test_erro_depois_de_404_nao_apaga_o_indisponivel(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    baixar_matriculas_pendentes(
+        fabrica, _cliente_fixo(httpx.Response(404)), tmp_path, AGORA, dormir=lambda s: None
+    )
+    depois = AGORA + timedelta(days=7)
+    r = baixar_matriculas_pendentes(
+        fabrica, _cliente_fixo(httpx.Response(503)), tmp_path, depois, dormir=lambda s: None
+    )
+    assert r.erros == 1
+    with fabrica() as s:
+        configuracao = ler_configuracao(s)
+        assert configuracao is not None
+        [res] = avaliar_ativos(s, configuracao).resultados  # type: ignore[union-attr]
+        assert status_matriculas(s) == {NUMERO_1: StatusDocumento.INDISPONIVEL}
+    assert Regra.MATRICULA_INDISPONIVEL in res.motivos
+
+
 def test_erro_de_servidor_fica_registrado_e_nao_tira_do_funil(
     fabrica: sessionmaker[Session], tmp_path: Path
 ) -> None:
