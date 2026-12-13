@@ -39,6 +39,7 @@ class Informativo(StrEnum):
     DISPUTA = "modalidade com disputa"
     AREA_PEQUENA = "área pequena"
     VAGA_NAO_INFORMADA = "vaga não informada: confirme se existe e se tem matrícula própria"
+    LEILAO_ENCERRADO = "leilão encerrado, aguardando atualização da Caixa"
 
 
 def combinar(achados: Iterable[Achado]) -> dict[Regra, Achado]:
