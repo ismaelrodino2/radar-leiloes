@@ -67,6 +67,25 @@ describe("criarApiPagina", () => {
     ])
   })
 
+  it("lista, evita e remove lugares", async () => {
+    const lugar = { id: 7, cidade: "Cidade X", bairro: null, criado_em: "2026-12-13T15:00:00+00:00", novo: true }
+    const { chamadas, buscar } = falso(json(lugar))
+    const api = criarApiPagina("http://x", "t", buscar)
+    expect(await api.evitarLugar("Cidade X", null)).toEqual(lugar)
+    await api.listarLugaresEvitados()
+    expect(chamadas.map(([u, i]) => [i?.method ?? "GET", u, i?.body ? corpo(i) : null])).toEqual([
+      ["POST", "http://x/lugares-evitados", { cidade: "Cidade X", bairro: null }],
+      ["GET", "http://x/lugares-evitados", null],
+    ])
+  })
+
+  it("remove lugar com DELETE, sem ler corpo (204)", async () => {
+    const { chamadas, buscar } = falso(() => new Response(null, { status: 204 }))
+    await expect(criarApiPagina("http://x", "t", buscar).removerLugarEvitado(7)).resolves.toBeUndefined()
+    expect(chamadas[0]?.[1]?.method).toBe("DELETE")
+    expect(chamadas[0]?.[0]).toBe("http://x/lugares-evitados/7")
+  })
+
   it("envia o e-mail da verificação por POST", async () => {
     const resposta = { ok: true, assunto: "Radar: nada mudou", erro: null }
     const { chamadas, buscar } = falso(json(resposta))

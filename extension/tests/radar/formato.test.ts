@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 import {
   formatarData,
+  formatarDia,
   formatarPercentual,
+  formatarPontos,
   formatarReais,
   linkSeguro,
   rotuloEstado,
@@ -21,6 +23,17 @@ describe("formato", () => {
   it("formata dinheiro negativo e zero", () => {
     expect(semNbsp(formatarReais("-1500.00"))).toBe("-R$ 1.500,00")
     expect(semNbsp(formatarReais("0.00"))).toBe("R$ 0,00")
+  })
+
+  it("formata pontos da nota com sinal (menos tipográfico)", () => {
+    expect(formatarPontos(-3)).toBe("\u22123")
+    expect(formatarPontos(2)).toBe("+2")
+    expect(formatarPontos(0)).toBe("0")
+  })
+
+  it("formata só o dia de uma data e hora, no horário de Brasília", () => {
+    expect(formatarDia("2026-12-13T02:00:00+00:00")).toBe("12/12/2026")
+    expect(formatarDia("2026-12-13")).toBe("13/12/2026")
   })
 
   it("formata data sem mexer no dia", () => {
