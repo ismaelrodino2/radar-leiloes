@@ -1,4 +1,4 @@
-"""Documentos da Caixa (matricula e edital): enderecos, status e regra de nova tentativa."""
+"""Documentos da Caixa (matrícula e edital): endereços, status e regra de nova tentativa."""
 
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -32,7 +32,7 @@ def precisa_baixar(
     ultima_tentativa: datetime | None,
     agora: datetime,
 ) -> bool:
-    """Baixado nunca repete; erro volta depois de 24 h; indisponivel, depois de 7 dias."""
+    """Baixado nunca repete; erro volta depois de 24 h; indisponível, depois de 7 dias."""
     if ultimo_status is None or ultima_tentativa is None:
         return True
     if ultimo_status == StatusDocumento.BAIXADO:

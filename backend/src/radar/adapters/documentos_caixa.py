@@ -1,4 +1,4 @@
-"""Download de PDFs da Caixa (matricula e edital), com validacao e gravacao atomica."""
+"""Download de PDFs da Caixa (matrícula e edital), com validação e gravação atômica."""
 
 from pathlib import Path
 
@@ -11,7 +11,7 @@ _MSG_LIMITE = "PDF maior que 30 MB"
 
 
 class DocumentoIndisponivel(Exception):
-    """A Caixa respondeu 404: ela nao tem esse arquivo."""
+    """A Caixa respondeu 404: ela não tem esse arquivo."""
 
 
 def baixar_pdf(cliente: httpx.Client, url: str, destino: Path) -> int:
