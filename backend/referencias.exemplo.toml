@@ -1,0 +1,24 @@
+# Lugares de referência para calibrar a nota de localização (`radar mapas calibrar`).
+#
+# Este é só um exemplo, com lugares públicos. O arquivo de verdade vai em
+# dados/localizacao/referencias.toml, que fica fora do git: são os lugares que você conhece,
+# com o que você acha de cada um (bom, medio ou ruim). Use de 6 a 10 lugares.
+#
+# O endereço segue o formato do CSV da Caixa ("TIPO NOME, N. NUMERO"). Com lat e lon, o
+# endereço não é procurado no mapa: vale o ponto dado.
+
+[[lugar]]
+nome = "Prefeitura de Porto Alegre"
+cidade = "PORTO ALEGRE"
+bairro = "CENTRO HISTORICO"
+endereco = "PRACA MONTEVIDEO, N. 10"
+opiniao = "bom"
+
+[[lugar]]
+nome = "Mercado Público de Porto Alegre"
+cidade = "PORTO ALEGRE"
+bairro = "CENTRO HISTORICO"
+endereco = "LARGO GLENIO PERES, N. SN"
+opiniao = "bom"
+# lat = -30.0272
+# lon = -51.2281

@@ -1,0 +1,65 @@
+from pathlib import Path
+
+from sqlalchemy import Engine
+
+from tests.cli import AVISO, _invocar_banco
+from tests.mapas_exemplo import CIDADE, carregar_exemplo
+
+ATRIBUICAO = "Mapas: © colaboradores do OpenStreetMap (ODbL); IBGE, Censo 2022; IPH/UFRGS"
+
+
+def referencias(tmp_path: Path, opiniao_longe: str, opiniao_vila: str) -> Path:
+    caminho = tmp_path / "referencias.toml"
+    caminho.write_text(
+        f'[[lugar]]\nnome = "Flores"\ncidade = "{CIDADE}"\nbairro = "CENTRO"\n'
+        'endereco = "RUA DAS FLORES, N. 10"\nopiniao = "medio"\n\n'
+        f'[[lugar]]\nnome = "Longe"\ncidade = "{CIDADE}"\nbairro = "CENTRO"\n'
+        f'endereco = ""\nopiniao = "{opiniao_longe}"\nlat = -30.0\nlon = -50.99\n\n'
+        f'[[lugar]]\nnome = "Dentro da vila"\ncidade = "{CIDADE}"\nbairro = "CENTRO"\n'
+        f'endereco = ""\nopiniao = "{opiniao_vila}"\nlat = -29.999\nlon = -51.2\n',
+        encoding="utf-8",
+    )
+    return caminho
+
+
+def test_calibrar_ok(mapas_vazios: Engine, url_teste: str, tmp_path: Path) -> None:
+    carregar_exemplo(mapas_vazios, tmp_path)
+    r = _invocar_banco(
+        url_teste, "mapas", "calibrar", "--arquivo", referencias(tmp_path, "bom", "ruim")
+    )
+    assert r.exit_code == 0, r.output
+    assert "Flores (medio): nota -2" in r.output
+    assert "-2  Vila a 89 m (IBGE 2022)" in r.output
+    assert "Endereço achado pelo número." in r.output
+    assert "Longe (bom): nota 1" in r.output
+    assert "Dentro da vila (ruim): nota -3" in r.output
+    assert "Calibração ok" in r.output
+    assert ATRIBUICAO in r.output
+    assert AVISO in r.output
+
+
+def test_calibrar_mostra_os_problemas(mapas_vazios: Engine, url_teste: str, tmp_path: Path) -> None:
+    carregar_exemplo(mapas_vazios, tmp_path)
+    r = _invocar_banco(
+        url_teste, "mapas", "calibrar", "--arquivo", referencias(tmp_path, "ruim", "bom")
+    )
+    assert r.exit_code == 0, r.output
+    assert "Dentro da vila (bom) ficou fraca: nota -3" in r.output
+    assert "Dentro da vila (bom, nota -3) não ficou acima de Longe (ruim, nota 1)" in r.output
+    assert "Calibração ok" not in r.output
+
+
+def test_calibrar_sem_mapas(mapas_vazios: Engine, url_teste: str, tmp_path: Path) -> None:
+    r = _invocar_banco(
+        url_teste, "mapas", "calibrar", "--arquivo", referencias(tmp_path, "bom", "ruim")
+    )
+    assert r.exit_code == 1
+    assert "Mapas não carregados" in r.output
+
+
+def test_calibrar_com_arquivo_invalido(
+    mapas_vazios: Engine, url_teste: str, tmp_path: Path
+) -> None:
+    r = _invocar_banco(url_teste, "mapas", "calibrar", "--arquivo", tmp_path / "nada.toml")
+    assert r.exit_code == 1
+    assert "não achei" in r.output

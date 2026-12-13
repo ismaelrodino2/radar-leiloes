@@ -46,6 +46,7 @@ from radar.cli.formato import (
     formatar_percentual,
     formatar_reais,
 )
+from radar.cli.mapas import mapas_app
 from radar.core.achados import Informativo
 from radar.core.achados_ia import (
     data_certidao_conferida,
@@ -104,6 +105,7 @@ NOTA_DAS_REGRAS_DA_ETAPA_2 = {
 }
 
 app = typer.Typer(no_args_is_help=True)
+app.add_typer(mapas_app, name="mapas")
 
 
 @app.callback()
