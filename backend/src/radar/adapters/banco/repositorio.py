@@ -317,14 +317,14 @@ def imovel_existe(sessao: Session, numero: str) -> bool:
     return sessao.get(ImovelModelo, numero) is not None
 
 
-def ultimas_visitas(sessao: Session) -> dict[str, datetime]:
-    """Número -> horário da última visita, de qualquer status."""
-    linhas = sessao.execute(
-        select(VisitaModelo.numero, func.max(VisitaModelo.visitada_em)).group_by(
-            VisitaModelo.numero
-        )
+def ultimas_visitas(sessao: Session, so_ok: bool = False) -> dict[str, datetime]:
+    """Número -> horário da última visita. `so_ok` ignora `erro` e `desafio`."""
+    consulta = select(VisitaModelo.numero, func.max(VisitaModelo.visitada_em)).group_by(
+        VisitaModelo.numero
     )
-    return {numero: quando for numero, quando in linhas}
+    if so_ok:
+        consulta = consulta.where(VisitaModelo.status == "ok")
+    return {numero: quando for numero, quando in sessao.execute(consulta)}
 
 
 def ultimas_mudancas(sessao: Session) -> dict[str, datetime]:

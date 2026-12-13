@@ -151,9 +151,9 @@ git commit -m "feat(api): FastAPI app with local bearer token; radar token and r
   - Tabela `visitas`: `id` PK; `numero` FK `imoveis.numero`, com índice; `visitada_em` timestamptz; `status` String(10); `url_final` Text; `texto` Text; `links` JSON; `imagens` JSON; `erro` Text nula. A Tarefa 5 acrescenta as colunas da leitura.
   - `ImovelModelo.reverificar_em: datetime | None` (timestamptz nula)
   - `VERIFICACAO_ANTIGA = timedelta(days=30)`
-  - `precisa_verificar(ultima_visita_em: datetime | None, ultima_mudanca_em: datetime, reverificar_em: datetime | None) -> bool` — sem visita, ou mudança depois da visita, ou pedido depois da visita
+  - `precisa_verificar(ultima_visita_em: datetime | None, ultima_mudanca_em: datetime, reverificar_em: datetime | None) -> bool` — sem visita, ou mudança depois da visita, ou pedido depois da visita; `ultima_visita_em` conta só visitas `ok` (`erro` e `desafio` voltam a ser tentadas no play seguinte)
   - `verificacao_antiga(visitada_em: datetime, agora: datetime) -> bool` (mais de 30 dias)
-  - `ultimas_visitas(sessao) -> dict[str, datetime]` (número → horário da última visita, de qualquer status)
+  - `ultimas_visitas(sessao, so_ok: bool = False) -> dict[str, datetime]` (número → horário da última visita; por padrão de qualquer status, e a fila usa `so_ok=True`: só visita `ok` tira o imóvel da fila)
   - `ultimas_mudancas(sessao) -> dict[str, datetime]` (número → horário do último evento `entrou`, `mudou` ou `voltou`)
   - `gravar_visita(sessao, visita: VisitaRecebida, agora: datetime) -> int`
   - `@dataclass(frozen=True) class ItemFila`: `numero: str`, `link: str`
