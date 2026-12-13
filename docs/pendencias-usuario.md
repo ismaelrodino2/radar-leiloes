@@ -220,5 +220,5 @@ O Radar agora dá uma nota de confiança (0 a 1) a cada leitura de matrícula. Q
 
 ## Planos anteriores (ainda abertas)
 
-- [ ] Aprovar o servidor MCP numa sessão nova aberta na pasta da worktree (plano 4).
+- [x] Aprovar o servidor MCP numa sessão nova aberta na pasta da worktree (plano 4). *(Feito em 13/12/2026.)*
 - [ ] Agendador diário (plano 2): só depois do merge no checkout principal.
