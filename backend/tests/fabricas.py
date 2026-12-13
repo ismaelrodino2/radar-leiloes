@@ -7,9 +7,12 @@ from typing import Any
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import gravar_configuracao
+from radar.core.achados import Achado
+from radar.core.avaliado import ImovelAvaliado
 from radar.core.coleta import OrigemColeta
 from radar.core.configuracao import Configuracao
-from radar.core.estado import StatusVisita
+from radar.core.estado import EstadoImovel, StatusVisita
+from radar.core.funil import MotivoReprovacao, aplicar_etapa1
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.pagina import Link
 from radar.core.preferencias import ParametrosCusto, Preferencias
@@ -69,6 +72,26 @@ def custos(**campos: Any) -> ParametrosCusto:
 
 def regras(**campos: Any) -> ConfiguracaoRegras:
     return replace(aplicar_perfil(Perfil.CONSERVADOR), **campos)
+
+
+def avaliado(
+    *,
+    passou: bool = True,
+    acompanhado: bool = False,
+    achados: tuple[Achado, ...] = (),
+    estado: EstadoImovel | None = None,
+    **campos: Any,
+) -> ImovelAvaliado:
+    """Um imóvel avaliado, com o estado coerente com `passou`; `campos` vão para `imovel(...)`."""
+    [resultado] = aplicar_etapa1([imovel(**campos)], preferencias(), custos(), regras())
+    if passou:
+        assert resultado.passou, "os campos dados não passam na etapa 1; use passou=False"
+    else:
+        resultado = replace(resultado, motivos=(MotivoReprovacao.CIDADE,))
+    resultado = replace(resultado, achados=(*resultado.achados, *achados))
+    if estado is None:
+        estado = EstadoImovel.CABE_NO_CAIXA if passou else EstadoImovel.FORA_DO_FUNIL
+    return ImovelAvaliado(resultado, estado, None, False, acompanhado=acompanhado)
 
 
 TITULO = " Lista de Imóveis da Caixa;;Data de geração:;11/12/2026;;;;;;;"
