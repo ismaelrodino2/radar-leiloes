@@ -3,8 +3,10 @@ from pathlib import Path
 
 import httpx
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from radar.adapters.banco.modelos import DocumentoModelo
 from radar.adapters.banco.repositorio import ler_configuracao, status_matriculas, ultimos_documentos
 from radar.adapters.download_caixa import criar_cliente
 from radar.core.documentos import (
@@ -241,7 +243,7 @@ def test_codigo_invalido_nao_faz_pedido(
     assert pedidos == []
     assert not (tmp_path / "caixa" / "editais").exists()
     doc = _ultimo_edital(fabrica)
-    assert doc.status is StatusDocumento.ERRO and doc.codigo is None
+    assert doc.status is StatusDocumento.ERRO and doc.codigo == (codigo[:40] or None)
     assert doc.erro and "código" in doc.erro
 
 
@@ -264,3 +266,22 @@ def test_codigo_novo_baixa_outro_edital(fabrica: sessionmaker[Session], tmp_path
     baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, "EL2", AGORA)
     assert pedidos == [url_edital(CODIGO), url_edital("EL2")]
     assert _ultimo_edital(fabrica).codigo == "EL2"
+
+
+def test_codigo_invalido_guarda_o_codigo_e_nao_repete_na_hora(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    cliente, pedidos = _contando(httpx.Response(200, content=PDF_COM_TEXTO))
+    longo = "A" * 50 + "/x"
+    for _ in range(2):
+        r = baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, longo, AGORA)
+        assert r is StatusDocumento.ERRO
+    assert pedidos == []
+    with fabrica() as s:
+        total = s.scalar(select(func.count()).select_from(DocumentoModelo))
+    assert total == 1
+    assert _ultimo_edital(fabrica).codigo == "A" * 40
+    baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, longo, AGORA + timedelta(hours=25))
+    with fabrica() as s:
+        assert s.scalar(select(func.count()).select_from(DocumentoModelo)) == 2

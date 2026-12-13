@@ -356,6 +356,11 @@ def documentos(numero: Annotated[str, typer.Argument(help="Número do imóvel.")
                 raise _falhar(f"Imóvel {numero} não encontrado no banco.")
             matricula = ultimo_documento(sessao, numero, TipoDocumento.MATRICULA)
             edital = ultimo_documento(sessao, numero, TipoDocumento.EDITAL)
+            ultimo_bom = (
+                ultimo_documento(sessao, numero, TipoDocumento.EDITAL, so_baixado=True)
+                if edital is not None and edital.status is not StatusDocumento.BAIXADO
+                else None
+            )
     console = Console(soft_wrap=True)
     console.print(f"Documentos do imóvel {escape(numero)}")
     for linha in _linhas_matricula(matricula):
@@ -363,6 +368,10 @@ def documentos(numero: Annotated[str, typer.Argument(help="Número do imóvel.")
     console.print(LEMBRETE_CARTORIO)
     for linha in _linhas_edital(edital):
         console.print(linha)
+    if ultimo_bom is not None:
+        console.print(f"Último edital baixado ({escape(ultimo_bom.codigo or '?')}):")
+        for linha in _linhas_edital(ultimo_bom)[2:]:  # sem o título e sem a tentativa
+            console.print(linha)
     console.print(AVISO_ESTUDO)
 
 
