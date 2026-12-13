@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from radar.adapters.banco.repositorio import gravar_medicao
 from radar.cli.main import app
 from tests.cli import ENV, _arquivos, _invocar_banco, runner
-from tests.fabricas import LINHA_OK, MEDICAO_FRACA, TOML_VALIDO, montar_csv
+from tests.fabricas import HASH_LINHA_OK, LINHA_OK, MEDICAO_FRACA, TOML_VALIDO, montar_csv
 
 
 def test_configurar_e_funil_usam_o_banco(
@@ -246,7 +246,7 @@ def test_funil_com_config_sem_localizacao_usa_a_nota_gravada(
     _invocar_banco(url_teste, "coletar", "--arquivo", arquivo, "--dados-dir", tmp_path)
     _invocar_banco(url_teste, "regra", "localizacao_fraca", "--ligar")
     with fabrica.begin() as s:
-        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, "hash", "v1", datetime.now(UTC))
+        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, HASH_LINHA_OK, "v1", datetime.now(UTC))
     sem_tabela = tmp_path / "sem_localizacao.toml"
     sem_tabela.write_text(TOML_VALIDO, encoding="utf-8")
     r = _invocar_banco(url_teste, "funil", "--config", sem_tabela)

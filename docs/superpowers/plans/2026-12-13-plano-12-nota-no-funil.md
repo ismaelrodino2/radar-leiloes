@@ -362,3 +362,4 @@ git commit -am "feat(extension): names for the location rules; docs"
 1. `uv run python -m alembic upgrade head` na pasta principal (migração 0012), com o aviso.
 2. Quando o IBGE voltar: carga, `localizar` e a calibração (plano 11, Task 11). A calibração pode mudar cortes e pontos padrão em `core/localizacao.py`, com teste.
 3. Plano 13: a tela (detalhe, "ver no Google Maps", "nunca mais", Configurações e e-mail).
+   - No toast do "nunca mais", só ofereça "desfazer" quando o lugar não estava na lista: o `POST` devolve o lugar que já existia, e o `DELETE` dele apagaria uma marcação antiga.

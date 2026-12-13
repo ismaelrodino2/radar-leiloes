@@ -25,6 +25,7 @@ from radar.core.pagina import Link
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, aplicar_perfil
 from radar.servicos.coleta import executar_coleta
+from radar.servicos.localizacao import hash_endereco
 from radar.servicos.verificacao import VisitaRecebida
 from tests.paginas import PAGINA_SEM_ONUS
 
@@ -207,3 +208,6 @@ MEDICAO_FRACA = Medicao(
         cidade=SinaisCidade(Decimal(0), Decimal(5), Decimal(1)),
     ),
 )
+
+# O hash do endereço de LINHA_OK: a medição só vale para o endereço que foi medido.
+HASH_LINHA_OK = hash_endereco(replace(_IMOVEL_PADRAO, bairro="SÃO JOÃO"))

@@ -63,14 +63,15 @@ def _pendentes(fabrica: sessionmaker[Session], agora: datetime) -> list[Imovel]:
         if configuracao is None:
             return []
         ativos = imoveis_ativos(sessao)
+        imoveis = [ativos[n] for n in sorted(ativos)]
         resultados = aplicar_etapa1(
-            [ativos[n] for n in sorted(ativos)],
+            imoveis,
             configuracao.preferencias,
             configuracao.custos,
             configuracao.regras,
             # Sem a regra da matrícula, mas com a localização: matrícula de lugar evitado não
             # é baixada.
-            localizacao=dados_de_localizacao(sessao, configuracao),
+            localizacao=dados_de_localizacao(sessao, configuracao, imoveis),
         )
         ultimos = ultimos_documentos(sessao, TipoDocumento.MATRICULA)
     passam = sorted((r for r in resultados if r.passou), key=lambda r: r.caixa.total)

@@ -14,7 +14,15 @@ from radar.core.localizacao import (
     Faixa,
 )
 from radar.core.resumo import AVISO_TRIAGEM
-from tests.fabricas import AGORA, AUTH, LINHA_OK, MEDICAO_FRACA, _configurar, _preparar
+from tests.fabricas import (
+    AGORA,
+    AUTH,
+    HASH_LINHA_OK,
+    LINHA_OK,
+    MEDICAO_FRACA,
+    _configurar,
+    _preparar,
+)
 
 FabricaSessao = sessionmaker[Session]
 NUMERO = "1000000000001"
@@ -126,7 +134,7 @@ def test_detalhe_sem_medicao(fabrica: FabricaSessao, tmp_path: Path) -> None:
 def test_detalhe_e_lista_com_medicao(fabrica: FabricaSessao, tmp_path: Path) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK])
     with fabrica.begin() as s:
-        gravar_medicao(s, NUMERO, MEDICAO_FRACA, "hash", "v1", AGORA)
+        gravar_medicao(s, NUMERO, MEDICAO_FRACA, HASH_LINHA_OK, "v1", AGORA)
     c = _cliente(fabrica)
     loc = c.get(f"/imoveis/{NUMERO}", headers=AUTH).json()["localizacao"]
     assert (loc["nota"], loc["fraca"], loc["parcial"], loc["precisao"]) == (
@@ -186,7 +194,7 @@ def test_pontos_com_faixa_desconhecida_da_422(fabrica: FabricaSessao) -> None:
 def test_simular_usa_a_localizacao_enviada(fabrica: FabricaSessao, tmp_path: Path) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK])
     with fabrica.begin() as s:
-        gravar_medicao(s, NUMERO, MEDICAO_FRACA, "hash", "v1", AGORA)
+        gravar_medicao(s, NUMERO, MEDICAO_FRACA, HASH_LINHA_OK, "v1", AGORA)
     c = _cliente(fabrica)
     cfg = _configuracao(c)
     cfg["regras"]["ligadas"] = [*cfg["regras"]["ligadas"], "localizacao_fraca"]

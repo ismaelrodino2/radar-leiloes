@@ -38,6 +38,7 @@ from radar.servicos.avaliacao import (
 )
 from radar.servicos.coleta import executar_coleta
 from tests.fabricas import (
+    HASH_LINHA_OK,
     LINHA_OK,
     MEDICAO_FRACA,
     custos,
@@ -447,7 +448,7 @@ def test_lugar_evitado_tira_do_funil(fabrica: sessionmaker[Session], tmp_path: P
 def test_nota_fraca_gravada_vira_alerta(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     configuracao = _configurar_e_coletar(fabrica, tmp_path)
     with fabrica.begin() as s:
-        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, "hash", "v1", AGORA)
+        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, HASH_LINHA_OK, "v1", AGORA)
     with fabrica() as s:
         [av] = avaliar_com_estado(s, configuracao, AGORA)
     assert av.estado is EstadoImovel.CABE_NO_CAIXA
@@ -460,7 +461,18 @@ def test_parametros_da_configuracao_valem(fabrica: sessionmaker[Session], tmp_pa
         _configurar_e_coletar(fabrica, tmp_path), localizacao=ParametrosLocalizacao(limite=-4)
     )
     with fabrica.begin() as s:
-        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, "hash", "v1", AGORA)
+        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, HASH_LINHA_OK, "v1", AGORA)
     with fabrica() as s:
         [av] = avaliar_com_estado(s, configuracao, AGORA)
+    assert av.alertas(configuracao.regras.ligadas) == ()
+
+
+def test_medicao_de_outro_endereco_nao_vale(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    # A Caixa corrigiu o endereço e a medição nova ainda não foi feita: na dúvida, o radar mostra.
+    configuracao = _configurar_e_coletar(fabrica, tmp_path)
+    with fabrica.begin() as s:
+        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, "hash-do-endereco-antigo", "v1", AGORA)
+    with fabrica() as s:
+        [av] = avaliar_com_estado(s, configuracao, AGORA)
+    assert av.resultado.localizacao is None
     assert av.alertas(configuracao.regras.ligadas) == ()
