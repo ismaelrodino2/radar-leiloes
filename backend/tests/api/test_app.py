@@ -192,3 +192,19 @@ def test_comando_api_sobe_em_127_0_0_1(monkeypatch: pytest.MonkeyPatch) -> None:
     assert len(chamadas) == 1
     assert chamadas[0][1]["host"] == "127.0.0.1"
     assert chamadas[0][1]["port"] == 9999
+
+
+def test_comando_api_aceita_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    chamadas: list[Any] = []
+    monkeypatch.setattr("uvicorn.run", lambda *a, **k: chamadas.append((a, k)))
+    r = runner.invoke(
+        app_cli,
+        ["api", "--host", "0.0.0.0"],  # noqa: S104
+        env={
+            **ENV,
+            "RADAR_DATABASE_URL": "postgresql+pg8000://u:s@127.0.0.1/x",
+            "RADAR_API_TOKEN": "segredo",
+        },
+    )
+    assert r.exit_code == 0, r.output
+    assert chamadas[0][1]["host"] == "0.0.0.0"

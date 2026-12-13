@@ -19,5 +19,22 @@ services:
       timeout: 3s
       retries: 10
 
+  # Opcional: só sobe com `docker compose --profile api up -d --build`.
+  api:
+    profiles: ["api"]
+    build: ./backend
+    env_file: .env
+    environment:
+      # Dentro do container o banco é o serviço "banco", não 127.0.0.1.
+      RADAR_DATABASE_URL: postgresql+pg8000://radar:${RADAR_DB_SENHA:?defina RADAR_DB_SENHA no .env}@banco:5432/radar
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ./dados:/dados
+    depends_on:
+      banco:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   radar-pg:

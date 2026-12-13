@@ -530,12 +530,12 @@ git commit -m "feat: stage 2 rules, property states with most-severe-wins and vi
 
 - [ ] **Step 1: Escrever o Dockerfile**
 
-Base `python:3.14-slim` com `uv` copiado de `ghcr.io/astral-sh/uv`; `uv sync --locked --no-dev`; `CMD ["uv", "run", "--no-dev", "python", "-m", "radar", "api", "--host", "0.0.0.0"]`. O comando `api` ganha a opção `--host` (padrão `127.0.0.1`); com `0.0.0.0`, só dentro do container. No `compose.yaml`, o serviço `api` fica em `profiles: ["api"]`, com `env_file: .env`, `RADAR_DATABASE_URL` apontando para o host `banco`, `ports: ["127.0.0.1:8765:8765"]`, `../dados` montado em `/dados` e `depends_on: banco` com `condition: service_healthy`.
+Base `python:3.14-slim` com `uv` copiado de `ghcr.io/astral-sh/uv`; `uv sync --locked --no-dev`; `CMD ["uv", "run", "--no-dev", "python", "-m", "radar", "api", "--host", "0.0.0.0"]`. O comando `api` ganha a opção `--host` (padrão `127.0.0.1`); com `0.0.0.0`, só dentro do container. No `compose.yaml`, o serviço `api` fica em `profiles: ["api"]`, com `env_file: .env`, `RADAR_DATABASE_URL` montada no `environment:` com `${RADAR_DB_SENHA}` e apontando para o host `banco` (vence o valor do `.env`), `ports: ["127.0.0.1:8765:8765"]`, `./dados` montado em `/dados` (o `compose.yaml` fica na raiz) e `depends_on: banco` com `condition: service_healthy`.
 
 - [ ] **Step 2: Verificar**
 
 Run (na raiz): `docker compose --profile api up -d --build`, depois `curl http://127.0.0.1:8765/saude`
-Expected: `{"ok":true}`. Desligue depois com `docker compose --profile api down` (o banco continua com `docker compose up -d`).
+Expected: `{"ok":true}`. Se a porta 8765 já estiver em uso (um `radar api` rodando), pare-o antes. Desligue só a API com `docker compose --profile api stop api` e `docker compose --profile api rm -f api`: `down` também derrubaria o banco.
 
 - [ ] **Step 3: Documentar**
 
