@@ -36,7 +36,7 @@ Vermelho só para risco (red flag, alertas, "cabe só pela folga"); a única exc
 
 ## Link "Abrir o Radar"
 
-O e-mail do radar traz um link `http://radar.localhost/`. A extensão tem uma regra (`public/regras.json`, `declarativeNetRequest`) que redireciona esse endereço para a página do Radar (`radar.html`); por isso o manifesto pede o host `http://radar.localhost/*` e deixa `radar.html` e `assets/*` acessíveis só a ele. O link só funciona no Chrome com a extensão carregada. Se não abrir, deixe `RADAR_LINK_RADAR=` vazio no `.env`: o e-mail passa a dizer para clicar no ícone do Radar no Chrome.
+O e-mail do radar traz um link `http://radar.localhost/`. A extensão tem uma regra (`public/regras.json`, `declarativeNetRequest`) que redireciona esse endereço para a página do Radar (`radar.html`); por isso o manifesto pede o host `http://radar.localhost/*` e deixa só `radar.html` acessível a ele (os arquivos que a página carrega vêm da própria extensão). O link só funciona no Chrome com a extensão carregada. Se não abrir, deixe `RADAR_LINK_RADAR=` vazio no `.env`: o e-mail passa a dizer para clicar no ícone do Radar no Chrome.
 
 ## O que ela faz
 

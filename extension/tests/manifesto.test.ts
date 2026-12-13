@@ -1,4 +1,4 @@
-﻿import { readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
@@ -20,10 +20,10 @@ describe("link radar.localhost", () => {
     ])
   })
 
-  it("libera a página do Radar e seus arquivos só para radar.localhost", () => {
-    const recurso = manifesto.web_accessible_resources[0]
-    expect(recurso.matches).toEqual(["http://radar.localhost/*"])
-    expect(recurso.resources).toEqual(expect.arrayContaining(["radar.html", "assets/*"]))
+  it("libera só a página do Radar, e só para radar.localhost", () => {
+    expect(manifesto.web_accessible_resources).toEqual([
+      { resources: ["radar.html"], matches: ["http://radar.localhost/*"] },
+    ])
   })
 
   it("redireciona radar.localhost para a página do Radar", () => {

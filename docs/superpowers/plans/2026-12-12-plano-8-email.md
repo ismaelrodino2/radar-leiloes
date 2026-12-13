@@ -306,7 +306,7 @@ git commit -m "feat: email commands, on-demand verification email route and butt
 
 - [ ] **Step 1: Regra de redirecionamento**
 
-`manifest.json`: permissão `declarativeNetRequest`; `host_permissions` ganha `http://radar.localhost/*`; `web_accessible_resources` com `radar.html` (e os arquivos que ela carrega) para `http://radar.localhost/*`; `declarative_net_request.rule_resources` apontando para `regras.json`. `regras.json`: uma regra `redirect` com `extensionPath: "/radar.html"` para `urlFilter: "|http://radar.localhost/"`, `resourceTypes: ["main_frame"]`.
+`manifest.json`: permissão `declarativeNetRequest`; `host_permissions` ganha `http://radar.localhost/*`; `web_accessible_resources` só com `radar.html` para `http://radar.localhost/*` (os arquivos que ela carrega vêm da própria extensão); `declarative_net_request.rule_resources` apontando para `regras.json`. `regras.json`: uma regra `redirect` com `extensionPath: "/radar.html"` para `urlFilter: "|http://radar.localhost/"`, `resourceTypes: ["main_frame"]`.
 
 - [ ] **Step 2: Teste real do link (com o usuário)**
 

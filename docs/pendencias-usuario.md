@@ -54,6 +54,8 @@ Eu não pude testar estas três coisas à noite (não tenho navegador de verdade
      Depois abra `chrome://extensions`, ache "Radar" e clique na setinha redonda de recarregar.
   2. Numa aba nova do Chrome, digite `http://radar.localhost/` e dê Enter.
   - Esperado: abre a página do Radar (a lista de imóveis).
+  3. O teste que vale é o clique no e-mail, porque o link de verdade sai do Gmail. Depois do passo b (SMTP configurado), mande um resumo: `cd backend; uv run python -m radar email diario`. Abra esse e-mail no Chrome (Gmail na web) e clique em "Abrir o Radar". (O `email teste` do passo b não tem esse link.)
+  - Esperado: abre a página do Radar numa aba do Chrome.
   - Se não abrir: me avise que falhou, que eu faço a troca. A troca é tirar a regra (`extension/public/regras.json`) e a permissão do manifesto, e deixar `RADAR_LINK_RADAR=` vazio no `.env`. Daí o e-mail só diz "clique no ícone do Radar no Chrome".
 - [ ] **b) Configurar o e-mail de verdade (SMTP) e mandar um teste.**
   1. Crie uma "senha de app". É uma senha só para o radar, diferente da sua senha normal. No Gmail: entre na sua conta Google, ligue a "verificação em duas etapas" e procure "Senhas de app"; crie uma chamada "radar" e copie as 16 letras. No Outlook: em "Segurança" da conta Microsoft, ligue a verificação em duas etapas e crie uma "senha de app".
@@ -72,8 +74,8 @@ Eu não pude testar estas três coisas à noite (não tenho navegador de verdade
      ```powershell
      cd backend; uv run python -m radar email teste
      ```
-  - Esperado: o e-mail chega na caixa de entrada, e também aparece no celular. Confira se os links da Caixa abrem.
-  - Se falhar: o comando diz o erro (sem mostrar a senha). Rode `uv run python -m radar envios` para ver o registro. Erro de senha quase sempre é senha de app errada ou a verificação em duas etapas desligada.
+  - Esperado: chega o e-mail "Radar: teste de envio" na caixa de entrada, e também no celular. Ele é só um teste do envio, sem imóveis nem links; o resumo com os links da Caixa é o do passo a.3.
+  - Se falhar: o comando diz o erro (sem mostrar a senha). O `email teste` não entra em `radar envios`; só o diário e o botão entram. Erro de senha quase sempre é senha de app errada ou a verificação em duas etapas desligada.
 - [ ] **c) Agendar o envio das 07:00.** Na raiz da worktree:
   ```powershell
   powershell -ExecutionPolicy Bypass -File backend\scripts\agendar-email.ps1
@@ -84,7 +86,7 @@ Eu não pude testar estas três coisas à noite (não tenho navegador de verdade
   ```
   - Esperado: um envio perto das 07:00, com ok. O PC precisa estar ligado e você logado.
   - Se não aparecer: abra o "Agendador de Tarefas" do Windows e veja o resultado da tarefa do radar.
-- **d) Enquanto o SMTP não estiver configurado**, o radar não manda nada: cada e-mail vira um arquivo `.eml` em `dados/emails/`. Dá para abrir com duplo clique (Outlook) ou arrastando para o navegador. Para ver um agora: `cd backend; uv run python -m radar email diario`.
+- **d) Enquanto o SMTP não estiver configurado**, o radar não manda nada: cada e-mail vira um arquivo `.eml` em `dados/emails/`. Para ver um agora: `cd backend; uv run python -m radar email diario`. O comando diz onde gravou (`e-mail gravado em ...\emails\<arquivo>.eml`); abra com duplo clique (Outlook) ou arrastando para o navegador. Esses `.eml` têm o próprio marco: quando você ligar o SMTP, o primeiro e-mail de verdade cobre as últimas 24 horas, mesmo que você tenha gerado `.eml` antes.
 
 ## Planos anteriores (ainda abertas)
 

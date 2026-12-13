@@ -14,7 +14,7 @@
   "action": { "default_popup": "popup.html", "default_title": "Radar de Leilões" },
   "options_page": "opcoes.html",
   "web_accessible_resources": [
-    { "resources": ["radar.html", "assets/*"], "matches": ["http://radar.localhost/*"] }
+    { "resources": ["radar.html"], "matches": ["http://radar.localhost/*"] }
   ],
   "declarative_net_request": {
     "rule_resources": [{ "id": "regras", "enabled": true, "path": "regras.json" }]
