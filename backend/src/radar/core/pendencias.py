@@ -21,7 +21,12 @@ def pendencias(ocupacao: Achado | None, valor_mercado: Decimal | None) -> tuple[
 
 def motivos_de_interesse(resultado: ResultadoEtapa1) -> tuple[str, ...]:
     """Por que o imóvel interessa. Espera um resultado da etapa 1 que passou."""
-    motivos = [f"cabe no seu caixa com sobra de {formatar_reais(resultado.sobra)}"]
+    if resultado.so_pela_folga:
+        # Aqui a sobra é negativa: mostra quanto falta do caixa, sem sinal.
+        falta = formatar_reais(abs(resultado.sobra))
+        motivos = [f"cabe só pela folga do perfil (faltam {falta} do seu caixa)"]
+    else:
+        motivos = [f"cabe no seu caixa com sobra de {formatar_reais(resultado.sobra)}"]
     motivos.append(
         f"desconto de {formatar_percentual(resultado.imovel.desconto)} sobre a avaliação do banco"
     )
