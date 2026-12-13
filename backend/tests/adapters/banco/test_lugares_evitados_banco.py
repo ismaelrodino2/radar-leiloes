@@ -1,3 +1,5 @@
+import threading
+import time
 from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -51,3 +53,29 @@ def test_remover(fabrica: sessionmaker[Session]) -> None:
         assert remover_lugar_evitado(s, lugar.id) is False
     with fabrica() as s:
         assert lugares_evitados(s) == []
+
+
+def test_dois_ao_mesmo_tempo_dao_uma_linha_sem_erro(fabrica: sessionmaker[Session]) -> None:
+    """Dois "nunca mais" do mesmo lugar ao mesmo tempo: o segundo devolve o do primeiro."""
+    resultado: list[tuple[LugarEvitado, bool]] = []
+    erros: list[BaseException] = []
+
+    def outro() -> None:
+        try:
+            with fabrica.begin() as a:
+                resultado.append(evitar_lugar(a, "CIDADE A", None, T2))
+        except BaseException as e:  # o erro vira falha do teste, não some na thread
+            erros.append(e)
+
+    with fabrica() as b, b.begin():
+        primeiro, _ = evitar_lugar(b, "Cidade A", None, T1)
+        thread = threading.Thread(target=outro)
+        thread.start()
+        # A outra sessão fica esperando o INSERT desta, que ainda não foi confirmado.
+        time.sleep(0.5)
+    thread.join(timeout=10)
+    assert erros == []
+    [(lugar, novo)] = resultado
+    assert novo is False and lugar == primeiro
+    with fabrica() as s:
+        assert lugares_evitados(s) == [primeiro]
