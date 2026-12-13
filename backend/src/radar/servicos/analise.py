@@ -46,6 +46,8 @@ _ERROS_DEFINITIVOS = {
     TipoDocumento.EDITAL: frozenset({TEXTO_CURTO[TipoDocumento.EDITAL], NUMERO_FORA_DO_EDITAL}),
 }
 _ORDEM_DOS_TIPOS = list(TipoDocumento)
+# Quantas vezes o modelo forte pode falhar num documento antes de ele deixar de voltar à fila.
+MAXIMO_DE_FALHAS_DO_FORTE = 2
 
 
 @dataclass(frozen=True)
@@ -66,9 +68,14 @@ class _Pendente:
 
 
 def _vale_reler(feitas: list[TentativaDeAnalise], limiar: Decimal) -> bool:
-    """A última análise `ok` da matrícula não escalou e tem nota abaixo do limiar (ou nenhuma)."""
-    ultima = [t for t in feitas if t.ok][-1]
-    return not ultima.escalou and (ultima.confianca is None or ultima.confianca < limiar)
+    """A última análise `ok` da matrícula não escalou e tem nota abaixo do limiar (ou nenhuma), e
+    o modelo forte ainda não falhou `MAXIMO_DE_FALHAS_DO_FORTE` vezes nela (sem laço gastando
+    tempo e API com um forte que sempre falha)."""
+    ok = [t for t in feitas if t.ok]
+    ultima = ok[-1]
+    if ultima.escalou or sum(t.falhou_forte for t in ok) >= MAXIMO_DE_FALHAS_DO_FORTE:
+        return False
+    return ultima.confianca is None or ultima.confianca < limiar
 
 
 def _pendentes(
@@ -78,7 +85,8 @@ def _pendentes(
     `ok` desse documento.
 
     Com `reler_abaixo_de` (só quando há modelo forte), a matrícula cuja análise `ok` não escalou e
-    ficou abaixo desse limiar também entra; depois de escalar, nunca mais.
+    ficou abaixo desse limiar também entra; depois de escalar, nunca mais. Se o forte falhou
+    (ficou a local), ela volta até a 2ª falha dele.
     Primeiro os nunca tentados; dentro de cada grupo, quem cabe no caixa com mais folga.
     """
     with fabrica() as sessao:

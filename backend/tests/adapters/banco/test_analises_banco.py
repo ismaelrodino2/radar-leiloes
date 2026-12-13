@@ -162,8 +162,9 @@ def test_todos_os_campos_da_analise_sobrevivem_ao_banco(fabrica: sessionmaker[Se
         tamanho_texto=1234,
         confianca=Decimal("0.60"),
         motivos_confianca=("trecho do R-9 não encontrado", "modelo forte falhou: sem crédito"),
-        escalou=True,
+        escalou=False,
         usos=(UsoModelo("ollama:qwen3:8b", 1200, 80, 2.5), UsoModelo("anthropic:x", 900, 60, 1.25)),
+        falhou_forte=True,
     )
     edital = AnaliseEdital(
         Ocupacao.DESOCUPADO,
@@ -220,9 +221,13 @@ def test_analise_antiga_sem_confianca_nem_usos_volta_com_os_padroes(
         modelo = s.get(AnaliseModelo, id_analise)
         assert modelo is not None and modelo.resultado is not None
         assert "usos" in modelo.resultado and modelo.confianca is None
-        modelo.resultado = {k: v for k, v in modelo.resultado.items() if k != "usos"}
+        assert modelo.resultado["falhou_forte"] is False
+        modelo.resultado = {
+            k: v for k, v in modelo.resultado.items() if k not in ("usos", "falhou_forte")
+        }
         modelo.motivos_confianca = None
     with fabrica() as s:
         lida = ultimas_analises(s)[NUMERO][TipoDocumento.MATRICULA].analise
     assert lida == AnaliseMatricula((), False, None, "ollama:qwen3:8b")
     assert isinstance(lida, AnaliseMatricula) and lida.confianca is None and lida.usos == ()
+    assert lida.falhou_forte is False

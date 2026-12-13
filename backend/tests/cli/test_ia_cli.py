@@ -120,12 +120,33 @@ def test_ia_analisar_com_forte_libera_reler_e_diz_o_modelo(
         RADAR_MODELO_IA_FORTE="anthropic:claude-haiku-5-5",
         RADAR_IA_PERMITE_EXTERNO="true",
         RADAR_IA_CONFIANCA_MINIMA="0.8",
+        ANTHROPIC_API_KEY="chave-de-teste",
     )
     r = runner.invoke(app, ["ia", "analisar", "--dados-dir", str(tmp_path)], env=env)
     assert r.exit_code == 0, r.output
     assert "modelo forte externo desligado" not in r.output
     assert "anthropic:claude-haiku-5-5" in r.output
     assert chamadas[0]["reler_abaixo_de"] == Decimal("0.8")
+
+
+def test_ia_analisar_com_forte_sem_chave_avisa_e_nao_rele(
+    fabrica: sessionmaker[Session],
+    url_teste: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    chamadas = _resumo_falso(monkeypatch)
+    env = _env_ia(
+        url_teste,
+        RADAR_MODELO_IA_FORTE="anthropic:claude-haiku-5-5",
+        RADAR_IA_PERMITE_EXTERNO="true",
+        ANTHROPIC_API_KEY="",  # vazio vence o .env: conta como ausente
+    )
+    r = runner.invoke(app, ["ia", "analisar", "--dados-dir", str(tmp_path)], env=env)
+    assert r.exit_code == 0, r.output
+    assert r.output.count("modelo forte desligado: falta ANTHROPIC_API_KEY") == 1
+    assert chamadas[0]["reler_abaixo_de"] is None
 
 
 def test_andamento_mostra_a_confianca_e_a_escalada() -> None:

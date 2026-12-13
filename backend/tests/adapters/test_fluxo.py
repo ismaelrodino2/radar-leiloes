@@ -1,11 +1,13 @@
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
 from radar.adapters.ambiente import Ambiente
 from radar.adapters.ia.fluxo import FluxoAnaliseMatricula, criar_analisador
+from radar.adapters.ia.langchain_analyzer import LangChainAnalyzer
 from radar.core.analise import (
     AnaliseEdital,
     AnaliseFalhou,
@@ -14,6 +16,7 @@ from radar.core.analise import (
     TipoOnus,
     UsoModelo,
 )
+from radar.core.anonimizar import anonimizar
 from tests.ia_exemplos import MATRICULA_COM_PENHORA, TRECHO_PENHORA
 
 HOJE = date(2026, 12, 12)
@@ -112,7 +115,53 @@ def test_local_falha_e_forte_resolve() -> None:
     a = _fluxo(Fixo(erro=AnaliseFalhou("Ollama fora do ar")), forte).analisar_matricula(
         MATRICULA_COM_PENHORA, 85.0
     )
-    assert a.modelo == "forte" and a.escalou and forte.chamadas == 1
+    assert a.modelo == "forte" and a.escalou and forte.chamadas == 1 and not a.falhou_forte
+    assert a.motivos_confianca == ("modelo local falhou: Ollama fora do ar",)
+
+
+def test_motivo_da_falha_do_local_sai_anonimizado_e_curto() -> None:
+    erro = AnaliseFalhou("falha: CPF 000.000.000-00 " + "x" * 400 + "\nsegunda linha")
+    a = _fluxo(Fixo(erro=erro), Fixo(BOA)).analisar_matricula(MATRICULA_COM_PENHORA, 85.0)
+    [motivo] = a.motivos_confianca
+    assert motivo.startswith("modelo local falhou: falha: CPF [CPF] ")
+    assert "segunda" not in motivo and len(motivo) <= len("modelo local falhou: ") + 200
+
+
+class ModeloFalso:
+    """Imita o modelo do LangChain com `with_structured_output(..., include_raw=True)`."""
+
+    def __init__(self, resposta: dict[str, Any]) -> None:
+        self.resposta = resposta
+        self.recebido: list[Any] = []
+        self.esquema: Any = None
+
+    def with_structured_output(self, esquema: Any, include_raw: bool = False) -> "ModeloFalso":
+        self.esquema = esquema
+        return self
+
+    def invoke(self, mensagens: Any) -> dict[str, Any]:
+        self.recebido.append(mensagens)
+        return {"raw": None, "parsed": self.esquema.model_validate(self.resposta)}
+
+
+def test_escalada_para_forte_externo_de_verdade_manda_texto_anonimizado() -> None:
+    resposta = {
+        "onus": [{"tipo": "penhora", "ato": "R-4", "cancelado": False, "trecho": TRECHO_PENHORA}],
+        "fracao_ideal": None,
+        "data_certidao": None,
+    }
+    falso = ModeloFalso(resposta)
+    forte = LangChainAnalyzer(
+        "anthropic:claude-haiku-5-5", True, criar_modelo=lambda provedor, nome: falso
+    )
+    a = FluxoAnaliseMatricula(Fixo(RUIM), forte, Decimal("0.7"), lambda: HOJE).analisar_matricula(
+        MATRICULA_COM_PENHORA, 85.0
+    )
+    [[(_, _prompt), (_, enviado)]] = falso.recebido
+    assert enviado == anonimizar(MATRICULA_COM_PENHORA).texto
+    assert "000.000.000-00" not in enviado and "FULANO" not in enviado
+    assert a.modelo == "anthropic:claude-haiku-5-5" and a.escalou and a.anonimizado
+    assert a.confianca == Decimal("1.00")
 
 
 def test_local_falha_sem_forte_repassa_o_erro() -> None:
@@ -123,7 +172,9 @@ def test_local_falha_sem_forte_repassa_o_erro() -> None:
 def test_forte_falha_depois_do_local_manter_o_local_com_o_motivo() -> None:
     forte = Fixo(erro=AnaliseFalhou("sem crédito: CPF 000.000.000-00"))
     a = _fluxo(Fixo(RUIM), forte).analisar_matricula(MATRICULA_COM_PENHORA, 85.0)
-    assert a.modelo == "local" and a.escalou and a.confianca == Decimal("0.60")
+    # A escalada não aconteceu de fato: o documento pode voltar à fila (até 2 falhas do forte).
+    assert a.modelo == "local" and not a.escalou and a.falhou_forte
+    assert a.confianca == Decimal("0.60")
     falhou = [m for m in a.motivos_confianca if m.startswith("modelo forte falhou: ")]
     assert len(falhou) == 1 and "sem crédito" in falhou[0] and "000.000.000-00" not in falhou[0]
 
@@ -170,10 +221,23 @@ def test_forte_externo_sem_licenca_nao_e_montado_e_avisa() -> None:
 
 
 def test_forte_externo_com_licenca_e_montado() -> None:
-    ambiente = _ambiente(modelo_ia_forte="anthropic:claude-haiku-5-5", ia_permite_externo=True)
+    ambiente = _ambiente(
+        modelo_ia_forte="anthropic:claude-haiku-5-5",
+        ia_permite_externo=True,
+        ANTHROPIC_API_KEY="chave-falsa",
+    )
     fluxo = criar_analisador(ambiente)
     assert fluxo.forte is not None and fluxo.forte.modelo == "anthropic:claude-haiku-5-5"
     assert fluxo.aviso is None
+
+
+def test_forte_externo_sem_chave_nao_e_montado_e_avisa(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Sem a chave, o forte falharia em toda matrícula e gastaria a escalada de cada uma.
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    ambiente = _ambiente(modelo_ia_forte="anthropic:claude-haiku-5-5", ia_permite_externo=True)
+    fluxo = criar_analisador(ambiente)
+    assert fluxo.forte is None
+    assert fluxo.aviso == "modelo forte desligado: falta ANTHROPIC_API_KEY"
 
 
 def test_forte_ollama_local_maior_nao_precisa_de_licenca() -> None:
