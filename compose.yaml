@@ -1,3 +1,5 @@
+name: radar-leiloes
+
 services:
   banco:
     image: postgres:18
