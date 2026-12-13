@@ -51,8 +51,8 @@ export function Localizacao({ localizacao: loc, bairro, aoEvitar }: Props) {
             nunca mais esta cidade
           </Button>
         </div>
+        {/* O aviso de triagem (`loc.aviso`) já está no rodapé de toda página do Radar. */}
         {loc.parcelas.length > 0 && <p className="text-xs text-muted-foreground">{loc.atribuicao}</p>}
-        <p className="text-xs text-muted-foreground">{loc.aviso}</p>
       </div>
     </Secao>
   )

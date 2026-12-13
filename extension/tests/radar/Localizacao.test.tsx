@@ -29,7 +29,6 @@ describe("Localização no detalhe", () => {
     expect(link).toHaveAttribute("href", DETALHE.localizacao.google_maps)
     expect(link).toHaveAttribute("target", "_blank")
     expect(b.queryByText(/OpenStreetMap/)).toBeNull()
-    expect(b.getByText("Estudo e triagem, não assessoria jurídica nem financeira.")).toBeInTheDocument()
   })
 
   it("com nota fraca: nota em vermelho, parcelas com sinal, aviso de provisória e atribuição", async () => {
