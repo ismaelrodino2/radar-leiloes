@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 
 from radar.core.achados_ia import (
     NOTA_CANCELAMENTO_SEM_ATO,
@@ -9,6 +9,7 @@ from radar.core.achados_ia import (
     NOTA_SEM_TIPO,
     NOTA_TIPO_DUVIDOSO,
     data_confere,
+    fracao_confere,
     problema_do_onus,
     texto_conferido,
 )
@@ -19,6 +20,7 @@ CONFIANCA_OCR_MINIMA = 60.0
 ANO_MINIMO_DA_CERTIDAO = 1970
 
 PENALIDADE_POR_ONUS = Decimal("0.4")
+PENALIDADE_DA_FRACAO = Decimal("0.4")
 PENALIDADE_DO_OCR = Decimal("0.3")
 PENALIDADE_DA_DATA = Decimal("0.2")
 
@@ -42,6 +44,12 @@ def _nome_do_onus(onus: Onus) -> str:
     return onus.ato or f"ônus {onus.tipo.value.replace('_', ' ')}"
 
 
+def _confianca_do_ocr(valor: float) -> str:
+    """Uma casa decimal, sem arredondar para cima: 59,5 nunca aparece como "60"."""
+    truncado = Decimal(str(valor)).quantize(Decimal("0.1"), rounding=ROUND_DOWN)
+    return str(truncado).removesuffix(".0").replace(".", ",")
+
+
 def _motivo_da_data(data: date, texto: str, hoje: date) -> str | None:
     if data > hoje:
         return "data da certidão no futuro"
@@ -58,8 +66,9 @@ def avaliar_confianca(
     """A nota (0 a 1) de uma análise por IA, dada só pelo texto e pelo OCR, nunca pelo modelo.
 
     Começa em 1 e perde: 0,4 por ônus que não pode ser verificado contra o texto (os mesmos
-    motivos que o tornam "não verificado" nos achados), 0,3 se o OCR teve confiança média abaixo
-    de 60 e 0,2 se a data da certidão é futura, anterior a 1970 ou não aparece no texto.
+    motivos que o tornam "não verificado" nos achados), 0,4 se diz algo da fração ideal sem um
+    trecho que confira, 0,3 se o OCR teve confiança média abaixo de 60 e 0,2 se a data da
+    certidão é futura, anterior a 1970 ou não aparece no texto.
     Com menos de 500 caracteres de texto, a nota é 0.
     """
     if len(texto_ocr.strip()) < TAMANHO_MINIMO_DO_TEXTO:
@@ -72,9 +81,12 @@ def avaliar_confianca(
         if problema is not None:
             perda += PENALIDADE_POR_ONUS
             motivos.append(_MOTIVO_DO_PROBLEMA[problema].format(_nome_do_onus(onus)))
+    if analise.fracao_ideal is not None and not fracao_confere(analise, texto):
+        perda += PENALIDADE_DA_FRACAO
+        motivos.append("trecho da fração ideal não encontrado")
     if confianca_ocr is not None and confianca_ocr < CONFIANCA_OCR_MINIMA:
         perda += PENALIDADE_DO_OCR
-        motivos.append(f"OCR com confiança {confianca_ocr:.0f}")
+        motivos.append(f"OCR com confiança {_confianca_do_ocr(confianca_ocr)}")
     if analise.data_certidao is not None:
         motivo = _motivo_da_data(analise.data_certidao, texto, hoje)
         if motivo is not None:

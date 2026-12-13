@@ -199,14 +199,20 @@ def _achado_gravame(analise: AnaliseMatricula, texto_ocr: str) -> Achado:
     return Achado(Regra.GRAVAME, ResultadoRegra.PASSOU, Fonte.MATRICULA_IA, _NOTA_CONFIRA_PDF)
 
 
+def fracao_confere(analise: AnaliseMatricula, texto: str) -> bool:
+    """O trecho da fração ideal (ou do imóvel inteiro) existe no texto já conferido? Sem trecho,
+    não confere."""
+    trecho = analise.trecho_fracao
+    return trecho is not None and trecho_confere(trecho, texto)
+
+
 def achados_da_matricula(
     analise: AnaliseMatricula, texto_ocr: str
 ) -> tuple[tuple[Achado, ...], tuple[Informativo, ...]]:
     texto_ocr = texto_conferido(texto_ocr, analise.anonimizado)
     achados = [_achado_gravame(analise, texto_ocr)]
     if analise.fracao_ideal is not None:
-        trecho = analise.trecho_fracao
-        if trecho is None or not trecho_confere(trecho, texto_ocr):
+        if not fracao_confere(analise, texto_ocr):
             achados.append(
                 Achado(
                     Regra.FRACAO_IDEAL,
