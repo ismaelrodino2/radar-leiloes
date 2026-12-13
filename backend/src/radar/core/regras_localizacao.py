@@ -83,6 +83,13 @@ def achado_localizacao(avaliacao: AvaliacaoLocalizacao | None, limite: int) -> A
         return achado(ResultadoRegra.NAO_VERIFICADO, "endereço não achado no mapa")
     nota = avaliacao.nota
     if nota > limite:
+        pior = avaliacao.pior_nota if avaliacao.pior_nota is not None else nota
+        if pior <= limite:
+            # Na dúvida, o radar mostra: nem passa nem reprova o que falta medir.
+            return achado(
+                ResultadoRegra.NAO_VERIFICADO,
+                f"nota {nota}, parcial: pode ficar fraca com o sinal que falta",
+            )
         sufixo = " (parcial)" if avaliacao.parcial else ""
         return achado(ResultadoRegra.PASSOU, f"nota {nota}{sufixo}")
     if avaliacao.parcial or avaliacao.precisao not in _PRECISAS:

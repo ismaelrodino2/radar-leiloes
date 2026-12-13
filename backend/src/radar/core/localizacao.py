@@ -87,6 +87,11 @@ PONTOS_PADRAO: Mapping[Faixa, int] = MappingProxyType(
 )
 LIMITE_PADRAO = -2
 
+# As faixas são nomeadas "<sinal>_<faixa>" (comercio_muito, vila_ate_100...).
+SINAL_DA_FAIXA: Mapping[Faixa, Sinal] = MappingProxyType(
+    {f: next(s for s in Sinal if f.value.startswith(f"{s.value}_")) for f in Faixa}
+)
+
 # Cortes das faixas: são medida, não gosto. Ficam fixos depois da calibração (spec 6.4).
 COMERCIO_CORTES = (100, 30, 10, 1)
 RENDA_CORTES = (Decimal("1.5"), Decimal("1.1"), Decimal("0.8"), Decimal("0.5"))
@@ -204,6 +209,9 @@ class AvaliacaoLocalizacao:
     parcelas: tuple[Parcela, ...]
     parcial: bool
     fraca: bool
+    # A nota se cada sinal que falta caísse na pior faixa dele (nunca acima da nota). Diz se uma
+    # nota parcial acima do limite ainda pode ficar fraca. `None` = igual à nota.
+    pior_nota: int | None = None
 
 
 TEXTO_PRECISAO: Mapping[PrecisaoEndereco, str] = MappingProxyType(
@@ -337,9 +345,18 @@ def avaliar_localizacao(
             faixa, texto = resultado
             parcelas.append(Parcela(sinal, faixa, parametros.pontos[faixa], texto))
     nota = sum(p.pontos for p in parcelas)
-    parcial = any(p.faixa is None for p in parcelas)
+    faltam = {p.sinal for p in parcelas if p.faixa is None}
+    pior_nota = nota + sum(
+        min(0, *(parametros.pontos[f] for f, s in SINAL_DA_FAIXA.items() if s is sinal))
+        for sinal in faltam
+    )
     return AvaliacaoLocalizacao(
-        medicao.precisao, nota, tuple(parcelas), parcial, nota <= parametros.limite
+        medicao.precisao,
+        nota,
+        tuple(parcelas),
+        bool(faltam),
+        nota <= parametros.limite,
+        pior_nota,
     )
 
 

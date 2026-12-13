@@ -39,10 +39,10 @@ from radar.core.localizacao import (
     PONTOS_PADRAO,
     ROTULO_FAIXA,
     ROTULO_SINAL,
+    SINAL_DA_FAIXA,
     TEXTO_PRECISAO,
     Faixa,
     ParametrosLocalizacao,
-    Sinal,
     aviso_calibracao,
 )
 from radar.core.preferencias import ParametrosCusto, Preferencias
@@ -243,13 +243,8 @@ def montar_detalhe(
     )
 
 
-def _sinal_da_faixa(faixa: Faixa) -> Sinal:
-    # As faixas são nomeadas "<sinal>_<faixa>" (comercio_muito, vila_ate_100...).
-    return next(s for s in Sinal if faixa.value.startswith(f"{s.value}_"))
-
-
 def _faixa(faixa: Faixa) -> FaixaSaida:
-    sinal = _sinal_da_faixa(faixa)
+    sinal = SINAL_DA_FAIXA[faixa]
     return FaixaSaida(
         faixa=faixa.value,
         sinal=sinal.value,

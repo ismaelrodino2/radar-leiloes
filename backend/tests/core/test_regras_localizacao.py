@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -114,6 +115,24 @@ def test_acima_do_limite_passa() -> None:
 
 def test_acima_do_limite_parcial_diz_parcial() -> None:
     a = achado_localizacao(_avaliacao(1, RUA, parcial=True), -2)
+    assert a.resultado is ResultadoRegra.PASSOU and a.nota == "nota 1 (parcial)"
+
+
+def test_parcial_que_pode_ficar_fraca_nao_passa() -> None:
+    # Nota 0 com a renda faltando: a pior faixa da renda (−2) a levaria ao limite.
+    avaliacao = replace(_avaliacao(0, NUMERO, parcial=True), pior_nota=-2)
+    a = achado_localizacao(avaliacao, -2)
+    assert a == Achado(
+        Regra.LOCALIZACAO_FRACA,
+        ResultadoRegra.NAO_VERIFICADO,
+        Fonte.MAPAS,
+        "nota 0, parcial: pode ficar fraca com o sinal que falta",
+    )
+
+
+def test_parcial_que_nunca_fica_fraca_passa() -> None:
+    avaliacao = replace(_avaliacao(1, NUMERO, parcial=True), pior_nota=-1)
+    a = achado_localizacao(avaliacao, -2)
     assert a.resultado is ResultadoRegra.PASSOU and a.nota == "nota 1 (parcial)"
 
 

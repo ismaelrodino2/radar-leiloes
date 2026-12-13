@@ -78,6 +78,26 @@ def test_renda_sem_dado_deixa_nota_parcial_e_nao_soma() -> None:
     a = avaliar_localizacao(Medicao(PrecisaoEndereco.RUA, Ponto(0, 0), sinais(renda_relativa=None)))
     assert a.parcial
     assert a.nota == -2
+    # A renda que falta pode tirar até 2 pontos (a pior faixa dela).
+    assert a.pior_nota == -4
+
+
+def test_nota_completa_tem_pior_nota_igual() -> None:
+    assert avaliar().pior_nota == avaliar().nota
+
+
+def test_pior_nota_usa_os_pontos_do_usuario_e_nunca_soma() -> None:
+    parametros = ParametrosLocalizacao(pontos={**PONTOS_PADRAO, Faixa.RENDA_MUITO_BAIXA: 0})
+    medicao = Medicao(PrecisaoEndereco.NUMERO, Ponto(0, 0), sinais(renda_relativa=None))
+    a = avaliar_localizacao(medicao, parametros)
+    # Renda: a pior faixa agora é a "baixa" (−1).
+    assert a.nota is not None
+    assert a.pior_nota == a.nota - 1
+    # Cidade que falta nunca tira ponto: a pior nota não sobe nem desce por ela.
+    sem_cidade = avaliar_localizacao(
+        Medicao(PrecisaoEndereco.NUMERO, Ponto(0, 0), sinais(cidade=None))
+    )
+    assert sem_cidade.pior_nota == sem_cidade.nota
     assert a.parcelas[1] == Parcela(
         Sinal.RENDA, None, 0, "Renda do setor: não verificado (sem dado publicado)"
     )
