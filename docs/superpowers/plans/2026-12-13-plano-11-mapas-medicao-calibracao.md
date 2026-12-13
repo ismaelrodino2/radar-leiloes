@@ -505,6 +505,11 @@ Sem código novo, a não ser o conserto de constantes que não baterem (com o te
 
 ---
 
+**Andamento em 13/12/2026:**
+- Conferidos com o arquivo real: a mancha da UFRGS (camada `analise_ada_inundacao_20240506`, 18.479 polígonos, todos `DN = 1`; a bacia `rhguaiba_bacia` vem em 3D, por isso a conversão usa `-dim XY`), o extrato Sul do OSM (32.184 comércios no recorte do RS, 7 minutos de conversão) e as duas tabelas da API de agregados do IBGE. Vindo de gpkg, o ogr2ogr chama a coluna da geometria de `geom`: a carga trata a primeira coluna como `wkt`.
+- Conferência com um lugar público: no Mercado Público de Porto Alegre deu "alagou" e 824 de comércio a até 1 km.
+- Faltam: `ftp.ibge.gov.br` e `geoftp.ibge.gov.br` recusaram conexão o dia todo, então CNEFE, setores, renda e favelas ainda não foram conferidos (separador, encoding, nomes das colunas `CD_SETOR`, `CD_MUN`, `SITUACAO`, `V06004`). O merge foi feito antes, com o OK do autor; a conferência e a calibração podem pedir um PR pequeno de ajuste.
+
 ### Task 12: Documentação
 
 **Files:**
