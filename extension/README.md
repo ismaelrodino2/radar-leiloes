@@ -16,6 +16,24 @@ Depois de mudar o código, rode `npm run build` de novo e use "Recarregar" em `c
 
 `npm test`, `npm run typecheck` e `npm run lint` devem passar sem erro nem aviso antes de qualquer commit.
 
+## A página do Radar
+
+No popup, o botão "abrir o Radar" abre `radar.html` numa aba. Ela só funciona com a API no ar (`uv run python -m radar api`, em `backend/`) e com o token igual ao `RADAR_API_TOKEN` nas opções da extensão. A página mostra o que a API devolve e não calcula regra de negócio. O rodapé de todas as telas repete: estudo e triagem, não assessoria jurídica nem financeira.
+
+As telas são endereçadas por hash, então dá para guardar o link: `#/` (lista), `#/imovel/<número>` (detalhe) e `#/configuracoes`.
+
+- **Lista (`#/`)**: os imóveis em abas por estado (todos, verificado pelo radar, cabe no caixa, não verificado, red flag, fora do funil, saiu da lista), com a chave "só acompanhados". Cada linha mostra preço, caixa necessário, sobra, desconto, estado e o motivo (o que não passou, alertas, avisos). Clicar abre o detalhe.
+- **Detalhe (`#/imovel/<número>`)**: por que interessa, preço e desconto (o da Caixa e, se você anotou o valor de mercado, o desconto real ao lado), o caixa decomposto com a origem de cada parcela, as regras conferidas, "o que continua com você", dados do edital (datas do leilão, leiloeiro, site, link do PDF do edital), link da página e da matrícula, histórico de preço, fotos e anotações. Dá para:
+  - "acompanhar" ou "deixar de acompanhar" o imóvel (um imóvel que saiu da lista abre com o estado "saiu da lista", com histórico e anotações);
+  - anotar o valor de mercado, ou apagá-lo;
+  - anotar com data e marcar "está ocupado" ou "está desocupado": a anotação mais recente que marcou algo vale para a regra de ocupação e aparece ao lado do dado da fonte, nunca no lugar dele;
+  - "verificar de novo": registra o pedido, e a extensão visita o imóvel na próxima rodada;
+  - "abrir a matrícula guardada": o PDF vem pela API, com o token, e abre em outra aba.
+- **Configurações (`#/configuracoes`)**: preferências (caixa, faixa de preço, desconto mínimo, cidades, financiamento), custos (ITBI, registro, comissão, manutenção), perfil (conservador, equilibrado, agressivo) e regras ligadas ou desligadas. O contador "N de M imóveis passam" simula a configuração da tela uns 300 ms depois da última mudança e nunca grava; só o botão "Salvar" grava. Erro de campo aparece ao lado do campo.
+- **Tela de erro**: se a API estiver fora do ar, o token estiver errado ou faltar configuração, a página diz o que deu errado e o que fazer (subir a API, conferir o token nas opções, rodar `uv run python -m radar configurar`), em vez de ficar em branco.
+
+Vermelho só aparece para risco: red flag, alerta e "cabe só pela folga".
+
 ## O que ela faz
 
 - Visita só imóveis que já passaram na etapa 1 do funil, até 10 por clique, com pausa de alguns segundos entre as páginas.

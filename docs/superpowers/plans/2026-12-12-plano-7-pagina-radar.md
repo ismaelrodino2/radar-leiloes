@@ -363,6 +363,8 @@ git commit -m "feat(extension): Radar page with property list, detail, settings 
 
 - [ ] **Step 1: Verificação real (com o usuário)**
 
+O passeio no Chrome é um passo do usuário, listado em `docs/pendencias-usuario.md`; o lado da API já foi conferido contra os dados reais (lista, detalhe, simulação e token).
+
 O usuário recarrega a extensão em `chrome://extensions` e clica em "abrir o Radar" no popup. Roteiro (esperado entre parênteses):
 1. Lista (os mesmos imóveis do `radar funil`, com os estados do plano 5).
 2. Detalhe de um imóvel verificado (caixa decomposto igual ao da CLI; pendências; matrícula abre num PDF).
