@@ -761,3 +761,26 @@ def gravar_valor_mercado(
 
 def pedir_reverificacao(sessao: Session, numero: str, agora: datetime) -> None:
     _imovel_ou_erro(sessao, numero).reverificar_em = agora
+
+
+def marcas_do_usuario(sessao: Session) -> dict[str, tuple[bool, Decimal | None]]:
+    """Por imóvel: se está acompanhado e o valor de mercado que o usuário anotou."""
+    linhas = sessao.execute(
+        select(ImovelModelo.numero, ImovelModelo.acompanhado, ImovelModelo.valor_mercado)
+    )
+    return {numero: (bool(acompanhado), valor) for numero, acompanhado, valor in linhas}
+
+
+def fotos_da_ultima_visita(sessao: Session, numero: str) -> tuple[str, ...]:
+    """As fotos lidas na última visita `ok` que as leu; vazio se nenhuma."""
+    fotos = sessao.scalars(
+        select(VisitaModelo.fotos)
+        .where(
+            VisitaModelo.numero == numero,
+            VisitaModelo.status == "ok",
+            VisitaModelo.fotos.is_not(None),
+        )
+        .order_by(VisitaModelo.visitada_em.desc(), VisitaModelo.id.desc())
+        .limit(1)
+    ).first()
+    return tuple(fotos or ())

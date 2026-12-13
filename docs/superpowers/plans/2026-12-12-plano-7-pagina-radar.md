@@ -148,18 +148,19 @@ git commit -m "feat: notes with occupancy, watched properties, market value and 
 ### Task 2: Rotas de leitura da API
 
 **Files:**
-- Modify: `backend/src/radar/servicos/avaliacao.py`, `backend/src/radar/api/{app.py, esquemas.py}`
+- Modify: `backend/src/radar/servicos/{avaliacao.py, documentos.py}`, `backend/src/radar/adapters/banco/repositorio.py`, `backend/src/radar/api/{app.py, esquemas.py}`
+- Create: `backend/src/radar/api/montagem.py` (monta as respostas; `ORDEM_DOS_ESTADOS`)
 - Test: `backend/tests/api/test_imoveis.py`, `backend/tests/servicos/test_avaliacao.py`
 
 **Interfaces:**
 - Consumes: `avaliar_com_estado` (planos 5 e 6), Task 1
 - Produces:
-  - `avaliar_com_estado` passa a usar as anotações (`achado_ocupacao` entra em `achados_extra`) e acrescenta a `ImovelAvaliado`: `acompanhado: bool`, `valor_mercado: Decimal | None`, `desconto_real: Decimal | None`
+  - `avaliar_com_estado` passa a usar as anotações (`achado_ocupacao` entra em `achados_extra`) e acrescenta a `ImovelAvaliado`: `acompanhado: bool`, `valor_mercado: Decimal | None`, `desconto_real: Decimal | None`, `achado_ocupacao: Achado | None` e `codigo_edital: str | None` (código do edital vigente)
   - `@dataclass(frozen=True) class DetalheImovel`: `avaliado: ImovelAvaliado`, `historico: list[RegistroHistorico]`, `anotacoes: list[Anotacao]`, `pendencias: tuple[str, ...]`, `motivos_de_interesse: tuple[str, ...]`, `achados: dict[Regra, Achado]` (combinados), `fotos: tuple[str, ...]`, `codigo_edital: str | None`
   - `detalhar_imovel(sessao, configuracao, numero: str, agora: datetime) -> DetalheImovel | None`
-  - `GET /imoveis?estado=<EstadoImovel>&cidade=<texto>&acompanhados=<bool>` → lista; cada item: `numero`, `cidade`, `bairro`, `modalidade`, `preco`, `rotulo_preco` (`"lance mínimo"` ou `"preço"`), `caixa_necessario`, `sobra`, `so_pela_folga`, `desconto`, `desconto_real`, `estado`, `motivos`, `alertas`, `informativos`, `acompanhado`, `verificacao_antiga`, `link`; ordenado por estado (cabe/verificado primeiro) e caixa necessário
-  - `GET /imoveis/{numero}` → o item acima mais `caixa` (lista de `{parcela, valor, origem}` com `origem` em `"dado do imóvel"`, `"parâmetro seu"` ou `"regra conservadora"`), `historico`, `achados` (`{regra, resultado, fonte, nota, ligada}`), `pendencias`, `motivos_de_interesse`, `fotos`, `edital` (datas em ISO ou `null`), `matricula` (`{status, url_caixa, disponivel_local}`), `anotacoes`, `valor_mercado`; número desconhecido → `404`
-  - `GET /documentos/{numero}/matricula` → o PDF local (`application/pdf`); sem arquivo → `404`
+  - `GET /imoveis?estado=<EstadoImovel>&cidade=<texto>&acompanhados=<bool>` → lista; cada item: `numero`, `cidade`, `bairro`, `modalidade`, `preco`, `rotulo_preco` (`"lance mínimo"` ou `"preço"`), `caixa_necessario`, `sobra`, `so_pela_folga`, `desconto`, `desconto_real`, `estado`, `motivos`, `alertas`, `informativos`, `acompanhado`, `verificacao_antiga`, `dados_mudaram`, `link`; dinheiro e percentuais em texto com 2 casas; `alertas` combina etapa 1, visita e a anotação de ocupação; ordenado pela constante `ORDEM_DOS_ESTADOS` (cabe, verificado, não verificado, red flag, fora do funil, saiu da lista) e depois por caixa necessário
+  - `GET /imoveis/{numero}` → o item acima mais `caixa` (lista de `{parcela, valor, origem}` com `origem` em `"dado do imóvel"`, `"parâmetro seu"` ou `"regra conservadora"`), `historico`, `achados` (`{regra, resultado, fonte, nota, ligada}`), `pendencias`, `motivos_de_interesse`, `fotos`, `edital` (`{codigo, data_1o_leilao, data_2o_leilao, site, leiloeiro}`, datas em ISO ou `null`, `site` exatamente como guardado, sem acrescentar `https://`; `null` fora de leilão ou sem edital do leilão atual), `matricula` (`{status, url_caixa, disponivel_local}`), `anotacoes`, `valor_mercado`; número desconhecido → `404`
+  - `GET /documentos/{numero}/matricula` → o PDF local (`application/pdf`); só o caminho guardado para esse número, resolvido dentro de `dados_dir` (caminho que foge da pasta → `404`); sem arquivo → `404`
   - Sem configuração no banco, as rotas de imóveis devolvem `409 {"detail": "rode `radar configurar` primeiro"}`
 
 - [ ] **Step 1: Escrever os testes que falham**
@@ -189,7 +190,7 @@ def test_matricula_local(fabrica, tmp_path):
     assert _cliente(fabrica).get("/documentos/1000000000001/matricula", headers=AUTH).status_code == 404
 ```
 
-`_cliente` passa a receber `dados_dir` (`criar_app(fabrica, token, dados_dir)`) para servir o PDF; atualize a assinatura e os testes do plano 5.
+`criar_app(fabrica, token, dados_dir)` já recebe `dados_dir` desde o plano 6; nenhuma mudança de assinatura.
 
 - [ ] **Step 2: Rodar e ver falhar** — `uv run python -m pytest tests/api -v` → FAIL
 - [ ] **Step 3: Implementar**

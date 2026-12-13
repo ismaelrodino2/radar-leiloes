@@ -1,18 +1,27 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from radar.adapters.banco.repositorio import gravar_documento, gravar_visita
+from radar.adapters.banco.repositorio import (
+    criar_anotacao,
+    gravar_documento,
+    gravar_valor_mercado,
+    gravar_visita,
+    marcar_acompanhado,
+)
 from radar.core.achados import Informativo
+from radar.core.anotacoes import Ocupacao
 from radar.core.coleta import OrigemColeta
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.edital import DadosEdital
+from radar.core.estado import EstadoImovel
 from radar.core.pagina import LeituraPagina
-from radar.servicos.avaliacao import avaliar_ativos, avaliar_com_estado
+from radar.servicos.avaliacao import avaliar_ativos, avaliar_com_estado, detalhar_imovel
 from radar.servicos.coleta import executar_coleta
 from tests.fabricas import LINHA_OK, custos, montar_csv, preferencias, regras, visita
 
@@ -233,3 +242,100 @@ def test_com_dois_editais_vale_o_do_codigo_da_ultima_visita(
     assert _avaliar(fabrica, AGORA + 2 * HORA).edital == antigo
     _visitar(fabrica, "EL2", AGORA + HORA)
     assert _avaliar(fabrica, AGORA + 2 * HORA).edital == novo
+
+
+def test_avaliado_sem_anotacoes_tem_os_padroes(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path)
+    a = _avaliar(fabrica)
+    assert a.acompanhado is False and a.valor_mercado is None and a.desconto_real is None
+    assert a.achado_ocupacao is None
+
+
+def test_avaliado_traz_acompanhado_valor_de_mercado_e_desconto_real(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path)
+    with fabrica.begin() as s:
+        marcar_acompanhado(s, "1000000000001", True)
+        gravar_valor_mercado(s, "1000000000001", Decimal("200000"), AGORA)
+    a = _avaliar(fabrica)
+    assert a.acompanhado is True and a.valor_mercado == Decimal("200000")
+    assert a.desconto_real == Decimal("25.00")
+
+
+FOLGADA = Configuracao(preferencias(caixa_disponivel=Decimal(100000)), custos(), regras())
+
+
+def _avaliar_folgado(fabrica: sessionmaker[Session]) -> Any:
+    with fabrica() as s:
+        [a] = avaliar_com_estado(s, FOLGADA, AGORA)
+    return a
+
+
+def test_anotacao_de_ocupado_vira_red_flag_mesmo_sem_visita(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path)
+    assert _avaliar_folgado(fabrica).estado is EstadoImovel.CABE_NO_CAIXA
+    with fabrica.begin() as s:
+        criar_anotacao(
+            s, "1000000000001", date(2026, 12, 12), "morador lá", Ocupacao.OCUPADO, AGORA
+        )
+    a = _avaliar_folgado(fabrica)
+    assert a.estado is EstadoImovel.RED_FLAG and a.achado_ocupacao is not None
+
+
+def _detalhar(fabrica: sessionmaker[Session], numero: str = "1000000000001") -> Any:
+    with fabrica() as s:
+        return detalhar_imovel(s, FOLGADA, numero, AGORA)
+
+
+def test_detalhe_de_numero_desconhecido_e_none(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path)
+    assert _detalhar(fabrica, "9999999999999") is None
+
+
+def test_detalhe_sem_coleta_e_none(fabrica: sessionmaker[Session]) -> None:
+    assert _detalhar(fabrica) is None
+
+
+def test_detalhe_reune_pendencias_motivos_historico_anotacoes_e_edital(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path)
+    _gravar_edital_encerrado(fabrica, "EL1")
+    _visitar(fabrica, "EL1", AGORA)
+    with fabrica.begin() as s:
+        criar_anotacao(s, "1000000000001", date(2026, 12, 12), "liguei", Ocupacao.DESOCUPADO, AGORA)
+    d = _detalhar(fabrica)
+    assert d.avaliado.resultado.imovel.numero == "1000000000001"
+    assert d.pendencias == ("matrícula atualizada no cartório", "valor de mercado")
+    assert d.motivos_de_interesse[0].startswith("cabe no seu caixa")
+    assert [h.evento.value for h in d.historico] == ["entrou"]
+    assert [a.texto for a in d.anotacoes] == ["liguei"]
+    assert d.codigo_edital == "EL1" and d.avaliado.edital is not None
+    assert (
+        d.achados[next(r for r in d.achados if r.value == "ocupado")].fonte.value == "anotação sua"
+    )
+    assert d.fotos == ()
+
+
+def test_detalhe_de_quem_saiu_da_lista_nao_tem_motivos_de_interesse(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path)
+    executar_coleta(
+        fabrica,
+        lambda: montar_csv(LINHA_LEILAO.replace("1000000000001", "1000000000002")),
+        OrigemColeta.ARQUIVO,
+        tmp_path,
+        AGORA + HORA,
+        HORA,
+    )
+    d = _detalhar(fabrica)
+    assert d.avaliado.estado is EstadoImovel.SAIU_DA_LISTA
+    assert d.motivos_de_interesse == () and len(d.historico) == 2
