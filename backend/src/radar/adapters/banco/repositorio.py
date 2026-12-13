@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -13,6 +13,7 @@ from radar.adapters.banco.modelos import (
     HistoricoImovelModelo,
     ImovelModelo,
     VersaoCsvModelo,
+    VisitaModelo,
 )
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, VersaoCsv
 from radar.core.configuracao import Configuracao
@@ -20,6 +21,9 @@ from radar.core.historico import Diferencas, EventoHistorico, QuedaPreco, Regist
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra
+
+if TYPE_CHECKING:
+    from radar.servicos.verificacao import VisitaRecebida
 
 _CAMPOS_IMOVEL = (
     "uf",
@@ -307,3 +311,57 @@ def sairam_desde(sessao: Session, desde: datetime) -> list[RegistroHistorico]:
         )
         for m in modelos
     ]
+
+
+def imovel_existe(sessao: Session, numero: str) -> bool:
+    return sessao.get(ImovelModelo, numero) is not None
+
+
+def ultimas_visitas(sessao: Session) -> dict[str, datetime]:
+    """Número -> horário da última visita, de qualquer status."""
+    linhas = sessao.execute(
+        select(VisitaModelo.numero, func.max(VisitaModelo.visitada_em)).group_by(
+            VisitaModelo.numero
+        )
+    )
+    return {numero: quando for numero, quando in linhas}
+
+
+def ultimas_mudancas(sessao: Session) -> dict[str, datetime]:
+    """Número -> horário do último evento `entrou`, `mudou` ou `voltou`."""
+    eventos = [
+        EventoHistorico.ENTROU.value,
+        EventoHistorico.MUDOU.value,
+        EventoHistorico.VOLTOU.value,
+    ]
+    linhas = sessao.execute(
+        select(HistoricoImovelModelo.numero, func.max(HistoricoImovelModelo.registrado_em))
+        .where(HistoricoImovelModelo.evento.in_(eventos))
+        .group_by(HistoricoImovelModelo.numero)
+    )
+    return {numero: quando for numero, quando in linhas}
+
+
+def pedidos_de_reverificacao(sessao: Session) -> dict[str, datetime]:
+    linhas = sessao.execute(
+        select(ImovelModelo.numero, ImovelModelo.reverificar_em).where(
+            ImovelModelo.reverificar_em.is_not(None)
+        )
+    )
+    return {numero: quando for numero, quando in linhas if quando is not None}
+
+
+def gravar_visita(sessao: Session, visita: "VisitaRecebida", agora: datetime) -> int:
+    modelo = VisitaModelo(
+        numero=visita.numero,
+        visitada_em=agora,
+        status=visita.status.value,
+        url_final=visita.url_final,
+        texto=visita.texto,
+        links=[{"texto": link.texto, "href": link.href} for link in visita.links],
+        imagens=list(visita.imagens),
+        erro=visita.erro,
+    )
+    sessao.add(modelo)
+    sessao.flush()
+    return modelo.id

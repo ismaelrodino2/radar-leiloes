@@ -68,6 +68,7 @@ class ImovelModelo(CamposImovel, Base):
     primeiro_visto_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     saiu_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reverificar_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class HistoricoImovelModelo(CamposImovel, Base):
@@ -104,3 +105,19 @@ class ConfiguracaoModelo(Base):
     folga_caixa_percentual: Mapped[Decimal] = mapped_column(Numeric)
     area_minima_m2: Mapped[Decimal] = mapped_column(Numeric)
     atualizada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class VisitaModelo(Base):
+    """Texto bruto de cada visita da extensão a uma página de detalhe."""
+
+    __tablename__ = "visitas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    numero: Mapped[str] = mapped_column(ForeignKey("imoveis.numero"), index=True)
+    visitada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(10))
+    url_final: Mapped[str] = mapped_column(Text)
+    texto: Mapped[str] = mapped_column(Text)
+    links: Mapped[list[dict[str, str]]] = mapped_column(JSON)
+    imagens: Mapped[list[str]] = mapped_column(JSON)
+    erro: Mapped[str | None] = mapped_column(Text)

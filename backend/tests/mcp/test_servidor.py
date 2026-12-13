@@ -11,13 +11,19 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
 from radar.adapters.banco.repositorio import gravar_configuracao, sairam_desde
-from radar.core.coleta import OrigemColeta
 from radar.core.configuracao import Configuracao
 from radar.core.regras import Perfil, Regra, aplicar_perfil
 from radar.core.textos import MENSAGEM_BANCO, NAO_VERIFICADO
 from radar.mcp.servidor import AVISO, criar_servidor
-from radar.servicos.coleta import executar_coleta
-from tests.fabricas import LINHA_OK, custos, montar_csv, preferencias, regras
+from tests.fabricas import (
+    LINHA_OK,
+    _coletar_arquivo,
+    _configurar,
+    custos,
+    preferencias,
+    regras,
+)
+from tests.fabricas import _preparar as preparar
 
 NUMERO = "1000000000001"
 OUTRO = LINHA_OK.replace(NUMERO, "1000000000002")
@@ -43,28 +49,13 @@ def _consultar(servidor: MCPServer, nome: str, **args: Any) -> dict[str, Any]:
     return _resultado(_chamar(servidor, nome, **args))
 
 
-def _configurar(fabrica: sessionmaker[Session], **pref: Any) -> None:
-    with fabrica.begin() as s:
-        gravar_configuracao(
-            s, Configuracao(preferencias(**pref), custos(), regras()), datetime.now(UTC)
-        )
-
-
 def _coletar(fabrica: sessionmaker[Session], pasta: Path, *linhas: str, minutos: int = 0) -> None:
     agora = datetime.now(UTC) - timedelta(hours=1) + timedelta(minutes=minutos)
-    executar_coleta(
-        fabrica,
-        lambda: montar_csv(*linhas),
-        OrigemColeta.ARQUIVO,
-        pasta,
-        agora,
-        timedelta(minutes=60),
-    )
+    _coletar_arquivo(fabrica, pasta, list(linhas), agora)
 
 
 def _preparar(fabrica: sessionmaker[Session], pasta: Path, linhas: list[str], **pref: Any) -> None:
-    _configurar(fabrica, **pref)
-    _coletar(fabrica, pasta, *linhas)
+    preparar(fabrica, pasta, linhas, datetime.now(UTC) - timedelta(hours=1), **pref)
 
 
 def test_lista_as_cinco_ferramentas(fabrica: sessionmaker[Session]) -> None:
