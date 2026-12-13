@@ -24,6 +24,7 @@ from radar.core.coleta import (
     RegistroColeta,
     ResultadoColeta,
     VersaoCsv,
+    data_geracao_anterior,
     proximo_download_liberado,
 )
 from radar.core.historico import comparar_listas
@@ -125,6 +126,18 @@ def executar_coleta(
             status_http=status_ok,
             hash_csv=hash_csv,
             erro="nenhum imóvel no CSV; nada foi alterado",
+            ignoradas=leitura.ignoradas,
+        )
+
+    if anterior is not None and data_geracao_anterior(leitura.data_geracao, anterior.data_geracao):
+        return encerrar(
+            ResultadoColeta.FALHA,
+            status_http=status_ok,
+            hash_csv=hash_csv,
+            erro=(
+                f"CSV gerado em {leitura.data_geracao}, mais antigo que a última versão "
+                f"({anterior.data_geracao}); nada foi alterado"
+            ),
             ignoradas=leitura.ignoradas,
         )
 
