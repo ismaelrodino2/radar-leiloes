@@ -14,6 +14,7 @@ from radar.adapters.banco.modelos import (
     ColetaModelo,
     ConfiguracaoModelo,
     DocumentoModelo,
+    EnvioModelo,
     HistoricoImovelModelo,
     ImovelModelo,
     VersaoCsvModelo,
@@ -27,6 +28,7 @@ from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocume
 from radar.core.estado import StatusVisita, Verificacao
 from radar.core.historico import Diferencas, EventoHistorico, QuedaPreco, RegistroHistorico
 from radar.core.imovel import Imovel, Modalidade
+from radar.core.notificacao import RegistroEnvio
 from radar.core.pagina import LeituraPagina, Link
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra
@@ -784,3 +786,53 @@ def fotos_da_ultima_visita(sessao: Session, numero: str) -> tuple[str, ...]:
         .limit(1)
     ).first()
     return tuple(fotos or ())
+
+
+def registrar_envio(sessao: Session, registro: RegistroEnvio) -> None:
+    sessao.add(
+        EnvioModelo(
+            tipo=registro.tipo,
+            enviado_em=registro.enviado_em,
+            ok=registro.ok,
+            assunto=registro.assunto,
+            erro=registro.erro,
+        )
+    )
+    sessao.flush()
+
+
+def ultimo_envio_ok(sessao: Session, tipo: str) -> datetime | None:
+    return sessao.scalars(
+        select(EnvioModelo.enviado_em)
+        .where(EnvioModelo.tipo == tipo, EnvioModelo.ok.is_(True))
+        .order_by(EnvioModelo.enviado_em.desc())
+    ).first()
+
+
+def ultimos_envios(sessao: Session, limite: int = 20) -> list[RegistroEnvio]:
+    modelos = sessao.scalars(
+        select(EnvioModelo)
+        .order_by(EnvioModelo.enviado_em.desc(), EnvioModelo.id.desc())
+        .limit(limite)
+    )
+    return [RegistroEnvio(m.tipo, m.enviado_em, m.ok, m.assunto, m.erro) for m in modelos]
+
+
+def entraram_desde(sessao: Session, desde: datetime) -> set[str]:
+    """Números com evento `entrou` ou `voltou` desde `desde`."""
+    eventos = [EventoHistorico.ENTROU.value, EventoHistorico.VOLTOU.value]
+    h = HistoricoImovelModelo
+    return set(
+        sessao.scalars(select(h.numero).where(h.evento.in_(eventos), h.registrado_em >= desde))
+    )
+
+
+def horarios_das_visitas(sessao: Session, desde: datetime) -> list[datetime]:
+    """Horário de toda visita (de qualquer status) desde `desde`, do mais antigo ao mais novo."""
+    return list(
+        sessao.scalars(
+            select(VisitaModelo.visitada_em)
+            .where(VisitaModelo.visitada_em >= desde)
+            .order_by(VisitaModelo.visitada_em)
+        )
+    )

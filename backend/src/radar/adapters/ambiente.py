@@ -1,6 +1,7 @@
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ARQUIVO_ENV_PADRAO = Path(__file__).resolve().parents[4] / ".env"
@@ -16,8 +17,26 @@ class Ambiente(BaseSettings):
     api_porta: int = Field(default=8765, ge=1, le=65535)
     # Pasta dos dados coletados para a API; sem ela, vale a mesma pasta padrão da CLI.
     dados_dir: Path | None = None
+    # E-mail: `arquivo` grava .eml em dados/emails/; `smtp` manda de verdade.
+    notificador: Literal["arquivo", "smtp"] = "arquivo"
+    smtp_host: str | None = None
+    smtp_porta: int = Field(default=587, ge=1, le=65535)
+    smtp_usuario: str | None = None
+    smtp_senha: SecretStr | None = None
+    email_remetente: str | None = None
+    email_destinatario: str | None = None
+    # Vazio = sem link: o e-mail diz para clicar no ícone do Radar no Chrome.
+    link_radar: str = "http://radar.localhost/"
 
-    @field_validator("dados_dir", mode="before")
+    @field_validator(
+        "dados_dir",
+        "smtp_host",
+        "smtp_usuario",
+        "smtp_senha",
+        "email_remetente",
+        "email_destinatario",
+        mode="before",
+    )
     @classmethod
     def _vazio_conta_como_ausente(cls, valor: object) -> object:
         return None if valor == "" else valor

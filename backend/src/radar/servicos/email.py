@@ -1,0 +1,155 @@
+from collections.abc import Callable, Iterable
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from radar.adapters.ambiente import Ambiente, AmbienteInvalido
+from radar.adapters.banco.repositorio import (
+    entraram_desde,
+    horarios_das_visitas,
+    ler_configuracao,
+    quedas_de_preco,
+    registrar_envio,
+    sairam_desde,
+    ultimas_coletas,
+    ultimas_visitas,
+    ultimo_envio_ok,
+)
+from radar.adapters.notificacao.arquivo import NotificadorArquivo
+from radar.adapters.notificacao.smtp import NotificadorSmtp
+from radar.core.estado import EstadoImovel
+from radar.core.notificacao import ErroEnvio, Mensagem, Notificador, RegistroEnvio
+from radar.core.regras import Regra
+from radar.core.resumo import (
+    montar_resumo,
+    renderizar_resumo,
+    renderizar_verificacao,
+    ultima_rodada,
+)
+from radar.servicos.avaliacao import avaliar_com_estado
+
+TIPO_DIARIO = "diario"
+TIPO_VERIFICACAO = "verificacao"
+JANELA_PRIMEIRO_ENVIO = timedelta(hours=24)
+# Só visitas dessa janela contam como "a última verificação".
+JANELA_VERIFICACAO = timedelta(days=7)
+
+
+def criar_notificador(ambiente: Ambiente, dados_dir: Path) -> Notificador:
+    if ambiente.notificador == "arquivo":
+        return NotificadorArquivo(dados_dir / "emails")
+    obrigatorias = {
+        "RADAR_SMTP_HOST": ambiente.smtp_host,
+        "RADAR_SMTP_USUARIO": ambiente.smtp_usuario,
+        "RADAR_SMTP_SENHA": ambiente.smtp_senha,
+        "RADAR_EMAIL_REMETENTE": ambiente.email_remetente,
+        "RADAR_EMAIL_DESTINATARIO": ambiente.email_destinatario,
+    }
+    faltando = [nome for nome, valor in obrigatorias.items() if not valor]
+    if faltando:
+        raise AmbienteInvalido(
+            "RADAR_NOTIFICADOR=smtp precisa de: " + ", ".join(faltando) + ". Veja o .env.example."
+        )
+    assert ambiente.smtp_host and ambiente.smtp_usuario and ambiente.smtp_senha
+    assert ambiente.email_remetente and ambiente.email_destinatario
+    return NotificadorSmtp(
+        ambiente.smtp_host,
+        ambiente.smtp_porta,
+        ambiente.smtp_usuario,
+        ambiente.smtp_senha,
+        ambiente.email_remetente,
+        ambiente.email_destinatario,
+    )
+
+
+def _um_por_numero[T](itens: Iterable[T], numero: Callable[[T], str]) -> list[T]:
+    """Mantém só o primeiro de cada imóvel; as consultas vêm do mais novo para o mais antigo."""
+    vistos: set[str] = set()
+    unicos: list[T] = []
+    for item in itens:
+        chave = numero(item)
+        if chave not in vistos:
+            vistos.add(chave)
+            unicos.append(item)
+    return unicos
+
+
+def _entregar(
+    fabrica: sessionmaker[Session],
+    notificador: Notificador,
+    tipo: str,
+    mensagem: Mensagem,
+    agora: datetime,
+) -> RegistroEnvio:
+    try:
+        notificador.enviar(mensagem)
+        registro = RegistroEnvio(tipo, agora, True, mensagem.assunto)
+    except ErroEnvio as erro:
+        registro = RegistroEnvio(tipo, agora, False, mensagem.assunto, str(erro))
+    with fabrica.begin() as sessao:
+        registrar_envio(sessao, registro)
+    return registro
+
+
+def enviar_resumo_diario(
+    fabrica: sessionmaker[Session],
+    notificador: Notificador,
+    agora: datetime,
+    link_radar: str | None,
+) -> RegistroEnvio:
+    """Manda o que mudou desde o último diário que deu certo (ou nas últimas 24 h)."""
+    with fabrica() as sessao:
+        marco = ultimo_envio_ok(sessao, TIPO_DIARIO)
+        desde = marco if marco is not None else agora - JANELA_PRIMEIRO_ENVIO
+        configuracao = ler_configuracao(sessao)
+        avaliados = (
+            avaliar_com_estado(sessao, configuracao, agora) if configuracao is not None else []
+        )
+        ligadas = configuracao.regras.ligadas if configuracao is not None else frozenset[Regra]()
+        visitas_ok = ultimas_visitas(sessao, so_ok=True)
+        red_flags_novas = {
+            a.resultado.imovel.numero
+            for a in avaliados
+            if a.estado is EstadoImovel.RED_FLAG
+            and visitas_ok.get(a.resultado.imovel.numero, desde) > desde
+        }
+        resumo = montar_resumo(
+            avaliados,
+            entraram_desde(sessao, desde),
+            _um_por_numero(quedas_de_preco(sessao, desde), lambda q: q.imovel.numero),
+            _um_por_numero(sairam_desde(sessao, desde), lambda r: r.imovel.numero),
+            red_flags_novas,
+            next(iter(ultimas_coletas(sessao, 1)), None),
+            desde,
+            ligadas=ligadas,
+        )
+    return _entregar(
+        fabrica, notificador, TIPO_DIARIO, renderizar_resumo(resumo, link_radar or None), agora
+    )
+
+
+def enviar_verificacao(
+    fabrica: sessionmaker[Session],
+    notificador: Notificador,
+    agora: datetime,
+    link_radar: str | None,
+) -> RegistroEnvio:
+    """Manda o resultado da última rodada de visitas (o play da extensão)."""
+    with fabrica() as sessao:
+        rodada = ultima_rodada(horarios_das_visitas(sessao, agora - JANELA_VERIFICACAO))
+        configuracao = ler_configuracao(sessao)
+        if rodada is None or configuracao is None:
+            return RegistroEnvio(
+                TIPO_VERIFICACAO, agora, False, "", "nenhuma verificação para enviar"
+            )
+        inicio, fim = rodada
+        numeros = {n for n, quando in ultimas_visitas(sessao).items() if inicio <= quando <= fim}
+        avaliados = avaliar_com_estado(sessao, configuracao, agora, numeros)
+        mensagem = renderizar_verificacao(
+            avaliados,
+            link_radar or None,
+            ligadas=configuracao.regras.ligadas,
+            ultima_coleta=next(iter(ultimas_coletas(sessao, 1)), None),
+        )
+    return _entregar(fabrica, notificador, TIPO_VERIFICACAO, mensagem, agora)

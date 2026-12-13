@@ -11,6 +11,14 @@ VARS = (
     "RADAR_API_TOKEN",
     "RADAR_API_PORTA",
     "RADAR_DADOS_DIR",
+    "RADAR_NOTIFICADOR",
+    "RADAR_SMTP_HOST",
+    "RADAR_SMTP_PORTA",
+    "RADAR_SMTP_USUARIO",
+    "RADAR_SMTP_SENHA",
+    "RADAR_EMAIL_REMETENTE",
+    "RADAR_EMAIL_DESTINATARIO",
+    "RADAR_LINK_RADAR",
 )
 URL = "postgresql+pg8000://u:s@127.0.0.1:5432/radar"
 
@@ -69,3 +77,29 @@ def test_dados_dir_e_opcional_e_vem_do_env(tmp_path: Path) -> None:
     assert carregar_ambiente(env).dados_dir is None
     env.write_text(f"RADAR_DATABASE_URL={URL}\nRADAR_DADOS_DIR=/dados\n", encoding="utf-8")
     assert carregar_ambiente(env).dados_dir == Path("/dados")
+
+
+def test_padroes_do_email(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text(f"RADAR_DATABASE_URL={URL}\n", encoding="utf-8")
+    amb = carregar_ambiente(env)
+    assert amb.notificador == "arquivo"
+    assert amb.smtp_porta == 587
+    assert amb.smtp_host is None and amb.smtp_senha is None
+    assert amb.link_radar == "http://radar.localhost/"
+
+
+def test_le_o_smtp_e_esconde_a_senha(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text(
+        f"RADAR_DATABASE_URL={URL}\nRADAR_NOTIFICADOR=smtp\nRADAR_SMTP_HOST=smtp.exemplo\n"
+        "RADAR_SMTP_PORTA=465\nRADAR_SMTP_SENHA=segredo\nRADAR_SMTP_USUARIO=\n"
+        "RADAR_LINK_RADAR=\n",
+        encoding="utf-8",
+    )
+    amb = carregar_ambiente(env)
+    assert amb.notificador == "smtp" and amb.smtp_porta == 465
+    assert amb.smtp_host == "smtp.exemplo" and amb.smtp_usuario is None
+    assert amb.smtp_senha is not None and amb.smtp_senha.get_secret_value() == "segredo"
+    assert "segredo" not in repr(amb)
+    assert amb.link_radar == ""
