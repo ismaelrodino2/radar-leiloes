@@ -1,13 +1,16 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from radar.adapters.banco.modelos import VisitaModelo
 from radar.cli.main import app
 from radar.core.estado import StatusVisita
 from radar.servicos.verificacao import registrar_visita
 from tests.cli import _env, runner
 from tests.fabricas import AGORA, LINHA_OK, _preparar, visita
+from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR, PAGINA_SEM_ONUS
 
 TEXTO = "Imóvel de exemplo.\n" + "RUA EXEMPLO. " * 100  # 1319 caracteres
 
@@ -20,7 +23,7 @@ def _gravar(fabrica: sessionmaker[Session], tmp_path: Path) -> tuple[int, int]:
         visita(status=StatusVisita.ERRO, texto="", erro="tempo esgotado"),
         AGORA + timedelta(minutes=1),
     )
-    return primeira, segunda
+    return primeira.id, segunda.id
 
 
 def test_visitas_lista_da_mais_recente_para_a_mais_antiga(
@@ -62,3 +65,55 @@ def test_visitas_texto_imprime_o_texto_bruto(
 def test_visitas_texto_id_desconhecido(fabrica: sessionmaker[Session], url_teste: str) -> None:
     r = runner.invoke(app, ["visitas", "texto", "999"], env=_env(url_teste))
     assert r.exit_code == 1 and "Visita 999 não encontrada no banco." in r.output
+
+
+def test_reprocessar_conta_as_visitas_e_as_mudancas(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    registrar_visita(fabrica, visita(texto=PAGINA_SEM_ONUS, links=LINKS_SFI), AGORA)
+    registrar_visita(fabrica, visita(status=StatusVisita.DESAFIO), AGORA + timedelta(minutes=1))
+    r = runner.invoke(app, ["visitas", "reprocessar"], env=_env(url_teste))
+    assert r.exit_code == 0, r.output
+    assert "1 visitas reprocessadas, 0 mudaram de resultado." in r.output
+    # a visita ganha uma leitura velha; o reprocessamento a corrige
+    with fabrica.begin() as s:
+        s.execute(
+            update(VisitaModelo)
+            .where(VisitaModelo.status == "ok")
+            .values(texto=PAGINA_GRAVAME_COMPRADOR)
+        )
+    r = runner.invoke(app, ["visitas", "reprocessar"], env=_env(url_teste))
+    assert "1 visitas reprocessadas, 1 mudaram de resultado." in r.output
+    with fabrica() as s:
+        assert s.scalars(
+            select(VisitaModelo.reprocessada_em).where(VisitaModelo.status == "ok")
+        ).one()
+
+
+def test_funil_mostra_o_estado_de_quem_foi_visitado(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    outra = LINHA_OK.replace("1000000000001", "1000000000002")
+    _preparar(fabrica, tmp_path, [LINHA_OK, outra])
+    registrar_visita(
+        fabrica, visita(texto=PAGINA_GRAVAME_COMPRADOR, links=LINKS_SFI), datetime.now(UTC)
+    )
+    r = runner.invoke(app, ["funil"], env=_env(url_teste))
+    assert r.exit_code == 0, r.output
+    assert "Estado" in r.output
+    visitado = next(x for x in r.output.splitlines() if "1000000000001" in x)
+    nao_visitado = next(x for x in r.output.splitlines() if "1000000000002" in x)
+    assert "red flag" in visitado
+    assert "aguarda verificação" in nao_visitado
+
+
+def test_funil_rotula_verificacao_antiga(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    velha = datetime.now(UTC) - timedelta(days=40)
+    registrar_visita(fabrica, visita(texto=PAGINA_SEM_ONUS, links=LINKS_SFI), velha)
+    r = runner.invoke(app, ["funil"], env=_env(url_teste))
+    linha = " ".join(r.output.split())
+    assert "verificado" in linha and "verificação antiga" in linha

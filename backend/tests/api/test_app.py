@@ -10,8 +10,10 @@ from radar.api.app import criar_app
 from radar.cli.main import app as app_cli
 from tests.cli import ENV, runner
 from tests.fabricas import AUTH, LINHA_OK, LINK_OK, VISITA_JSON, _configurar, _preparar
+from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR
 
 FabricaSessao = sessionmaker[Session]
+LINKS_JSON = [{"texto": x.texto, "href": x.href} for x in LINKS_SFI]
 
 
 def _cliente(fabrica: FabricaSessao, token: str = "segredo") -> TestClient:
@@ -83,6 +85,26 @@ def test_post_visita_grava_texto_bruto(fabrica: FabricaSessao, tmp_path: Path) -
     assert r.status_code == 200 and isinstance(r.json()["id"], int)
     with fabrica() as s:
         assert set(ultimas_visitas(s)) == {"1000000000001"}
+
+
+def test_post_visita_devolve_estado_e_achados(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    corpo = {**VISITA_JSON, "texto": PAGINA_GRAVAME_COMPRADOR, "links": LINKS_JSON}
+    r = _cliente(fabrica).post("/visitas", headers=AUTH, json=corpo)
+    assert r.status_code == 200
+    saida = r.json()
+    assert saida["estado"] == "red_flag"
+    gravame = next(a for a in saida["achados"] if a["regra"] == "gravame")
+    assert gravame["resultado"] == "achou" and gravame["fonte"] == "página da Caixa"
+    assert set(gravame) == {"regra", "resultado", "fonte", "nota"}
+
+
+def test_post_visita_com_desafio_devolve_nao_verificado(
+    fabrica: FabricaSessao, tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _cliente(fabrica).post("/visitas", headers=AUTH, json={**VISITA_JSON, "status": "desafio"})
+    assert r.json()["estado"] == "nao_verificado" and r.json()["achados"] == []
 
 
 def test_numero_desconhecido_traz_mensagem(fabrica: FabricaSessao, tmp_path: Path) -> None:

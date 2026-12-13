@@ -15,6 +15,7 @@ from radar.core.configuracao import Configuracao
 from radar.core.regras import Perfil, Regra, aplicar_perfil
 from radar.core.textos import MENSAGEM_BANCO, NAO_VERIFICADO
 from radar.mcp.servidor import AVISO, criar_servidor
+from radar.servicos.verificacao import registrar_visita as registrar
 from tests.fabricas import (
     LINHA_OK,
     _coletar_arquivo,
@@ -22,8 +23,10 @@ from tests.fabricas import (
     custos,
     preferencias,
     regras,
+    visita,
 )
 from tests.fabricas import _preparar as preparar
+from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR, PAGINA_SEM_ONUS
 
 NUMERO = "1000000000001"
 OUTRO = LINHA_OK.replace(NUMERO, "1000000000002")
@@ -93,7 +96,48 @@ def test_imoveis_que_cabem_traz_as_ressalvas(
     assert r["total"] == 1
     item = r["itens"][0]
     assert item["estado"] == "cabe no caixa, aguarda verificação"
+    assert item["achados_da_visita"] == [] and item["verificacao_antiga"] is False
     assert not item.get("observacao")
+
+
+def test_imoveis_que_cabem_mostra_o_estado_real(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    outra = LINHA_OK.replace(NUMERO, "1000000000002").replace("150.000,00", "151.000,00")
+    _preparar(fabrica, tmp_path, [LINHA_OK, outra])
+    registrar(fabrica, visita(texto=PAGINA_GRAVAME_COMPRADOR, links=LINKS_SFI), datetime.now(UTC))
+    r = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")
+    por_numero = {i["numero"]: i for i in r["itens"]}
+    assert por_numero[NUMERO]["estado"] == "red flag"
+    gravame = [a for a in por_numero[NUMERO]["achados_da_visita"] if a["regra"] == "gravame"]
+    assert gravame[0]["resultado"] == "achou"
+    assert por_numero["1000000000002"]["estado"] == "cabe no caixa, aguarda verificação"
+    assert r["nao_verificado"] == NAO_VERIFICADO
+
+
+def test_imoveis_que_cabem_guarda_a_nota_do_que_passou(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    registrar(fabrica, visita(texto=PAGINA_SEM_ONUS, links=LINKS_SFI), datetime.now(UTC))
+    item = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")["itens"][0]
+    assert item["estado"] == "verificado"
+    notas = {a["regra"]: a for a in item["achados_da_visita"]}
+    assert notas["gravame"]["nota"] == "a página não menciona; confira a matrícula"
+    assert notas["gravame"]["resultado"] == "passou"
+
+
+def test_imoveis_que_cabem_marca_verificacao_antiga(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    registrar(
+        fabrica,
+        visita(texto=PAGINA_SEM_ONUS, links=LINKS_SFI),
+        datetime.now(UTC) - timedelta(days=40),
+    )
+    item = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")["itens"][0]
+    assert item["verificacao_antiga"] is True
 
 
 def test_perfil_alterado_aparece(fabrica: sessionmaker[Session], tmp_path: Path) -> None:

@@ -449,8 +449,8 @@ git commit -m "feat(core): detail page parser for stage 2 rules, written from ca
 
 **Files:**
 - Create: `backend/migrations/versions/0004_leitura_visitas.py`
-- Modify: `backend/src/radar/core/estado.py`, `backend/src/radar/adapters/banco/{modelos.py, repositorio.py}`, `backend/src/radar/servicos/{verificacao.py, avaliacao.py}`, `backend/src/radar/api/app.py`, `backend/src/radar/cli/main.py`
-- Test: `backend/tests/core/test_estado.py`, `backend/tests/servicos/test_verificacao.py`, `backend/tests/api/test_app.py`, `backend/tests/cli/test_visitas.py`
+- Modify: `backend/src/radar/core/estado.py`, `backend/src/radar/adapters/banco/{modelos.py, repositorio.py}`, `backend/src/radar/servicos/{verificacao.py, avaliacao.py}`, `backend/src/radar/api/{app.py, esquemas.py}`, `backend/src/radar/cli/main.py`, `backend/src/radar/core/textos.py`, `backend/src/radar/mcp/servidor.py`
+- Test: `backend/tests/core/test_estado.py`, `backend/tests/servicos/test_verificacao.py`, `backend/tests/api/test_app.py`, `backend/tests/cli/test_visitas.py`, `backend/tests/adapters/banco/test_migracao.py`, `backend/tests/mcp/test_servidor.py`
 
 **Interfaces:**
 - Consumes: `interpretar_pagina` (Tarefa 4), `aplicar_etapa1`, `combinar` (plano 3)
@@ -461,7 +461,9 @@ git commit -m "feat(core): detail page parser for stage 2 rules, written from ca
     saiu → `SAIU_DA_LISTA`; não passou → `FORA_DO_FUNIL`; sem verificação → `CABE_NO_CAIXA`; status diferente de `ok` → `NAO_VERIFICADO`; regra ligada com `achou` (nos achados da etapa 1 e da visita, combinados) → `RED_FLAG`; regra ligada com `nao_verificado` → `NAO_VERIFICADO`; senão `VERIFICADO`. `estado_etapa1` do plano 3 passa a chamar `decidir_estado(..., verificacao=None, ...)`.
   - `registrar_visita(fabrica, visita, agora) -> RespostaVisita` — grava a visita com a leitura (status `ok`) e devolve `RespostaVisita(id: int, estado: EstadoImovel, achados: tuple[Achado, ...])`; a rota `POST /visitas` passa a devolver `{"id", "estado", "achados"}`
   - `reprocessar_visitas(fabrica, agora) -> int` — reaplica `interpretar_pagina` em todas as visitas `ok` e devolve quantas mudaram
-  - `ultimas_verificacoes(sessao) -> dict[str, Verificacao]`
+  - `ultimas_verificacoes(sessao) -> dict[str, Verificacao]` — por imóvel, a última visita `ok`; sem nenhuma `ok`, a última de qualquer status (a mesma regra da fila: só a visita `ok` tira o imóvel dela)
+  - O MCP (`imoveis_que_cabem`) passa a usar `avaliar_com_estado`: o `estado` de cada item deixa de ser fixo e vira o estado real, em rótulo legível, com `verificacao_antiga` e os `achados_da_visita` que não passaram ou que trazem nota. O MCP continua só de leitura: não importa `cli`, `gravar_*` nem `registrar_*` e não reprocessa. `nao_verificado` e o aviso seguem no topo da resposta, com o texto atualizado (ocupação nunca; o resto só nos imóveis visitados).
+  - O texto `NAO_VERIFICADO` (`core/textos.py`) muda: ocupação ainda não é verificada; gravame, condomínio/tributos, fração ideal e link da matrícula só são checados nos imóveis visitados. `configuracao` marca essas regras com "(só nos imóveis visitados)" e só `ocupado` com "(ainda não avaliada)".
   - `@dataclass(frozen=True) class ImovelAvaliado`: `resultado: ResultadoEtapa1`, `estado: EstadoImovel`, `verificacao: Verificacao | None`, `verificacao_antiga: bool`
   - `avaliar_com_estado(sessao, configuracao: Configuracao, agora: datetime) -> list[ImovelAvaliado]` — inclui quem saiu da lista (com estado `SAIU_DA_LISTA`)
   - Comando `visitas reprocessar` → `"12 visitas reprocessadas, 3 mudaram de resultado."`; `funil` ganha a coluna "Estado" e o rótulo "verificação antiga"

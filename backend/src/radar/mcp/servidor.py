@@ -22,11 +22,13 @@ from radar.adapters.banco.repositorio import (
 )
 from radar.adapters.banco.repositorio import quedas_de_preco as consultar_quedas
 from radar.adapters.banco.repositorio import ultimas_coletas as consultar_coletas
+from radar.core.achados import Achado, ResultadoRegra
+from radar.core.estado import EstadoImovel
 from radar.core.funil import alertas
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.texto import normalizar_texto
-from radar.core.textos import MENSAGEM_BANCO, NAO_VERIFICADO
-from radar.servicos.avaliacao import avaliar_ativos
+from radar.core.textos import MENSAGEM_BANCO, NAO_VERIFICADO, ROTULO_ESTADO
+from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado
 
 AVISO = (
     "Estudo e triagem, não assessoria jurídica nem financeira. "
@@ -36,7 +38,6 @@ MENSAGEM_SEM_CONFIGURACAO = (
     "O banco ainda não tem configuração. Rode `radar configurar` (em backend/) primeiro."
 )
 MENSAGEM_SEM_COLETA = "Nenhuma coleta no banco ainda. Rode `radar coletar` primeiro."
-ESTADO_APROVADO = "cabe no caixa, aguarda verificação"
 OBSERVACAO_SFI = "preço é o lance mínimo; o lance final pode ser maior"
 
 _registro = logging.getLogger(__name__)
@@ -83,6 +84,25 @@ def _identificacao(imovel: Imovel) -> dict[str, Any]:
     return {"numero": imovel.numero, "cidade": imovel.cidade, "bairro": imovel.bairro}
 
 
+def _achado_da_visita(achado: Achado) -> dict[str, Any]:
+    return {
+        "regra": achado.regra.value,
+        "resultado": achado.resultado.value,
+        "nota": achado.nota,
+    }
+
+
+def _achados_da_visita(avaliado: ImovelAvaliado) -> list[dict[str, Any]]:
+    """Da etapa 2, só o que pede atenção: não passou, ou passou com uma nota a ler."""
+    if avaliado.verificacao is None:
+        return []
+    return [
+        _achado_da_visita(a)
+        for a in avaliado.verificacao.achados
+        if a.resultado is not ResultadoRegra.PASSOU or a.nota
+    ]
+
+
 def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
     servidor = MCPServer("radar-leiloes")
 
@@ -95,17 +115,24 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
             configuracao = ler_configuracao(sessao)
             if configuracao is None:
                 return _resposta([], MENSAGEM_SEM_CONFIGURACAO)
-            avaliacao = avaliar_ativos(sessao, configuracao)
-        if avaliacao is None:
-            return _resposta([], MENSAGEM_SEM_COLETA)
+            versao = ultima_versao(sessao)
+            if versao is None:
+                return _resposta([], MENSAGEM_SEM_COLETA)
+            avaliados = avaliar_com_estado(sessao, configuracao, datetime.now(UTC))
         regras = configuracao.regras
         ligadas = regras.ligadas
-        aprovados = [r for r in avaliacao.resultados if r.passou]
+        aprovados = [
+            av
+            for av in avaliados
+            if av.resultado.passou and av.estado is not EstadoImovel.SAIU_DA_LISTA
+        ]
         nome_cidade = (cidade or "").strip()
         alvo = normalizar_texto(nome_cidade)
         if alvo:
-            aprovados = [r for r in aprovados if normalizar_texto(r.imovel.cidade) == alvo]
-        aprovados.sort(key=lambda r: r.caixa.total)
+            aprovados = [
+                av for av in aprovados if normalizar_texto(av.resultado.imovel.cidade) == alvo
+            ]
+        aprovados.sort(key=lambda av: av.resultado.caixa.total)
         itens = [
             {
                 **_identificacao(r.imovel),
@@ -118,15 +145,25 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
                 "so_pela_folga": r.so_pela_folga,
                 "alertas": [a.value for a in alertas(r, ligadas)],
                 "informativos": [i.value for i in r.informativos],
-                "estado": ESTADO_APROVADO,
+                "estado": ROTULO_ESTADO[av.estado],
+                "verificacao_antiga": av.verificacao_antiga,
+                "achados_da_visita": _achados_da_visita(av),
                 "observacao": (
                     OBSERVACAO_SFI if r.imovel.modalidade == Modalidade.LEILAO_SFI else None
                 ),
                 "link": r.imovel.link,
             }
-            for r in aprovados[:limite]
+            for av in aprovados[:limite]
+            for r in [av.resultado]
         ]
-        if alvo and not aprovados and any(r.passou for r in avaliacao.resultados):
+        if (
+            alvo
+            and not aprovados
+            and any(
+                av.resultado.passou and av.estado is not EstadoImovel.SAIU_DA_LISTA
+                for av in avaliados
+            )
+        ):
             mensagem = f"Nenhum imóvel que passa fica em {nome_cidade}."
         else:
             mensagem = "Nenhum imóvel passa com as preferências atuais."
@@ -136,7 +173,7 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
             total=len(aprovados),
             nao_verificado=NAO_VERIFICADO,
             perfil=regras.perfil.value + (" (alterado)" if regras.alterado else ""),
-            data_geracao=avaliacao.data_geracao,
+            data_geracao=versao.data_geracao,
         )
 
     @servidor.tool(annotations=SOMENTE_LEITURA)

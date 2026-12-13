@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import ler_configuracao
-from radar.api.esquemas import ItemFilaSaida, Saude, VisitaEntrada, VisitaSaida
+from radar.api.esquemas import AchadoSaida, ItemFilaSaida, Saude, VisitaEntrada, VisitaSaida
 from radar.core.pagina import Link
 from radar.servicos.fila import montar_fila
 from radar.servicos.verificacao import ImovelDesconhecido, VisitaRecebida, registrar_visita
@@ -61,8 +61,16 @@ def criar_app(fabrica: sessionmaker[Session], token: str) -> FastAPI:
             erro=corpo.erro,
         )
         try:
-            return VisitaSaida(id=registrar_visita(fabrica, visita, datetime.now(UTC)))
+            resposta = registrar_visita(fabrica, visita, datetime.now(UTC))
         except ImovelDesconhecido:
             raise HTTPException(status_code=404, detail="imóvel desconhecido") from None
+        return VisitaSaida(
+            id=resposta.id,
+            estado=resposta.estado,
+            achados=[
+                AchadoSaida(regra=a.regra, resultado=a.resultado, fonte=a.fonte, nota=a.nota)
+                for a in resposta.achados
+            ],
+        )
 
     return app

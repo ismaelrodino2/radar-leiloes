@@ -19,11 +19,13 @@ from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
 from radar.adapters.banco.repositorio import (
     contar_downloads,
+    contar_visitas_ok,
     gravar_configuracao,
     historico_do_imovel,
     ler_configuracao,
     listar_visitas,
     texto_da_visita,
+    ultima_versao,
     ultimas_coletas,
 )
 from radar.adapters.configuracao import ConfiguracaoInvalida, carregar_configuracao
@@ -38,27 +40,31 @@ from radar.cli.formato import (
 from radar.core.achados import Informativo
 from radar.core.coleta import OrigemColeta, ResultadoColeta
 from radar.core.configuracao import Configuracao
+from radar.core.estado import EstadoImovel
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
 from radar.core.imovel import Modalidade
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra, aplicar_perfil
-from radar.core.textos import MENSAGEM_BANCO, NAO_VERIFICADO
-from radar.servicos.avaliacao import avaliar_ativos
+from radar.core.textos import (
+    MENSAGEM_BANCO,
+    NAO_VERIFICADO,
+    ROTULO_ESTADO,
+    ROTULO_VERIFICACAO_ANTIGA,
+)
+from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado
 from radar.servicos.coleta import ColetaAdiada, executar_coleta
+from radar.servicos.verificacao import reprocessar_visitas
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[3]
 CONFIG_PADRAO = RAIZ_BACKEND / "preferencias.toml"
 DADOS_PADRAO = RAIZ_BACKEND.parent / "dados"
 
-# Regras que só passam a ser verificadas nos planos 5 e 6; até lá, ligar ou desligar não muda nada.
-REGRAS_AINDA_NAO_AVALIADAS = frozenset(
-    {
-        Regra.GRAVAME,
-        Regra.CONDOMINIO_TRIBUTOS,
-        Regra.MATRICULA_INDISPONIVEL,
-        Regra.OCUPADO,
-    }
+# Ligar ou desligar estas regras só muda o estado de quem a extensão já visitou (etapa 2).
+REGRAS_SO_NOS_VISITADOS = frozenset(
+    {Regra.GRAVAME, Regra.CONDOMINIO_TRIBUTOS, Regra.MATRICULA_INDISPONIVEL}
 )
+# Nenhuma etapa verifica esta regra ainda; ligar ou desligar não muda nada.
+REGRAS_AINDA_NAO_AVALIADAS = frozenset({Regra.OCUPADO})
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -81,8 +87,18 @@ def _rotulo_informativo(informativo: Informativo, area_minima_m2: Decimal) -> st
     return "vaga?"
 
 
+def _texto_estado(avaliado: ImovelAvaliado) -> str:
+    texto = ROTULO_ESTADO[avaliado.estado]
+    if avaliado.verificacao_antiga:
+        texto += f" ({ROTULO_VERIFICACAO_ANTIGA})"
+    return texto
+
+
 def _montar_tabela(
-    aprovados: list[ResultadoEtapa1], data_geracao: str, regras: ConfiguracaoRegras
+    aprovados: list[ResultadoEtapa1],
+    data_geracao: str,
+    regras: ConfiguracaoRegras,
+    avaliados: dict[str, ImovelAvaliado] | None = None,
 ) -> Table:
     ligadas = regras.ligadas
     tabela = Table(title=f"Imóveis que cabem no caixa (lista gerada em {data_geracao})")
@@ -92,6 +108,8 @@ def _montar_tabela(
     tabela.add_column("Modalidade")
     for titulo in ("Preço", "Desconto", "Caixa necessário", "Sobra"):
         tabela.add_column(titulo, justify="right", no_wrap=True)
+    if avaliados is not None:
+        tabela.add_column("Estado")
     tabela.add_column("Alertas")
     tabela.add_column("Informativos")
     for r in sorted(aprovados, key=lambda r: r.caixa.total):
@@ -112,6 +130,7 @@ def _montar_tabela(
             formatar_percentual(im.desconto),
             formatar_reais(r.caixa.total),
             sobra,
+            *([escape(_texto_estado(avaliados[im.numero]))] if avaliados is not None else []),
             f"[red]{escape(texto_alertas)}[/red]" if texto_alertas else "",
             escape(
                 "; ".join(_rotulo_informativo(i, regras.area_minima_m2) for i in r.informativos)
@@ -328,6 +347,17 @@ def visitas_texto(
     typer.echo(texto)
 
 
+@visitas_app.command("reprocessar")
+def visitas_reprocessar() -> None:
+    """Reaplica o parser atual ao texto guardado das visitas `ok` e atualiza os achados."""
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica() as sessao:
+            total = contar_visitas_ok(sessao)
+        mudaram = reprocessar_visitas(fabrica, datetime.now(UTC))
+    typer.echo(f"{total} visitas reprocessadas, {mudaram} mudaram de resultado.")
+
+
 def _imprimir_funil(
     console: Console,
     resultados: list[ResultadoEtapa1],
@@ -336,6 +366,7 @@ def _imprimir_funil(
     ignoradas: int,
     origem_custos: str,
     regras_do_arquivo: bool = False,
+    avaliados: dict[str, ImovelAvaliado] | None = None,
 ) -> None:
     aprovados = [r for r in resultados if r.passou]
 
@@ -349,7 +380,9 @@ def _imprimir_funil(
     console.print(linha_regras)
 
     if aprovados:
-        console.print(_montar_tabela(aprovados, data_geracao or "data desconhecida", regras))
+        console.print(
+            _montar_tabela(aprovados, data_geracao or "data desconhecida", regras, avaliados)
+        )
         legenda = [
             f"{_rotulo_informativo(i, regras.area_minima_m2)} = {i.value}"
             for i in Informativo
@@ -441,19 +474,22 @@ def funil(
             else:
                 assert salva is not None
                 configuracao = salva
-            avaliacao = avaliar_ativos(sessao, configuracao)
-    if avaliacao is None:
+            versao = ultima_versao(sessao)
+            avaliados = avaliar_com_estado(sessao, configuracao, datetime.now(UTC))
+    if versao is None:
         raise _falhar(
             "Nenhuma coleta no banco ainda. Rode `uv run python -m radar coletar` primeiro."
         )
+    ativos = [a for a in avaliados if a.estado is not EstadoImovel.SAIU_DA_LISTA]
     origem = f"no arquivo {config}" if config is not None else "na configuração do banco"
     _imprimir_funil(
         console,
-        avaliacao.resultados,
+        [a.resultado for a in ativos],
         configuracao.regras,
-        avaliacao.data_geracao,
+        versao.data_geracao,
         0,
         origem,
+        avaliados={a.resultado.imovel.numero: a for a in ativos},
     )
 
 
@@ -558,7 +594,11 @@ def configuracao() -> None:
     console.print(f"  perfil: {r.perfil.value}{' (alterado)' if r.alterado else ''}")
     for regra_ in Regra:
         estado = "ligada" if regra_ in r.ligadas else "desligada"
-        nota = " (ainda não avaliada)" if regra_ in REGRAS_AINDA_NAO_AVALIADAS else ""
+        nota = ""
+        if regra_ in REGRAS_AINDA_NAO_AVALIADAS:
+            nota = " (ainda não avaliada)"
+        elif regra_ in REGRAS_SO_NOS_VISITADOS:
+            nota = " (só nos imóveis visitados)"
         console.print(f"  {regra_.value}: {estado}{nota}")
     console.print(f"  folga do caixa: {_numero(r.folga_caixa_percentual)}% (parâmetro seu)")
     console.print(f"  área mínima: {_numero(r.area_minima_m2)} m² (parâmetro seu)")
