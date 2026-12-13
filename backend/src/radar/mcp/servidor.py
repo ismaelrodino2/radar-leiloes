@@ -1,0 +1,216 @@
+"""Servidor MCP só de leitura: 5 consultas fixas ao banco do radar."""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
+
+from radar.adapters.banco.repositorio import (
+    contar_downloads,
+    historico_do_imovel,
+    ler_configuracao,
+    sairam_desde,
+    ultima_versao,
+)
+from radar.adapters.banco.repositorio import quedas_de_preco as consultar_quedas
+from radar.adapters.banco.repositorio import ultimas_coletas as consultar_coletas
+from radar.core.funil import alertas
+from radar.core.imovel import Imovel
+from radar.core.texto import normalizar_texto
+from radar.servicos.avaliacao import avaliar_ativos
+
+AVISO = (
+    "Estudo e triagem, não assessoria jurídica nem financeira. "
+    "Desconto sobre a avaliação do banco; confira o valor de mercado."
+)
+MENSAGEM_BANCO = (
+    "Não consegui ler o banco do radar. Rode `docker compose up -d` na raiz do repositório."
+)
+MENSAGEM_SEM_CONFIGURACAO = (
+    "O banco ainda não tem configuração. Rode `radar configurar` (em backend/) primeiro."
+)
+MENSAGEM_SEM_COLETA = "Nenhuma coleta no banco ainda. Rode `radar coletar` primeiro."
+
+DIAS_PADRAO, DIAS_MAXIMO = 7, 90
+LIMITE_MAXIMO = 100
+JANELA_COLETAS_DIAS = 7
+
+
+def _dinheiro(valor: Decimal) -> str:
+    return f"{valor:.2f}"
+
+
+def _horario(valor: datetime) -> str:
+    return valor.astimezone().isoformat(timespec="seconds")
+
+
+def _validar(nome: str, valor: int, maximo: int) -> None:
+    if not 1 <= valor <= maximo:
+        raise ToolError(f"`{nome}` precisa estar na faixa de 1 a {maximo} (recebi {valor}).")
+
+
+def _resposta(
+    itens: list[dict[str, Any]], mensagem: str | None = None, **extra: Any
+) -> dict[str, Any]:
+    resposta: dict[str, Any] = {"itens": itens, **extra, "aviso": AVISO}
+    if mensagem is not None and not itens:
+        resposta["mensagem"] = mensagem
+    return resposta
+
+
+@contextmanager
+def _sessao(fabrica: sessionmaker[Session]) -> Iterator[Session]:
+    try:
+        with fabrica() as sessao:
+            yield sessao
+    except SQLAlchemyError as erro:
+        raise ToolError(MENSAGEM_BANCO) from erro
+
+
+def _identificacao(imovel: Imovel) -> dict[str, Any]:
+    return {"numero": imovel.numero, "cidade": imovel.cidade, "bairro": imovel.bairro}
+
+
+def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
+    servidor = MCPServer("radar-leiloes")
+
+    @servidor.tool()
+    def imoveis_que_cabem(cidade: str | None = None, limite: int = 20) -> dict[str, Any]:
+        """Lista os imóveis ativos que passam no funil e cabem no caixa, do menor ao maior
+        caixa necessário; `cidade` filtra. Só leitura: não coleta nem grava nada."""
+        _validar("limite", limite, LIMITE_MAXIMO)
+        with _sessao(fabrica) as sessao:
+            configuracao = ler_configuracao(sessao)
+            if configuracao is None:
+                return _resposta([], MENSAGEM_SEM_CONFIGURACAO)
+            avaliacao = avaliar_ativos(sessao, configuracao)
+        if avaliacao is None:
+            return _resposta([], MENSAGEM_SEM_COLETA)
+        ligadas = configuracao.regras.ligadas
+        aprovados = [r for r in avaliacao.resultados if r.passou]
+        if cidade is not None:
+            alvo = normalizar_texto(cidade)
+            aprovados = [r for r in aprovados if normalizar_texto(r.imovel.cidade) == alvo]
+        aprovados.sort(key=lambda r: r.caixa.total)
+        itens = [
+            {
+                **_identificacao(r.imovel),
+                "modalidade": r.imovel.modalidade.value,
+                "preco": _dinheiro(r.imovel.preco),
+                "avaliacao": _dinheiro(r.imovel.avaliacao),
+                "desconto": _dinheiro(r.imovel.desconto),
+                "caixa_necessario": _dinheiro(r.caixa.total),
+                "sobra": _dinheiro(r.sobra),
+                "so_pela_folga": r.so_pela_folga,
+                "alertas": [a.value for a in alertas(r, ligadas)],
+                "informativos": [i.value for i in r.informativos],
+                "link": r.imovel.link,
+            }
+            for r in aprovados[:limite]
+        ]
+        return _resposta(itens, "Nenhum imóvel passa com as preferências atuais.")
+
+    @servidor.tool()
+    def quedas_de_preco(dias: int = DIAS_PADRAO) -> dict[str, Any]:
+        """Lista os imóveis cujo preço caiu nos últimos `dias` dias, cada queda comparada
+        com o preço anterior. Só leitura: não coleta nem grava nada."""
+        _validar("dias", dias, DIAS_MAXIMO)
+        with _sessao(fabrica) as sessao:
+            if ultima_versao(sessao) is None:
+                return _resposta([], MENSAGEM_SEM_COLETA)
+            quedas = consultar_quedas(sessao, datetime.now(UTC) - timedelta(days=dias))
+        itens = [
+            {
+                **_identificacao(q.imovel),
+                "preco_antes": _dinheiro(q.preco_antes),
+                "preco_depois": _dinheiro(q.imovel.preco),
+                "queda_percentual": _dinheiro(q.queda_percentual),
+                "quando": _horario(q.quando),
+                "link": q.imovel.link,
+            }
+            for q in quedas
+        ]
+        return _resposta(itens, f"Nenhuma queda de preço nos últimos {dias} dias.")
+
+    @servidor.tool()
+    def historico_de_preco(numero: str) -> dict[str, Any]:
+        """Mostra a história de um imóvel pelo número: quando entrou, mudou, saiu ou voltou,
+        com preço, avaliação e desconto. Só leitura."""
+        numero = numero.strip()
+        with _sessao(fabrica) as sessao:
+            registros = historico_do_imovel(sessao, numero)
+        itens = [
+            {
+                "quando": _horario(r.registrado_em),
+                "evento": r.evento.value,
+                "preco": _dinheiro(r.imovel.preco),
+                "avaliacao": _dinheiro(r.imovel.avaliacao),
+                "desconto": _dinheiro(r.imovel.desconto),
+                "modalidade": r.imovel.modalidade.value,
+            }
+            for r in registros
+        ]
+        return _resposta(itens, f"Imóvel {numero} não encontrado no banco.")
+
+    @servidor.tool()
+    def imoveis_que_sairam(dias: int = DIAS_PADRAO) -> dict[str, Any]:
+        """Lista os imóveis que saíram da lista da Caixa nos últimos `dias` dias e ainda
+        estão fora, um item por imóvel, o mais recente primeiro. Só leitura."""
+        _validar("dias", dias, DIAS_MAXIMO)
+        with _sessao(fabrica) as sessao:
+            if ultima_versao(sessao) is None:
+                return _resposta([], MENSAGEM_SEM_COLETA)
+            saidas = sairam_desde(sessao, datetime.now(UTC) - timedelta(days=dias))
+        vistos: set[str] = set()
+        itens: list[dict[str, Any]] = []
+        for saida in saidas:  # mais recente primeiro: a primeira ocorrência de cada número vale
+            if saida.imovel.numero in vistos:
+                continue
+            vistos.add(saida.imovel.numero)
+            itens.append(
+                {
+                    **_identificacao(saida.imovel),
+                    "ultimo_preco": _dinheiro(saida.imovel.preco),
+                    "quando": _horario(saida.registrado_em),
+                    "link": saida.imovel.link,
+                }
+            )
+        return _resposta(itens, f"Nenhum imóvel saiu da lista nos últimos {dias} dias.")
+
+    @servidor.tool()
+    def ultimas_coletas(limite: int = 10) -> dict[str, Any]:
+        """Mostra as últimas tentativas de coleta e quantos downloads dos últimos 7 dias
+        foram bloqueados (HTTP 3xx). Só leitura: não aciona nenhuma coleta."""
+        _validar("limite", limite, LIMITE_MAXIMO)
+        with _sessao(fabrica) as sessao:
+            registros = consultar_coletas(sessao, limite)
+            downloads, bloqueados = contar_downloads(
+                sessao, datetime.now(UTC) - timedelta(days=JANELA_COLETAS_DIAS)
+            )
+        itens = [
+            {
+                "quando": _horario(r.iniciada_em),
+                "origem": r.origem.value,
+                "resultado": r.resultado.value,
+                "status_http": r.status_http,
+                "entraram": r.entraram,
+                "sairam": r.sairam,
+                "alterados": r.alterados,
+                "erro": r.erro,
+            }
+            for r in registros
+        ]
+        return _resposta(
+            itens,
+            MENSAGEM_SEM_COLETA,
+            downloads_7_dias=downloads,
+            bloqueados_7_dias=bloqueados,
+        )
+
+    return servidor

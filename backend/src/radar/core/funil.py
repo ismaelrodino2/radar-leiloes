@@ -1,4 +1,5 @@
 from collections.abc import Iterable
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
@@ -37,6 +38,15 @@ class ResultadoEtapa1:
     @property
     def passou(self) -> bool:
         return not self.motivos
+
+
+def alertas(resultado: ResultadoEtapa1, ligadas: AbstractSet[Regra]) -> tuple[Regra, ...]:
+    """Regras desligadas cujo achado foi ACHOU: avisam, mas não reprovam o imóvel."""
+    return tuple(
+        a.regra
+        for a in resultado.achados
+        if a.resultado is ResultadoRegra.ACHOU and a.regra not in ligadas
+    )
 
 
 def _achados_csv(

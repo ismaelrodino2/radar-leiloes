@@ -2,7 +2,7 @@ from decimal import Decimal
 from typing import Any
 
 from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra
-from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, aplicar_etapa1
+from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.regras import Perfil, Regra, aplicar_perfil
 from tests.fabricas import custos, imovel, preferencias, regras
@@ -138,3 +138,11 @@ def test_so_pela_folga_fica_falso_em_quem_foi_reprovado_por_outro_motivo() -> No
     r = aplicar_etapa1([imovel()], prefs, custos(), aplicar_perfil(Perfil.AGRESSIVO))[0]
     assert r.motivos == (MotivoReprovacao.CIDADE,)
     assert not r.so_pela_folga
+
+
+def test_alertas_sao_achados_de_regras_desligadas() -> None:
+    r = _um(imovel(aceita_financiamento=False))
+    assert r.passou is False  # conservador liga a regra: vira motivo, não alerta
+    assert alertas(r, regras().ligadas) == ()
+    desligada = regras().ligadas - {Regra.NAO_ACEITA_FINANCIAMENTO}
+    assert alertas(r, desligada) == (Regra.NAO_ACEITA_FINANCIAMENTO,)
