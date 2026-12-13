@@ -88,12 +88,18 @@ def baixar_matriculas_pendentes(
     limite: int = 20,
     pausa_s: float = 5.0,
     dormir: Callable[[float], None] = time.sleep,
+    pausa_inicial: bool = False,
 ) -> ResumoDocumentos:
+    """Baixa as matrículas de quem passa na etapa 1, com pausa entre os pedidos.
+
+    `pausa_inicial` espera também antes do primeiro pedido: para quando a Caixa acabou de
+    responder a outro pedido (o download do CSV), pois pedidos colados já levaram um 302.
+    """
     fila = _pendentes(fabrica, agora)
     baixados = indisponiveis = erros = 0
     parou = False
     for posicao, imovel in enumerate(fila[:limite]):
-        if posicao > 0:
+        if posicao > 0 or pausa_inicial:
             dormir(pausa_s)
         url = url_matricula(imovel.uf, imovel.numero)
         relativo = PASTA_MATRICULAS / f"{imovel.numero}.pdf"

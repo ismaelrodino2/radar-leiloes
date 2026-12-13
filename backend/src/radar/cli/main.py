@@ -255,24 +255,35 @@ def coletar(
         with fabrica() as sessao:
             tem_configuracao = ler_configuracao(sessao) is not None
         if tem_configuracao:
-            _baixar_matriculas(fabrica, dados_dir, agora, 20, console)
+            _baixar_matriculas(fabrica, dados_dir, agora, 20, console, depois_de_baixar_o_csv=True)
+
+
+def _plural(quantidade: int, singular: str, plural: str) -> str:
+    return f"{quantidade} {singular if quantidade == 1 else plural}"
 
 
 def _imprimir_resumo_matriculas(resumo: ResumoDocumentos, console: Console) -> None:
-    console.print(
-        f"Matrículas: {resumo.baixados} baixadas, {resumo.indisponiveis} indisponível, "
-        f"{resumo.erros} com erro; {resumo.pendentes} pendentes."
-    )
+    baixadas = _plural(resumo.baixados, "baixada", "baixadas")
+    indisponiveis = _plural(resumo.indisponiveis, "indisponível", "indisponíveis")
+    pendentes = _plural(resumo.pendentes, "pendente", "pendentes")
+    console.print(f"Matrículas: {baixadas}, {indisponiveis}, {resumo.erros} com erro; {pendentes}.")
     if resumo.parou_por_bloqueio:
         console.print("Parou: possível bloqueio anti-robô.")
     console.print(LEMBRETE_CARTORIO)
 
 
 def _baixar_matriculas(
-    fabrica: sessionmaker[Session], dados_dir: Path, agora: datetime, limite: int, console: Console
+    fabrica: sessionmaker[Session],
+    dados_dir: Path,
+    agora: datetime,
+    limite: int,
+    console: Console,
+    depois_de_baixar_o_csv: bool = False,
 ) -> ResumoDocumentos:
     with criar_cliente() as cliente:
-        resumo = baixar_matriculas_pendentes(fabrica, cliente, dados_dir, agora, limite)
+        resumo = baixar_matriculas_pendentes(
+            fabrica, cliente, dados_dir, agora, limite, pausa_inicial=depois_de_baixar_o_csv
+        )
     _imprimir_resumo_matriculas(resumo, console)
     return resumo
 
