@@ -95,6 +95,7 @@ export async function executarRodada(
   if (total === 0) return { motivo: "concluida", feitos: 0, total: 0, mensagem: "Nada para verificar." }
 
   let feitos = 0
+  let comErro = 0
   for (const [i, item] of fila.entries()) {
     if (i > 0) await deps.esperar(pausaMs)
     deps.aoProgredir({ total, feitos, atual: item.numero })
@@ -106,6 +107,7 @@ export async function executarRodada(
       return { motivo: "api", feitos, total, mensagem }
     }
     feitos += 1
+    if (visita.status === "erro") comErro += 1
     deps.aoProgredir({ total, feitos, atual: null })
     if (visita.status === "desafio") {
       return {
@@ -116,5 +118,7 @@ export async function executarRodada(
       }
     }
   }
-  return { motivo: "concluida", feitos, total, mensagem: `${feitos} de ${total} verificados.` }
+  // "Visitados", não "verificados": quem diz se a página foi entendida é o servidor.
+  const erros = comErro > 0 ? ` (${comErro} com erro)` : ""
+  return { motivo: "concluida", feitos, total, mensagem: `${feitos} de ${total} visitados${erros}.` }
 }

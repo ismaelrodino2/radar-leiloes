@@ -250,8 +250,8 @@ git commit -m "feat: computed verification queue and raw page capture endpoint"
   - `rodada.ts`: `executarRodada(deps: { api: ApiRadar; navegador: Navegador; esperar: (ms: number) => Promise<void>; aoProgredir: (p: Progresso) => void }, opcoes?: { pausaMs?: number; timeoutMs?: number }): Promise<FimRodada>` — padrões 5000 e 30000
   - `rodada.ts`: `classificarLeitura(leitura: LeituraAba): { status: StatusVisita; erro: string | null }` — só rótulo: desafio → `desafio`; texto vazio ou só espaços (conteúdo ainda não desenhado) → `erro` com `"a página carregou sem texto"`; senão `ok`. Se a página é mesmo a de detalhe, quem decide é o servidor (R18, Tarefa 4)
   - `api.ts`: `criarApiRadar(baseUrl: string, token: string, buscar?: typeof fetch): ApiRadar`; `class ErroApi extends Error`
-  - Mensagens: fila vazia → `"Nada para verificar."`; concluída → `"5 de 5 verificados."`; desafio → `"O site pediu confirmação humana. Rodada parada em 2 de 5; abra a página no Chrome se quiser conferir."`; API → a mensagem do `ErroApi`
-  - `popup/textos.ts`: `textoProgresso(p: Progresso): string` → `"3 de 5 verificados"`
+  - Mensagens: fila vazia → `"Nada para verificar."`; concluída → `"5 de 5 visitados."`, ou `"5 de 5 visitados (2 com erro)."` quando alguma visita foi `erro` ("visitados", não "verificados": quem diz se a página foi entendida é o servidor); desafio → `"O site pediu confirmação humana. Rodada parada em 2 de 5; abra a página no Chrome se quiser conferir."`; API → a mensagem do `ErroApi`
+  - `popup/textos.ts`: `textoProgresso(p: Progresso): string` → `"3 de 5 visitados"`
   - `worker.ts`: ouve `chrome.runtime.onMessage` `{tipo: "iniciar"}`; ignora se já houver rodada; grava `Progresso` e `FimRodada` em `chrome.storage.session` (chave `rodada`); desafio põe `"!"` no badge; a rodada roda dentro de `comWorkerAcordado` e só começa depois de `fecharAbasEsquecidas` (chamada quando o worker sobe)
   - `navegador.ts`: cria a aba com `active: false`, põe no grupo "Radar" (cria o grupo se não existir; `collapsed: false`), espera `status === "complete"` ou o tempo esgotar, lê com `chrome.scripting.executeScript` (`document.body.innerText`, `[...document.links]` com texto e `href`, `[...document.images]` com `src`) e fecha a aba num `finally`
   - `navegador.ts`: `comWorkerAcordado<T>(f: () => Promise<T>, intervaloMs = 20000): Promise<T>` chama `chrome.runtime.getPlatformInfo()` a cada 20 s enquanto `f` roda e para num `finally`. Sem isso, o MV3 encerra o worker ocioso em cerca de 30 s, o mesmo tempo da espera por página, e o `finally` que fecha a aba nunca roda. `fecharAbasEsquecidas(): Promise<number>` fecha as abas do grupo "Radar" cuja URL (ou `pendingUrl`) começa com `https://venda-imoveis.caixa.gov.br/`: restos de um worker encerrado no meio da rodada
@@ -282,7 +282,7 @@ it.each([
 it("visita todos, em ordem, com pausa só entre páginas", async () => {
   const { deps, enviadas, esperas } = montar([ITEM1, ITEM2, ITEM3])
   const fim = await executarRodada(deps)
-  expect(fim).toEqual({ motivo: "concluida", feitos: 3, total: 3, mensagem: "3 de 3 verificados." })
+  expect(fim).toEqual({ motivo: "concluida", feitos: 3, total: 3, mensagem: "3 de 3 visitados." })
   expect(enviadas.map((v) => [v.numero, v.status])).toEqual([["1", "ok"], ["2", "ok"], ["3", "ok"]])
   expect(esperas).toEqual([5000, 5000])
 })
@@ -326,7 +326,7 @@ it("falha de rede vira servidor fora do ar", async () => {
 })
 
 // textos.test.ts
-it("textoProgresso", () => expect(textoProgresso({ total: 5, feitos: 3, atual: "1" })).toBe("3 de 5 verificados"))
+it("textoProgresso", () => expect(textoProgresso({ total: 5, feitos: 3, atual: "1" })).toBe("3 de 5 visitados"))
 ```
 
 - [ ] **Step 4: Rodar e ver falhar** — `npm test` → FAIL (módulos inexistentes)
@@ -344,7 +344,7 @@ git commit -m "feat(extension): MV3 extension that visits the queue in backgroun
 
 1. O usuário gera o token (`uv run python -m radar token`), põe no `.env` e sobe a API (`uv run python -m radar api`).
 2. O usuário carrega `extension/dist` em `chrome://extensions` (modo do desenvolvedor → "Carregar sem compactação") e cola o token nas opções.
-3. O usuário clica em ▶. Esperado: abas abrem no grupo "Radar" sem roubar o foco e fecham sozinhas, o popup mostra "N de N verificados" e `uv run python -m radar visitas` (Tarefa 4) lista as visitas com status `ok`.
+3. O usuário clica em ▶. Esperado: abas abrem no grupo "Radar" sem roubar o foco e fecham sozinhas, o popup mostra "N de N visitados" e `uv run python -m radar visitas` (Tarefa 4) lista as visitas com status `ok`.
 Se aparecer desafio, a rodada para: anote no resumo e não repita.
 
 ---
