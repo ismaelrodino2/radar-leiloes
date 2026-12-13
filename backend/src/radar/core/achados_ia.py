@@ -30,11 +30,11 @@ _NOME_DO_ONUS = {
 }
 
 _TAMANHO_MINIMO_TRECHO = 10
-_NOTA_NAO_ENCONTRADO = "trecho não encontrado no texto da matrícula"
-_NOTA_SEM_CANCELAMENTO = "cancelamento não encontrado no texto da matrícula"
-_NOTA_CANCELAMENTO_SEM_ATO = "cancelamento não ligado ao ato"
-_NOTA_SEM_TIPO = "trecho não mostra o tipo do ônus"
-_NOTA_TIPO_DUVIDOSO = "o trecho fala de um ônus que pesa (confira o tipo)"
+NOTA_NAO_ENCONTRADO = "trecho não encontrado no texto da matrícula"
+NOTA_SEM_CANCELAMENTO = "cancelamento não encontrado no texto da matrícula"
+NOTA_CANCELAMENTO_SEM_ATO = "cancelamento não ligado ao ato"
+NOTA_SEM_TIPO = "trecho não mostra o tipo do ônus"
+NOTA_TIPO_DUVIDOSO = "o trecho fala de um ônus que pesa (confira o tipo)"
 _NOTA_OCUPACAO_NAO_CONFERE = "o trecho não confirma a ocupação informada"
 _NOTA_CONFIRA_PDF = "confira no PDF"
 _NOTA_CONFIRA_EDITAL = "confira no edital"
@@ -156,18 +156,18 @@ def problema_do_onus(onus: Onus, texto: str) -> str | None:
     O cancelamento precisa existir no texto, falar em cancelamento e citar o ato do ônus.
     """
     if not trecho_confere(onus.trecho, texto):
-        return _NOTA_NAO_ENCONTRADO
+        return NOTA_NAO_ENCONTRADO
     trecho = _colapsar(onus.trecho)
     if onus.tipo not in ONUS_RED_FLAG and _PALAVRA_DE_RED_FLAG.search(trecho):
-        return _NOTA_TIPO_DUVIDOSO
+        return NOTA_TIPO_DUVIDOSO
     palavra = _PALAVRA_DO_TIPO.get(onus.tipo)
     if palavra is not None and not palavra.search(trecho):
-        return _NOTA_SEM_TIPO
+        return NOTA_SEM_TIPO
     if onus.cancelado:
         if not cancelamento_confere(onus, texto):
-            return _NOTA_SEM_CANCELAMENTO
+            return NOTA_SEM_CANCELAMENTO
         if not cancelamento_cita_o_ato(onus):
-            return _NOTA_CANCELAMENTO_SEM_ATO
+            return NOTA_CANCELAMENTO_SEM_ATO
     return None
 
 
@@ -179,7 +179,7 @@ def _achado_gravame(analise: AnaliseMatricula, texto_ocr: str) -> Achado:
         if onus.tipo not in ONUS_RED_FLAG:
             # Alienação fiduciária e "outro" não pesam, a não ser que o trecho fale de um ônus
             # que pesa.
-            if nota != _NOTA_TIPO_DUVIDOSO:
+            if nota != NOTA_TIPO_DUVIDOSO:
                 continue
         elif nota is None:
             if not onus.cancelado:
@@ -212,7 +212,7 @@ def achados_da_matricula(
                     Regra.FRACAO_IDEAL,
                     ResultadoRegra.NAO_VERIFICADO,
                     Fonte.MATRICULA_IA,
-                    _NOTA_NAO_ENCONTRADO,
+                    NOTA_NAO_ENCONTRADO,
                 )
             )
         else:

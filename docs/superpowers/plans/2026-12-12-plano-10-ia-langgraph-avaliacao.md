@@ -12,7 +12,7 @@
 
 ## Decisões deste plano (o usuário confirma ao revisar)
 
-1. **A confiança é calculada pelo código, não pelo modelo.** O modelo não dá nota a si mesmo. A nota começa em 1,0 e perde pontos assim: −0,4 por ônus com trecho que não confere com o OCR; −0,3 se a confiança média do OCR for menor que 60; −0,2 se a data da certidão estiver no futuro ou antes de 1970; nota 0 com texto de menos de 500 caracteres. O mínimo é 0.
+1. **A confiança é calculada pelo código, não pelo modelo.** O modelo não dá nota a si mesmo. A nota começa em 1,0 e perde pontos assim: −0,4 por ônus que não pode ser verificado contra o texto (os mesmos motivos que o tornam "não verificado" nos achados do plano 9: trecho não encontrado, cancelamento não encontrado ou não ligado ao ato, trecho sem a palavra do tipo, "outro" ou alienação com palavra de ônus que pesa); −0,3 se a confiança média do OCR for menor que 60; −0,2 (uma vez só) se a data da certidão estiver no futuro, antes de 1970 ou não aparecer no texto; nota 0 com texto de menos de 500 caracteres. O mínimo é 0. Análise anonimizada é conferida contra o texto anonimizado.
 2. **Limiar 0,7** (`RADAR_IA_CONFIANCA_MINIMA`). Abaixo dele, com `RADAR_IA_PERMITE_EXTERNO=true`, o fluxo chama o modelo forte (`RADAR_MODELO_IA_FORTE`, sugestão `anthropic:claude-haiku-5-5`) uma única vez, com texto anonimizado, e fica com a análise de nota maior. Sem permissão, fica a análise local, com a nota registrada, e o detalhe mostra "confiança baixa: confira no PDF".
 3. **Rótulos à mão em `dados/avaliacao/`**, fora do git: o usuário escolhe de 5 a 10 matrículas reais e preenche um `rotulos.json` (formato na Tarefa 3). O CI usa só os exemplos sintéticos do plano 9.
 4. **Custo por preço configurado pelo usuário** em `backend/precos_modelos.toml` (dólares por milhão de tokens de entrada e de saída). Os tokens vêm do `usage_metadata` do LangChain. Ollama custa zero. Os preços são parâmetros do usuário, conferidos na página do provedor no dia da execução.
@@ -69,33 +69,30 @@ README.md                               # (muda) README de portfólio
 - Test: `backend/tests/core/test_confianca.py`
 
 **Interfaces:**
-- Consumes: `AnaliseMatricula`, `trecho_confere` (plano 9)
+- Consumes: `AnaliseMatricula`, `problema_do_onus`, `data_confere`, `texto_conferido` (plano 9; as notas `NOTA_*` de `achados_ia` agora são públicas)
 - Produces:
   - `@dataclass(frozen=True) class Confianca`: `valor: Decimal` (2 casas, de 0 a 1), `motivos: tuple[str, ...]`
-  - `avaliar_confianca(analise: AnaliseMatricula, texto_ocr: str, confianca_ocr: float | None, hoje: date) -> Confianca` — regras da decisão 1; motivos como `"trecho do R-9 não encontrado"`, `"OCR com confiança 52"`, `"data da certidão no futuro"`, `"texto do OCR curto demais"`
+  - `avaliar_confianca(analise: AnaliseMatricula, texto_ocr: str, confianca_ocr: float | None, hoje: date) -> Confianca` — regras da decisão 1; motivos como `"trecho do R-9 não encontrado"`, `"cancelamento do R-4 não ligado ao ato"`, `"OCR com confiança 52"`, `"data da certidão no futuro"`, `"data da certidão não encontrada no texto"`, `"texto do OCR curto demais"`
 
-- [ ] **Step 1: Escrever os testes que falham**
+- [ ] **Step 1: Escrever os testes que falham** (em `tests/core/test_confianca.py`, com `MATRICULA_COM_CERTIDAO`, que traz a data 28/08/2026, e `HOJE = date(2026, 12, 12)`)
 
 ```python
-HOJE = date(2026, 12, 12)
-
 def test_analise_boa_tem_nota_cheia():
-    a = AnaliseMatricula((Onus(TipoOnus.PENHORA, "R-4", False, TRECHO_PENHORA),), False, date(2026, 8, 28), "x")
-    assert avaliar_confianca(a, MATRICULA_COM_PENHORA, 85.0, HOJE) == Confianca(Decimal("1.00"), ())
+    analise = AnaliseMatricula((Onus(TipoOnus.PENHORA, "R-4", False, TRECHO_PENHORA),), False, date(2026, 8, 28), "x")
+    assert avaliar_confianca(analise, MATRICULA_COM_CERTIDAO, 85.0, HOJE) == Confianca(Decimal("1.00"), ())
 
 def test_cada_problema_tira_pontos():
-    a = AnaliseMatricula((Onus(TipoOnus.PENHORA, "R-9", False, "R-9 PENHORA INVENTADA AQUI"),), None, date(2030, 1, 1), "x")
-    c = avaliar_confianca(a, MATRICULA_COM_PENHORA, 52.0, HOJE)
+    onus = Onus(TipoOnus.PENHORA, "R-9", False, "R-9 PENHORA INVENTADA AQUI")
+    c = avaliar_confianca(AnaliseMatricula((onus,), None, date(2030, 1, 1), "x"), MATRICULA_COM_CERTIDAO, 52.0, HOJE)
     assert c.valor == Decimal("0.10")
     assert c.motivos == ("trecho do R-9 não encontrado", "OCR com confiança 52", "data da certidão no futuro")
 
 def test_texto_curto_zera():
-    assert avaliar_confianca(AnaliseMatricula((), None, None, "x"), "pouco", 90.0, HOJE).valor == Decimal("0.00")
-
-def test_nunca_fica_negativa():
-    onus = tuple(Onus(TipoOnus.PENHORA, f"R-{i}", False, f"TRECHO INVENTADO NUMERO {i}") for i in range(5))
-    assert avaliar_confianca(AnaliseMatricula(onus, None, None, "x"), MATRICULA_COM_PENHORA, 90.0, HOJE).valor == Decimal("0.00")
+    c = avaliar_confianca(AnaliseMatricula((), None, None, "x"), "pouco", 90.0, HOJE)
+    assert c == Confianca(Decimal("0.00"), ("texto do OCR curto demais",))
 ```
+
+Mais testes: nunca negativa; OCR sem confiança não perde; data antes de 1970; data fora do texto (−0,2 uma vez só); cancelamento não encontrado e não ligado ao ato; trecho sem a palavra do tipo; "outro" com palavra de penhora; análise anonimizada conferida contra o texto anonimizado.
 
 - [ ] **Step 2: Rodar e ver falhar** — `uv run python -m pytest tests/core/test_confianca.py -v` → FAIL
 - [ ] **Step 3: Implementar**
