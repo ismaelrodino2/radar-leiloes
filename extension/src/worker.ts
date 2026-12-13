@@ -1,5 +1,6 @@
 import { criarApiRadar } from "./api"
 import { lerConfiguracao } from "./config"
+import { limparRodadaObsoleta } from "./estadoRodada"
 import { criarNavegadorChrome } from "./navegador"
 import { executarRodada } from "./rodada"
 import type { FimRodada, Progresso } from "./tipos"
@@ -43,3 +44,6 @@ async function iniciar(): Promise<void> {
 chrome.runtime.onMessage.addListener((mensagem: { tipo?: string }) => {
   if (mensagem.tipo === "iniciar") void iniciar()
 })
+
+// Ao acordar sem rodada em andamento, um "rodando" guardado é resto de um worker encerrado.
+void limparRodadaObsoleta(chrome.storage.session, emAndamento)
