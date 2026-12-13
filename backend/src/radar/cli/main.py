@@ -1021,7 +1021,11 @@ def ia_analisar(
         Path | None, typer.Option(help="Pasta dos dados. Padrão: RADAR_DADOS_DIR ou dados/.")
     ] = None,
 ) -> None:
-    """Lê com IA a matrícula (com OCR) e o edital de quem passa na etapa 1."""
+    """Lê com IA a matrícula (com OCR) e o edital de quem passa na etapa 1.
+
+    Com RADAR_MODELO_IA_FORTE, a matrícula vai uma vez ao modelo forte quando a confiança da
+    leitura local fica abaixo de RADAR_IA_CONFIANCA_MINIMA ou quando o modelo local falha.
+    """
     ligado = _tracing_ligado()
     if ligado is not None:
         raise _falhar(
@@ -1053,7 +1057,8 @@ def ia_analisar(
     if analisador.forte is not None:
         console.print(
             f"Modelo forte: {escape(analisador.forte.modelo)}, chamado uma vez por matrícula "
-            f"quando a confiança da leitura local fica abaixo de {ambiente.ia_confianca_minima}."
+            f"quando a confiança da leitura local fica abaixo de {ambiente.ia_confianca_minima} "
+            "ou quando o modelo local falha."
         )
     elif analisador.aviso is not None:
         console.print(escape(analisador.aviso))

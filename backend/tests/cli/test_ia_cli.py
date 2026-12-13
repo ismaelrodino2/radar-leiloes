@@ -126,7 +126,14 @@ def test_ia_analisar_com_forte_libera_reler_e_diz_o_modelo(
     assert r.exit_code == 0, r.output
     assert "modelo forte externo desligado" not in r.output
     assert "anthropic:claude-haiku-5-5" in r.output
+    assert "ou quando o modelo local falha" in " ".join(r.output.split())
     assert chamadas[0]["reler_abaixo_de"] == Decimal("0.8")
+
+
+def test_ajuda_do_ia_analisar_fala_do_modelo_forte() -> None:
+    r = runner.invoke(app, ["ia", "analisar", "--help"])
+    ajuda = " ".join(r.output.replace("│", " ").split())
+    assert "RADAR_MODELO_IA_FORTE" in ajuda and "quando o modelo local falha" in ajuda
 
 
 def test_ia_analisar_com_forte_sem_chave_avisa_e_nao_rele(

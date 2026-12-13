@@ -166,13 +166,16 @@ O Radar agora dá uma nota de confiança (0 a 1) a cada leitura de matrícula. Q
     RADAR_IA_PERMITE_EXTERNO=true
     ```
     - A chave fica só no `.env` (o git ignora). Nunca cole a chave no chat nem no código.
-    - Se deixar `RADAR_IA_PERMITE_EXTERNO=false`, o forte externo não é usado e o `ia analisar` avisa: "modelo forte externo desligado: RADAR_IA_PERMITE_EXTERNO=false".
+    - Se deixar `RADAR_IA_PERMITE_EXTERNO=false`, o forte externo não é usado e o `ia analisar` avisa: "modelo forte externo desligado: RADAR_IA_PERMITE_EXTERNO=false". Sem a `ANTHROPIC_API_KEY`, também não, com o aviso "modelo forte desligado: falta ANTHROPIC_API_KEY".
+  - O forte também é chamado quando o modelo local falha (por exemplo, Ollama desligado).
 - [ ] **b) Rodar a leitura.**
   ```powershell
   cd backend; uv run python -m radar ia analisar --limite 3
   ```
   - Esperado: cada linha traz "confiança 0,NN". Se o forte foi chamado, aparece "(escalou para o modelo forte)".
   - Com forte ligado, as matrículas já lidas antes (sem nota) ou com nota baixa voltam para a fila uma vez. Isso gasta tempo, e dinheiro no caso da API.
+  - Se o forte falhar (sem crédito, fora do ar), fica a leitura local com o motivo "modelo forte falhou: ..." e a matrícula volta à fila até o forte falhar 2 vezes nela.
+  - Atenção: a releitura grava uma análise nova, e o `ia ver` e a página mostram só a última. Às vezes a nova é pior que uma anterior (a escolha da melhor só vale entre o local e o forte da mesma rodada). Se estranhar uma matrícula, confira no PDF.
   - `uv run python -m radar ia ver NUMERO_DO_IMOVEL` mostra a nota e os motivos dela.
 - [ ] **c) Atualizar o banco (o Claude faz na hora de juntar o trabalho).** A migração `0010` acrescenta a nota na tabela das análises:
   ```powershell
@@ -202,12 +205,15 @@ O Radar agora dá uma nota de confiança (0 a 1) a cada leitura de matrícula. Q
      cd backend; uv run python -m radar ia avaliar --modelos "ollama:qwen3:8b"
      ```
      - Esperado: uma tabela (acerto, tempo, custo) e um arquivo em `dados/avaliacao/relatorios/`. Demora (o modelo local é lento).
+     - A coluna "Escaladas" fica sempre em 0 aqui: na avaliação, cada modelo lê sozinho, sem o fluxo de escalada.
+     - Preço em `backend/precos_modelos.toml` só é pedido para modelo de API (o Ollama não cobra).
   4. Para comparar com um modelo de API (opcional): ligue `RADAR_IA_PERMITE_EXTERNO=true` e ponha `ANTHROPIC_API_KEY` no `.env`; confira os preços do dia na página do provedor e ajuste `backend/precos_modelos.toml`; rode com os dois modelos:
      ```powershell
      uv run python -m radar ia avaliar --modelos "ollama:qwen3:8b,anthropic:claude-haiku-5-5"
      ```
      - Com modelo de API, todos os modelos leem o texto anonimizado, para a comparação ser justa. Um documento que ainda tenha CPF ou CNPJ depois disso sai da avaliação, com aviso.
      - Para ver no LangSmith, ponha `LANGSMITH_API_KEY` no `.env` e acrescente `--langsmith`. Sobe só o texto anonimizado e o rótulo, mais as métricas. Sem a chave, aparece "LangSmith indisponível; resultados só locais" e o relatório sai igual.
+     - **Antes de usar o `--langsmith`, faça o passo "d" do plano 9** (conferir o mascaramento numa matrícula sua). O dataset fica guardado num serviço de terceiros com o texto anonimizado das suas matrículas, e um nome sem palavra-marca antes (proprietário, adquirente etc.) pode passar sem máscara. Se achou um nome solto no passo "d", não use o `--langsmith`.
   5. Com a tabela na mão, escolham juntos `RADAR_IA_CONFIANCA_MINIMA` e o modelo padrão, e anotem a escolha no README.
 - [ ] **f) Tirar o print da página do Radar para o README.** O repositório é público, então a imagem não pode mostrar dado que identifique alguém nem número de imóvel real. Abra a página do Radar, deixe só o que não identifica (por exemplo, a tela de configurações, ou a lista com os números e endereços cobertos ou borrados num editor de imagem). Salve como `docs/imagens/radar.png` e peça ao Claude para ligar a imagem na seção 2 do `README.md` (hoje o texto diz que ela ainda não está lá).
 

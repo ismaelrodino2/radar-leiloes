@@ -58,8 +58,8 @@ A extensão é fina: só leva o texto da página ao servidor. Quem decide o que 
 - **Estados calculados na leitura.** O estado de cada imóvel não é gravado: sai das preferências, dos switches e dos dados no momento de mostrar. Mudar uma regra recalcula tudo sem nova coleta.
 - **Checagem de trecho contra alucinação.** O modelo precisa citar o trecho da matrícula de onde tirou cada ônus. O código confere se o trecho existe no texto, se o cancelamento está ligado ao ato certo e se a palavra do tipo aparece. O que não confere vira "não verificado" e aparece assim para o usuário.
 - **Confiança calculada pelo código.** A nota de 0 a 1 de cada leitura sai de uma função pura no `core`: perde pontos por ônus que não confere com o texto, fração ideal sem trecho que confira, OCR ruim e data da certidão duvidosa. O modelo nunca dá nota a si mesmo.
-- **Local primeiro, API só quando a confiança é baixa.** A leitura começa num modelo local (Ollama, só CPU, devagar mas sem custo e sem o texto sair da máquina). Se a nota fica abaixo do limiar e o usuário liberou o uso externo, um fluxo LangGraph chama um modelo mais forte uma única vez e fica com a análise de nota maior. Sem a liberação, fica a leitura local com a nota registrada e a tela avisa "confira no PDF".
-- **Anonimização antes de sair da máquina.** Um modelo externo só é aceito com `RADAR_IA_PERMITE_EXTERNO=true`, e o texto vai anonimizado (CPF, CNPJ, RG e nomes depois de marcadores conhecidos viram rótulos). Um nome solto, sem marcador, pode escapar; por isso é opt-in.
+- **Local primeiro, API só quando a confiança é baixa.** A leitura começa num modelo local (Ollama, só CPU, devagar mas sem custo e sem o texto sair da máquina). Se a nota fica abaixo do limiar, ou se o modelo local falha, e o usuário liberou o uso externo, um fluxo LangGraph chama um modelo mais forte uma única vez e fica com a análise de nota maior. Sem a liberação, fica a leitura local com a nota registrada e a tela avisa "confira no PDF".
+- **Anonimização antes de sair da máquina.** Um modelo externo só é aceito com `RADAR_IA_PERMITE_EXTERNO=true`, e o texto vai anonimizado (CPF, CNPJ, RG, nomes depois de marcadores conhecidos e qualquer sequência longa de dígitos viram rótulos; uma última checagem, independente da anonimização, segura o envio se ainda sobrar algo com cara de CPF ou CNPJ). Um nome solto, sem marcador, pode escapar; por isso é opt-in.
 - **LangSmith só para a avaliação opcional.** O tracing automático é recusado (manda prompts para fora). O único uso permitido é `ia avaliar --langsmith`, que envia um dataset anonimizado e as métricas, e recusa o envio de qualquer documento em que ainda caiba um padrão de CPF ou CNPJ.
 - **TDD e arquitetura em camadas.** Primeiro o teste, visto falhando; os testes nunca chamam modelo nem Tesseract de verdade e usam textos sintéticos escritos à mão.
 - **CI e pre-commit.** Há workflows do GitHub Actions para o backend (ruff, format, mypy e pytest com Postgres) e para a extensão, e um `pre-commit` com ruff.
@@ -72,7 +72,7 @@ O comando `ia avaliar` compara modelos na leitura de matrículas rotuladas à m�
 |---|---|---|---|---|---|---|---|---|---|
 | a preencher | | | | | | | | | |
 
-Quando rodar, só entram números nesta tabela, nunca texto de matrícula.
+Quando rodar, só entram números nesta tabela, nunca texto de matrícula. Na avaliação, cada modelo lê sozinho (sem o fluxo de escalada), então "Escaladas" fica em 0.
 
 ## 6. Como rodar
 
