@@ -221,7 +221,7 @@ def test_senha_nao_vaza_no_registro_nem_na_saida(
         def __exit__(self, *a: object) -> None:
             return None
 
-        def starttls(self) -> None:
+        def starttls(self, context: object = None) -> None:
             pass
 
         def login(self, usuario: str, senha: str) -> None:

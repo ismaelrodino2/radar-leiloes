@@ -1,4 +1,5 @@
 import smtplib
+import ssl
 from pathlib import Path
 from typing import Any
 
@@ -13,8 +14,11 @@ from radar.core.notificacao import ErroEnvio, Mensagem
 class SmtpFalso:
     instancias: list["SmtpFalso"] = []
 
-    def __init__(self, host: str, porta: int, timeout: int = 30) -> None:
+    def __init__(
+        self, host: str, porta: int, timeout: int = 30, context: ssl.SSLContext | None = None
+    ) -> None:
         self.chamadas: list[tuple[Any, ...]] = [("conectar", host, porta)]
+        self.contextos: list[ssl.SSLContext | None] = [context]
         SmtpFalso.instancias.append(self)
 
     def __enter__(self) -> "SmtpFalso":
@@ -23,8 +27,9 @@ class SmtpFalso:
     def __exit__(self, *a: object) -> None:
         return None
 
-    def starttls(self) -> None:
+    def starttls(self, context: ssl.SSLContext | None = None) -> None:
         self.chamadas.append(("starttls",))
+        self.contextos.append(context)
 
     def login(self, usuario: str, senha: str) -> None:
         self.chamadas.append(("login", usuario))
@@ -34,7 +39,7 @@ class SmtpFalso:
 
 
 class SmtpSslFalso(SmtpFalso):
-    def starttls(self) -> None:
+    def starttls(self, context: ssl.SSLContext | None = None) -> None:
         raise AssertionError("porta 465 não usa starttls")
 
 
@@ -69,6 +74,43 @@ def test_porta_465_usa_ssl_direto() -> None:
     ]
 
 
+def _verifica_o_certificado(contexto: ssl.SSLContext | None) -> bool:
+    return (
+        contexto is not None
+        and contexto.check_hostname is True
+        and contexto.verify_mode == ssl.CERT_REQUIRED
+    )
+
+
+def test_starttls_verifica_o_certificado() -> None:
+    _smtp(fabrica_smtp=SmtpFalso).enviar(Mensagem("a", "b", "c"))
+    conexao, starttls = SmtpFalso.instancias[-1].contextos
+    assert conexao is None and _verifica_o_certificado(starttls)
+
+
+def test_ssl_direto_verifica_o_certificado() -> None:
+    _smtp(465, fabrica_smtp_ssl=SmtpSslFalso).enviar(Mensagem("a", "b", "c"))
+    [conexao] = SmtpFalso.instancias[-1].contextos
+    assert _verifica_o_certificado(conexao)
+
+
+@pytest.mark.parametrize(
+    "erro",
+    [
+        UnicodeEncodeError("ascii", "segredo-ç", 8, 9, "segredo"),
+        ValueError("valor estranho com segredo"),
+    ],
+)
+def test_erro_de_texto_vira_erro_de_envio_sem_segredo(erro: Exception) -> None:
+    class Quebra(SmtpFalso):
+        def login(self, usuario: str, senha: str) -> None:
+            raise erro
+
+    with pytest.raises(ErroEnvio) as capturado:
+        _smtp(fabrica_smtp=Quebra).enviar(Mensagem("a", "b", "c"))
+    assert str(capturado.value) == type(erro).__name__
+
+
 def test_falha_de_login_nao_mostra_a_senha() -> None:
     class Recusa(SmtpFalso):
         def login(self, usuario: str, senha: str) -> None:
@@ -82,7 +124,9 @@ def test_falha_de_login_nao_mostra_a_senha() -> None:
 
 def test_falha_de_rede_vira_erro_de_envio() -> None:
     class SemRede(SmtpFalso):
-        def __init__(self, host: str, porta: int, timeout: int = 30) -> None:
+        def __init__(
+            self, host: str, porta: int, timeout: int = 30, context: ssl.SSLContext | None = None
+        ) -> None:
             raise ConnectionRefusedError("recusou segredo")
 
     with pytest.raises(ErroEnvio) as erro:

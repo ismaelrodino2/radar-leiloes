@@ -152,7 +152,7 @@ git commit -m "feat(core): daily digest rules, rendering and notifier interface"
 - Consumes: Task 1; `avaliar_com_estado`, `quedas_de_preco`, `sairam_desde`, `ultimas_coletas`
 - Produces:
   - `Ambiente` ganha `notificador: Literal["arquivo", "smtp"] = "arquivo"`, `smtp_host`, `smtp_porta: int = 587`, `smtp_usuario`, `smtp_senha: SecretStr | None`, `email_remetente`, `email_destinatario` (todos opcionais), e `link_radar: str = "http://radar.localhost/"` (vazio = sem link)
-  - `NotificadorSmtp(host, porta, usuario, senha: SecretStr, remetente, destinatario, fabrica_smtp=smtplib.SMTP, fabrica_smtp_ssl=smtplib.SMTP_SSL)`; porta 465 → SSL direto, senão `starttls()`; qualquer `smtplib.SMTPException` ou `OSError` → `ErroEnvio` com o tipo do erro e o código SMTP, sem a senha
+  - `NotificadorSmtp(host, porta, usuario, senha: SecretStr, remetente, destinatario, fabrica_smtp=smtplib.SMTP, fabrica_smtp_ssl=smtplib.SMTP_SSL)`; porta 465 → SSL direto, senão `starttls()`, os dois com `context=ssl.create_default_context()` (confere o certificado); qualquer `smtplib.SMTPException`, `OSError` ou `ValueError` (inclui `UnicodeError`) → `ErroEnvio` com o tipo do erro e o código SMTP, sem a senha
   - `NotificadorArquivo(pasta: Path)` grava `<AAAAMMDD-HHMMSS>-<assunto sem acento>.eml`
   - `criar_notificador(ambiente: Ambiente, dados_dir: Path) -> Notificador` — `smtp` sem algum campo obrigatório → `AmbienteInvalido` que nomeia as variáveis faltando
   - Tabela `envios`: `id` PK, `tipo` String(15) (`diario` ou `verificacao`), `enviado_em` timestamptz, `ok` Boolean, `assunto` Text, `erro` Text nula
