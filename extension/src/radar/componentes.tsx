@@ -1,6 +1,7 @@
-import type { ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { cn } from "cn"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { ErroCampo, EstadoImovel } from "./api"
 import { AVISO_DESCONTO, AVISO_LANCE, formatarPercentual, formatarReais, linkSeguro, rotuloEstado } from "./formato"
@@ -68,6 +69,48 @@ export function LinkExterno({ href, children }: { href: string; children: ReactN
     <a className="underline" href={seguro} target="_blank" rel="noreferrer">
       {children}
     </a>
+  )
+}
+
+export interface AcaoDoToast {
+  rotulo: string
+  aoClicar: () => void
+}
+
+/** Aviso curto no canto de baixo; some depois de `duracaoMs` ou pelo "fechar". Troque a `key` para
+ * recomeçar a contagem com um texto novo. */
+export function Toast({
+  texto,
+  acao,
+  aoFechar,
+  duracaoMs,
+}: {
+  texto: string
+  acao?: AcaoDoToast
+  aoFechar: () => void
+  duracaoMs: number
+}) {
+  const fechar = useRef(aoFechar)
+  fechar.current = aoFechar
+  useEffect(() => {
+    const t = setTimeout(() => fechar.current(), duracaoMs)
+    return () => clearTimeout(t)
+  }, [duracaoMs])
+  return (
+    <div
+      role="status"
+      className="fixed right-4 bottom-4 z-20 flex max-w-md items-center gap-3 rounded-md border bg-background px-4 py-3 text-sm shadow-md"
+    >
+      <span>{texto}</span>
+      {acao && (
+        <Button size="sm" variant="outline" onClick={acao.aoClicar}>
+          {acao.rotulo}
+        </Button>
+      )}
+      <Button size="sm" variant="ghost" onClick={aoFechar}>
+        fechar
+      </Button>
+    </div>
   )
 }
 
