@@ -187,9 +187,9 @@ git commit -m "feat(adapters): LangGraph registry analysis with confidence check
   - `@dataclass(frozen=True) class Rotulo`: `arquivo: str` (PDF relativo a `dados/avaliacao/`), `onus: frozenset[tuple[TipoOnus, bool]]` (tipo e cancelado), `fracao_ideal: bool | None`, `data_certidao: date | None`
   - `@dataclass(frozen=True) class ResultadoDocumento`: `rotulo: Rotulo`, `analise: AnaliseMatricula | None`, `erro: str | None`, `duracao_s: float`, `custo_usd: Decimal`
   - `@dataclass(frozen=True) class MetricasModelo`: `modelo`, `documentos`, `erros`, `precisao_onus: Decimal | None`, `revocacao_onus: Decimal | None`, `acerto_fracao: Decimal | None`, `acerto_data: Decimal | None`, `tempo_medio_s: Decimal`, `custo_total_usd: Decimal`, `escaladas: int`
-  - `resumir(modelo: str, resultados: Sequence[ResultadoDocumento]) -> MetricasModelo` — precisão e revocação somando os pares de todos os documentos; campos com rótulo `None` fora do denominador; métrica sem nenhum documento válido → `None`
+  - `resumir(modelo: str, resultados: Sequence[ResultadoDocumento]) -> MetricasModelo` — precisão e revocação somando os pares de todos os documentos; campos com rótulo `None` fora do denominador; métrica sem nenhum documento válido (ou com denominador zero) → `None`. Os pares `(tipo, cancelado)` contam com multiplicidade por documento; documentos com `erro` ficam fora de precisão, revocação e acertos, mas entram em `erros`, tempo e custo; `escaladas` conta análises com `escalou`; métricas arredondadas a 2 casas
   - `custo(uso: UsoModelo, precos: Mapping[str, tuple[Decimal, Decimal]]) -> Decimal` (preços por milhão; modelo sem preço e não Ollama → `ErroPreco("sem preço para <modelo> em precos_modelos.toml")`)
-  - `carregar_rotulos(caminho: Path) -> list[Rotulo]` e `carregar_precos(caminho: Path) -> dict[str, tuple[Decimal, Decimal]]`, com mensagens que nomeiam o item e o campo inválidos
+  - `carregar_rotulos(caminho: Path) -> list[Rotulo]` e `carregar_precos(caminho: Path) -> dict[str, tuple[Decimal, Decimal]]`, com mensagens que nomeiam o item e o campo inválidos. `ErroPreco` e `custo` ficam em `core/avaliacao_ia.py` (puros); `RotulosInvalidos`, `carregar_rotulos` e `carregar_precos` ficam em `adapters/rotulos.py` (leem arquivos); preço do arquivo inválido levanta `ErroPreco`
 
 Formato de `dados/avaliacao/rotulos.json`:
 ```json

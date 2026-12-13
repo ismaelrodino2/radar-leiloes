@@ -1,0 +1,5 @@
+# Dólares por milhão de tokens. Valores de exemplo: confira os preços na página do provedor
+# no dia em que rodar a avaliação e ajuste aqui. Modelos "ollama:" custam zero e não entram.
+["anthropic:claude-haiku-5-5"]
+entrada = 1.00
+saida = 5.00
