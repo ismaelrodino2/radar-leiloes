@@ -3,8 +3,10 @@ from typing import Any
 
 import httpx
 import pytest
+from langchain_core.exceptions import OutputParserException
 
 from radar.adapters.ambiente import Ambiente
+from radar.adapters.ia import langchain_analyzer
 from radar.adapters.ia.langchain_analyzer import LangChainAnalyzer, separar_modelo
 from radar.core.analise import AnaliseFalhou, AnaliseMatricula, Onus, TipoOnus
 from radar.core.anotacoes import Ocupacao
@@ -121,3 +123,118 @@ def test_ambiente_tem_padroes_da_ia() -> None:
     assert amb.modelo_ia == "ollama:qwen3:8b"
     assert amb.ia_permite_externo is False
     assert amb.ollama_url == "http://127.0.0.1:11434"
+
+
+def test_parse_do_langchain_vira_fora_do_formato() -> None:
+    erro = OutputParserException("Failed to parse")
+    with pytest.raises(AnaliseFalhou, match="fora do formato"):
+        _analisador(ModeloFalso(erro=erro)).analisar_matricula("x" * 600)
+
+
+def test_ollama_remoto_bloqueado() -> None:
+    falso = ModeloFalso(RESPOSTA)
+    analisador = LangChainAnalyzer(
+        "ollama:qwen3:8b",
+        False,
+        criar_modelo=lambda p, n: falso,
+        ollama_url="http://10.0.0.5:11434",
+    )
+    with pytest.raises(AnaliseFalhou, match="RADAR_OLLAMA_URL"):
+        analisador.analisar_matricula(MATRICULA_COM_PENHORA)
+    assert falso.recebido == []
+
+
+def test_ollama_remoto_liberado_recebe_anonimizado() -> None:
+    falso = ModeloFalso(RESPOSTA)
+    LangChainAnalyzer(
+        "ollama:qwen3:8b", True, criar_modelo=lambda p, n: falso, ollama_url="http://10.0.0.5:11434"
+    ).analisar_matricula(MATRICULA_COM_PENHORA)
+    assert "000.000.000-00" not in str(falso.recebido[0])
+
+
+@pytest.mark.parametrize(
+    "url", ["http://localhost:11434", "http://127.0.0.1:11434", "http://[::1]:11434"]
+)
+def test_ollama_loopback_recebe_texto_completo(url: str) -> None:
+    falso = ModeloFalso(RESPOSTA)
+    LangChainAnalyzer(
+        "ollama:qwen3:8b", False, criar_modelo=lambda p, n: falso, ollama_url=url
+    ).analisar_matricula(MATRICULA_COM_PENHORA)
+    assert "000.000.000-00" in str(falso.recebido[0])
+
+
+def test_conexao_de_provedor_externo_nao_diz_ollama() -> None:
+    falso = ModeloFalso(erro=httpx.ConnectError("x"))
+    with pytest.raises(AnaliseFalhou, match="provedor anthropic") as e:
+        _analisador(falso, "anthropic:claude-haiku-5-5", True).analisar_matricula("x" * 600)
+    assert "ollama" not in str(e.value).lower()
+
+
+def test_erro_generico_nao_repete_texto_do_documento() -> None:
+    erro = RuntimeError("falhou em 000.000.000-00 " + "y" * 500 + "\nsegunda linha SEGREDO")
+    with pytest.raises(AnaliseFalhou) as e:
+        _analisador(ModeloFalso(erro=erro)).analisar_matricula("x" * 600)
+    mensagem = str(e.value)
+    assert "RuntimeError" in mensagem and len(mensagem) < 300
+    assert "000.000.000-00" not in mensagem and "SEGREDO" not in mensagem
+
+
+@pytest.mark.parametrize("modelo", ["qwen3", "ollama:", ":qwen3"])
+def test_modelo_sem_provedor(modelo: str) -> None:
+    with pytest.raises(AnaliseFalhou, match="provedor:modelo"):
+        _analisador(ModeloFalso(RESPOSTA), modelo).analisar_matricula("x")
+
+
+def test_fabrica_padrao_passa_base_url_so_para_ollama(monkeypatch: pytest.MonkeyPatch) -> None:
+    chamadas: list[tuple[str, dict[str, Any]]] = []
+
+    def falso_init(nome: str, **kwargs: Any) -> ModeloFalso:
+        chamadas.append((nome, kwargs))
+        return ModeloFalso(RESPOSTA)
+
+    monkeypatch.setattr(langchain_analyzer, "init_chat_model", falso_init)
+    LangChainAnalyzer("ollama:qwen3:8b", True, ollama_url="http://127.0.0.1:1").analisar_matricula(
+        "x"
+    )
+    LangChainAnalyzer("anthropic:claude-haiku-5-5", True).analisar_matricula("x")
+    assert chamadas[0][1]["base_url"] == "http://127.0.0.1:1"
+    assert chamadas[0][1]["model_provider"] == "ollama"
+    assert "base_url" not in chamadas[1][1]
+
+
+def test_edital_externo_recebe_texto_anonimizado() -> None:
+    falso = ModeloFalso({"ocupacao": None, "trecho": None})
+    _analisador(falso, "anthropic:claude-haiku-5-5", True).analisar_edital(
+        "Proprietário: FULANO DE TAL, CPF 000.000.000-00"
+    )
+    enviado = str(falso.recebido[0])
+    assert "000.000.000-00" not in enviado and "FULANO" not in enviado
+
+
+def test_trecho_cancelamento_e_convertido() -> None:
+    resposta = {
+        "onus": [
+            {
+                "tipo": "penhora",
+                "ato": "R-4",
+                "cancelado": True,
+                "trecho": "R-4 PENHORA",
+                "trecho_cancelamento": "AV-5 CANCELAMENTO",
+            }
+        ]
+    }
+    a = _analisador(ModeloFalso(resposta)).analisar_matricula("x")
+    assert a.onus[0].trecho_cancelamento == "AV-5 CANCELAMENTO"
+    assert a.onus[0].cancelado is True
+
+
+@pytest.mark.parametrize(
+    "resposta",
+    [
+        {"onus": [], "data_certidao": "ontem"},
+        {"onus": [{"tipo": "hipoteca2", "cancelado": False, "trecho": "x"}]},
+    ],
+)
+def test_data_ou_tipo_invalidos_viram_fora_do_formato(resposta: dict[str, Any]) -> None:
+    with pytest.raises(AnaliseFalhou, match="fora do formato"):
+        _analisador(ModeloFalso(resposta)).analisar_matricula("x" * 600)
