@@ -148,18 +148,18 @@ git commit -m "feat(adapters): Tesseract OCR for scanned registry PDFs"
 **Interfaces:**
 - Produces (`core/analise.py`):
   - `class TipoOnus(StrEnum)`: `PENHORA`, `INDISPONIBILIDADE`, `ARROLAMENTO`, `ACAO_JUDICIAL`, `HIPOTECA`, `USUFRUTO`, `ALIENACAO_FIDUCIARIA`, `OUTRO` (valores em minúsculas)
-  - `@dataclass(frozen=True) class Onus`: `tipo: TipoOnus`, `ato: str | None` (ex.: `"R-5"`, `"AV-7"`), `cancelado: bool`, `trecho: str`
+  - `@dataclass(frozen=True) class Onus`: `tipo: TipoOnus`, `ato: str | None` (ex.: `"R-5"`, `"AV-7"`), `cancelado: bool`, `trecho: str`, `trecho_cancelamento: str | None = None` (trecho da averbação que cancelou o ônus; só vale com `cancelado=True`)
   - `@dataclass(frozen=True) class AnaliseMatricula`: `onus: tuple[Onus, ...]`, `fracao_ideal: bool | None`, `data_certidao: date | None`, `modelo: str`
   - `@dataclass(frozen=True) class AnaliseEdital`: `ocupacao: Ocupacao | None`, `trecho: str | None`, `modelo: str`
   - `class DocumentAnalyzer(Protocol)`: `def analisar_matricula(self, texto: str) -> AnaliseMatricula` e `def analisar_edital(self, texto: str) -> AnaliseEdital`; falha → `AnaliseFalhou` (exceção do `core`)
 - Produces (`core/achados_ia.py`):
   - `ONUS_RED_FLAG: frozenset[TipoOnus]` = penhora, indisponibilidade, arrolamento, ação judicial, hipoteca, usufruto
-  - `trecho_confere(trecho: str, texto: str) -> bool` — compara com `normalizar_texto` e espaços colapsados; trecho com menos de 10 caracteres não confere
-  - `achados_da_matricula(analise: AnaliseMatricula, texto_ocr: str) -> tuple[tuple[Achado, ...], tuple[Informativo, ...]]` — regra `gravame`, fonte `MATRICULA_IA`: algum ônus de `ONUS_RED_FLAG`, não cancelado e com trecho que confere → `ACHOU` (nota `"R-5: penhora"`); algum com trecho que não confere → `NAO_VERIFICADO` (nota `"trecho não encontrado no texto da matrícula"`); senão `PASSOU` (nota `"confira no PDF"`). Regra `fracao_ideal`: `True` → `ACHOU`, `False` → `PASSOU`, `None` → nada. Alienação fiduciária não cancelada → `Informativo.ALIENACAO_FIDUCIARIA = "alienação fiduciária na matrícula (comum em imóvel retomado pelo banco)"`
+  - `trecho_confere(trecho: str, texto: str) -> bool` — compara com `normalizar_texto`, espaços colapsados e hifenização do OCR (`exe-\ncução`) reunida nos dois lados; trecho com menos de 10 caracteres não confere
+  - `achados_da_matricula(analise: AnaliseMatricula, texto_ocr: str) -> tuple[tuple[Achado, ...], tuple[Informativo, ...]]` — regra `gravame`, fonte `MATRICULA_IA`: algum ônus de `ONUS_RED_FLAG`, não cancelado e com trecho que confere → `ACHOU` (nota `"R-5: penhora"`); algum com trecho que não confere → `NAO_VERIFICADO` (nota `"trecho não encontrado no texto da matrícula"`); um ônus só conta como cancelado se `cancelado=True` e `trecho_cancelamento` confere com o texto e fala em cancelamento (contém "cancel"), senão `NAO_VERIFICADO` (nota `"cancelamento não encontrado no texto da matrícula"`; um `ACHOU` de outro ônus ativo ainda vence); senão `PASSOU` (nota `"confira no PDF"`). Regra `fracao_ideal`: `True` → `ACHOU`, `False` → `PASSOU`, `None` → nada. Alienação fiduciária não cancelada → `Informativo.ALIENACAO_FIDUCIARIA = "alienação fiduciária na matrícula (comum em imóvel retomado pelo banco)"`
   - `achados_do_edital(analise: AnaliseEdital, texto: str) -> tuple[Achado, ...]` — regra `ocupado`, fonte `EDITAL_IA`: ocupado com trecho que confere → `ACHOU`; desocupado com trecho que confere → `PASSOU`; trecho que não confere → `NAO_VERIFICADO`; `None` → nada
 - Produces (`core/anonimizar.py`):
   - `@dataclass(frozen=True) class TextoAnonimo`: `texto: str`, `substituicoes: int`
-  - `anonimizar(texto: str) -> TextoAnonimo` — CPF (`\d{3}\.?\d{3}\.?\d{3}-?\d{2}`) → `[CPF]`; CNPJ → `[CNPJ]`; RG precedido de `RG` ou `identidade` → `[RG]`; nomes em maiúsculas (2 ou mais palavras) logo depois de `proprietári[oa]s?`, `adquirente`, `outorgante`, `outorgad[oa]`, `devedor[a]?`, `credor[a]?`, `vendedor[a]?`, `comprador[a]?`, `casad[oa] com`, `filh[oa] de`, `esp[oó]lio de` → `[NOME]`
+  - `anonimizar(texto: str) -> TextoAnonimo` — CPF (11 dígitos, com pontos, hífen e espaços soltos entre os grupos, como o OCR produz) → `[CPF]`; CNPJ (14 dígitos, mesma tolerância; roda antes do CPF) → `[CNPJ]`; RG precedido de `RG` ou `identidade` → `[RG]`; nomes (uma ou mais palavras iniciadas em maiúscula, com acento, apóstrofo ou hífen, ligadas por de/da/do/dos/das/e; várias pessoas ligadas por "e" depois do mesmo marcador; uma quebra de linha simples é aceita, uma linha em branco para o nome) logo depois de `proprietári[oa]s?`, `adquirente`, `outorgante`, `outorgad[oa]`, `devedor[a]?`, `credor[a]?`, `vendedor[a]?`, `comprador[a]?` (também a forma `(a)`), `casad[oa] com`, `filh[oa] de`, `esp[oó]lio de` → `[NOME]`
 
 - [ ] **Step 1: Escrever `tests/ia_exemplos.py`**
 
@@ -240,7 +240,7 @@ class ModeloFalso:
         if self.erro: raise self.erro
         return self.esquema.model_validate(self.resposta)
 
-RESPOSTA = {"onus": [{"tipo": "penhora", "ato": "R-4", "cancelado": False, "trecho": "R-4 PENHORA"}],
+RESPOSTA = {"onus": [{"tipo": "penhora", "ato": "R-4", "cancelado": False, "trecho": "R-4 PENHORA", "trecho_cancelamento": None}],
             "fracao_ideal": False, "data_certidao": "2026-08-28"}
 
 def test_converte_para_o_core():
@@ -281,7 +281,7 @@ def test_so_adapters_ia_importa_langchain():
 - [ ] **Step 2: Rodar e ver falhar** — `uv run python -m pytest tests/adapters/test_langchain_analyzer.py tests/adapters/test_isolamento_langchain.py -v` → FAIL
 - [ ] **Step 3: Escrever os prompts e implementar**
 
-`prompts.py`: um prompt de sistema para a matrícula. Ele explica o que é um ônus, pede para listar cada registro ou averbação de ônus com o número do ato, para dizer se uma averbação posterior o cancelou, para copiar o trecho **exatamente como está no texto**, para não inventar nada e para devolver `null` no que não estiver no texto. Outro prompt para o edital, sobre ocupação. Tudo com palavras próprias.
+`prompts.py`: um prompt de sistema para a matrícula. Ele explica o que é um ônus, pede para listar cada registro ou averbação de ônus com o número do ato, para dizer se uma averbação posterior o cancelou (e, se sim, copiar também o trecho dessa averbação em `trecho_cancelamento`), para copiar o trecho **exatamente como está no texto**, para não inventar nada e para devolver `null` no que não estiver no texto. Outro prompt para o edital, sobre ocupação. Tudo com palavras próprias.
 
 - [ ] **Step 4: Rodar e ver passar; commit**
 

@@ -21,12 +21,53 @@ def test_penhora_ativa_com_trecho_e_red_flag() -> None:
     )
 
 
-def test_penhora_cancelada_passa() -> None:
+CANCELAMENTO = "AV-5 CANCELAMENTO. Fica cancelada a penhora objeto do R-4"
+NOTA_SEM_CANCELAMENTO = "cancelamento não encontrado no texto da matrícula"
+
+
+def test_penhora_cancelada_com_trecho_do_cancelamento_passa() -> None:
     achados, _ = achados_da_matricula(
-        _analise(Onus(TipoOnus.PENHORA, "R-4", True, TRECHO_PENHORA)), MATRICULA_PENHORA_CANCELADA
+        _analise(Onus(TipoOnus.PENHORA, "R-4", True, TRECHO_PENHORA, CANCELAMENTO)),
+        MATRICULA_PENHORA_CANCELADA,
     )
     assert achados[0].resultado == ResultadoRegra.PASSOU
     assert achados[0].nota == "confira no PDF"
+
+
+def test_cancelamento_inventado_com_trecho_real_do_onus_nao_passa() -> None:
+    # texto sem cancelamento; o modelo diz cancelado e cita o trecho real do ônus
+    achados, _ = achados_da_matricula(
+        _analise(Onus(TipoOnus.PENHORA, "R-4", True, TRECHO_PENHORA)), MATRICULA_COM_PENHORA
+    )
+    assert achados[0].resultado == ResultadoRegra.NAO_VERIFICADO
+    assert achados[0].nota == NOTA_SEM_CANCELAMENTO
+    achados, _ = achados_da_matricula(
+        _analise(Onus(TipoOnus.PENHORA, "R-4", True, TRECHO_PENHORA, TRECHO_PENHORA)),
+        MATRICULA_COM_PENHORA,
+    )  # trecho existe, mas não fala em cancelamento
+    assert achados[0].resultado == ResultadoRegra.NAO_VERIFICADO
+
+
+def test_trecho_de_cancelamento_inexistente_nao_verificado() -> None:
+    achados, _ = achados_da_matricula(
+        _analise(
+            Onus(TipoOnus.PENHORA, "R-4", True, TRECHO_PENHORA, "AV-8 CANCELAMENTO DA PENHORA")
+        ),
+        MATRICULA_COM_PENHORA,
+    )
+    assert achados[0].resultado == ResultadoRegra.NAO_VERIFICADO
+
+
+def test_cancelado_e_nao_cancelado_mistos() -> None:
+    cancelado_ok = Onus(TipoOnus.PENHORA, "R-4", True, TRECHO_PENHORA, CANCELAMENTO)
+    cancelado_falso = Onus(TipoOnus.HIPOTECA, "R-1", True, "R-1 COMPRA E VENDA. Adquirente")
+    achados, _ = achados_da_matricula(
+        _analise(cancelado_ok, cancelado_falso), MATRICULA_PENHORA_CANCELADA
+    )
+    assert achados[0].resultado == ResultadoRegra.NAO_VERIFICADO
+    ativo = Onus(TipoOnus.ARROLAMENTO, "R-6", False, "R-1 COMPRA E VENDA. Adquirente")
+    achados, _ = achados_da_matricula(_analise(cancelado_falso, ativo), MATRICULA_PENHORA_CANCELADA)
+    assert achados[0].resultado == ResultadoRegra.ACHOU
 
 
 def test_trecho_inventado_nao_verificado() -> None:
@@ -36,15 +77,6 @@ def test_trecho_inventado_nao_verificado() -> None:
     )
     assert achados[0].resultado == ResultadoRegra.NAO_VERIFICADO
     assert achados[0].nota == "trecho não encontrado no texto da matrícula"
-
-
-def test_cancelamento_inventado_nao_vira_passou() -> None:
-    # cancelado=True mas o trecho não existe: não pode passar
-    achados, _ = achados_da_matricula(
-        _analise(Onus(TipoOnus.PENHORA, "R-4", True, "AV-8 CANCELAMENTO DA PENHORA")),
-        MATRICULA_COM_PENHORA,
-    )
-    assert achados[0].resultado == ResultadoRegra.NAO_VERIFICADO
 
 
 def test_red_flag_vence_trecho_inventado() -> None:
@@ -112,3 +144,9 @@ def test_edital_ocupado_desocupado_e_inventado() -> None:
     )
     assert falso[0].resultado == ResultadoRegra.NAO_VERIFICADO
     assert achados_do_edital(AnaliseEdital(None, None, "dublê"), EDITAL_OCUPADO) == ()
+
+
+def test_trecho_confere_une_hifenizacao_do_ocr() -> None:
+    texto = "Penhora do imóvel em ação de exe-\ncução, processo nº 0000000."
+    assert trecho_confere("ação de execução, processo", texto)
+    assert trecho_confere("ação de exe- cução, processo", "ação de execução, processo nº 1")
