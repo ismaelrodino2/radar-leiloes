@@ -131,7 +131,8 @@ def _montar_tabela(
         sobra = formatar_reais(r.sobra)
         if r.so_pela_folga:
             sobra = f"[red]{sobra} (cabe só pela folga)[/red]"
-        texto_alertas = ", ".join(a.value for a in alertas(r, ligadas))
+        da_visita = avaliados[im.numero].achados_da_visita if avaliados is not None else ()
+        texto_alertas = ", ".join(a.value for a in alertas(r, ligadas, da_visita))
         tabela.add_row(
             f"[link={im.link}]{escape(im.numero)}[/link]",
             f"{escape(im.cidade)}\n{escape(im.bairro)}",

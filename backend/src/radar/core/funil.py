@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
-from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra
+from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra, combinar
 from radar.core.caixa import CaixaNecessario, calcular_caixa_necessario
 from radar.core.descricao import ler_descricao
 from radar.core.imovel import Imovel, Modalidade
@@ -40,12 +40,17 @@ class ResultadoEtapa1:
         return not self.motivos
 
 
-def alertas(resultado: ResultadoEtapa1, ligadas: AbstractSet[Regra]) -> tuple[Regra, ...]:
-    """Regras desligadas cujo achado foi ACHOU: avisam, mas não reprovam o imóvel."""
+def alertas(
+    resultado: ResultadoEtapa1, ligadas: AbstractSet[Regra], visita: Iterable[Achado] = ()
+) -> tuple[Regra, ...]:
+    """Regras desligadas cujo achado foi ACHOU: avisam, mas não reprovam o imóvel.
+
+    Olha os achados da etapa 1 e os da visita (`visita`), combinados (spec 8.3).
+    """
     return tuple(
-        a.regra
-        for a in resultado.achados
-        if a.resultado is ResultadoRegra.ACHOU and a.regra not in ligadas
+        regra
+        for regra, a in combinar((*resultado.achados, *visita)).items()
+        if a.resultado is ResultadoRegra.ACHOU and regra not in ligadas
     )
 
 

@@ -94,11 +94,9 @@ def _achado_da_visita(achado: Achado) -> dict[str, Any]:
 
 def _achados_da_visita(avaliado: ImovelAvaliado) -> list[dict[str, Any]]:
     """Da etapa 2, só o que pede atenção: não passou, ou passou com uma nota a ler."""
-    if avaliado.verificacao is None:
-        return []
     return [
         _achado_da_visita(a)
-        for a in avaliado.verificacao.achados
+        for a in avaliado.achados_da_visita
         if a.resultado is not ResultadoRegra.PASSOU or a.nota
     ]
 
@@ -143,7 +141,7 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
                 "caixa_necessario": _dinheiro(r.caixa.total),
                 "sobra": _dinheiro(r.sobra),
                 "so_pela_folga": r.so_pela_folga,
-                "alertas": [a.value for a in alertas(r, ligadas)],
+                "alertas": [a.value for a in alertas(r, ligadas, av.achados_da_visita)],
                 "informativos": [i.value for i in r.informativos],
                 "estado": ROTULO_ESTADO[av.estado],
                 "verificacao_antiga": av.verificacao_antiga,

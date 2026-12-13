@@ -146,3 +146,16 @@ def test_alertas_sao_achados_de_regras_desligadas() -> None:
     assert alertas(r, regras().ligadas) == ()
     desligada = regras().ligadas - {Regra.NAO_ACEITA_FINANCIAMENTO}
     assert alertas(r, desligada) == (Regra.NAO_ACEITA_FINANCIAMENTO,)
+
+
+def test_alertas_incluem_os_achados_da_visita() -> None:
+    """Spec 8.3: o achado da página numa regra desligada também aparece como alerta."""
+    r = _um(imovel())
+    pagina = (
+        Achado(Regra.GRAVAME, ResultadoRegra.ACHOU, Fonte.PAGINA),
+        Achado(Regra.CONDOMINIO_TRIBUTOS, ResultadoRegra.NAO_VERIFICADO, Fonte.PAGINA),
+    )
+    desligadas = regras().ligadas - {Regra.GRAVAME, Regra.CONDOMINIO_TRIBUTOS}
+    assert alertas(r, desligadas, pagina) == (Regra.GRAVAME,)
+    assert alertas(r, regras().ligadas, pagina) == ()  # ligada: vira estado, não alerta
+    assert alertas(r, desligadas) == ()
