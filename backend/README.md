@@ -23,12 +23,13 @@ Sempre `uv run python -m radar ...`:
 - `funil [--arquivo CAMINHO] [--config CAMINHO]`: lista quem passa na etapa 1, com alertas e informativos. Sem `--arquivo`, lê imóveis e configuração do banco; `--config` troca só preferências e custos pelo TOML. Com `--arquivo`, não usa o banco (TOML e perfil Conservador).
 - `coletas [--limite N]`: mostra as últimas tentativas e quantos downloads dos últimos 7 dias foram bloqueados.
 - `historico NUMERO`: mostra o histórico de um imóvel (entrou, mudou, saiu, voltou).
-- `matriculas [--limite N] [--dados-dir PASTA]`: baixa a matrícula (PDF) de quem passa na etapa 1 e ainda não a tem: até 20 por execução (ou `--limite`), com 5 s entre downloads. O `coletar` (sem `--arquivo`) já chama isso no fim. A Caixa respondendo 404 marca "matrícula indisponível"; erro de rede volta a ser tentado depois de 24 h e 404 depois de 7 dias; uma resposta 3xx (provável anti-robô) para a leva na hora. Os PDFs ficam em `dados/caixa/matriculas/NÚMERO.pdf` (o banco guarda o caminho relativo a `dados/`, que o git ignora). A matrícula da Caixa é imagem: o radar só guarda o arquivo, a leitura fica para um plano futuro. Lembrete que a saída repete: tire uma matrícula atualizada no cartório antes de arrematar.
+- `matriculas [--limite N] [--dados-dir PASTA]`: baixa a matrícula (PDF) de quem passa na etapa 1 e ainda não a tem: até 20 por execução (ou `--limite`), com 5 s entre downloads. O `coletar` (sem `--arquivo`) já chama isso no fim. A Caixa respondendo 404 marca "matrícula indisponível"; erro de rede volta a ser tentado depois de 24 h e 404 depois de 7 dias; uma resposta 3xx (provável anti-robô) para a leva na hora. Os PDFs ficam em `dados/caixa/matriculas/NÚMERO.pdf` (o banco guarda o caminho relativo a `dados/`, que o git ignora). A matrícula da Caixa é imagem: quem lê é o `ia analisar` (OCR e IA, veja abaixo). Lembrete que a saída repete: tire uma matrícula atualizada no cartório antes de arrematar.
 - `documentos NUMERO`: mostra a matrícula (status, arquivo, data da tentativa, o lembrete do cartório) e o edital (código, status, datas do 1º e do 2º leilão, site e leiloeiro, com "não encontrado no edital" no que o texto não trouxe). O edital só é baixado quando uma visita da extensão revela o código dele na página do imóvel: a API baixa em segundo plano, guarda o PDF em `dados/caixa/editais/CÓDIGO.pdf` e lê as datas (fuso de São Paulo). Retentativa do edital: erro volta a ser tentado depois de 24 h, 404 depois de 7 dias, e um código já baixado nunca é baixado de novo (nem para outro imóvel que cite o mesmo código); depois de um redirecionamento (3xx) num edital, nenhum edital é pedido por 24 h; um erro novo não apaga as datas do último edital baixado. Se as duas datas já passaram e o imóvel continua na lista em Leilão SFI ou Licitação Aberta (com o edital do código lido na última visita), a tabela do `funil` marca `encerrado?`.
 - `token`: gera um token aleatório para a API local; ponha em `RADAR_API_TOKEN` no `.env` e cole nas opções da extensão.
 - `api [--host ENDEREÇO]`: sobe a API local que a extensão consulta (`GET /saude`, `GET /fila`, `POST /visitas`), na porta `RADAR_API_PORTA` (padrão 8765) e só em `127.0.0.1`. Todo pedido, menos `/saude`, exige `Authorization: Bearer <token>`. Mantenha o terminal aberto enquanto a extensão trabalha.
 - `visitas [--limite N]`: lista as últimas visitas da extensão. `visitas texto ID` imprime o texto bruto de uma visita e `visitas reprocessar` reaplica o parser atual aos textos guardados.
 - `mcp`: sobe o servidor MCP, só de leitura, por stdio (veja a seção abaixo). Quem inicia é o assistente, não você.
+- `ia analisar [--limite 5] [--dados-dir PASTA]` e `ia ver NUMERO`: leitura da matrícula e do edital por IA (veja "Leitura por IA" abaixo).
 
 ## Servidor MCP (só leitura)
 
@@ -94,6 +95,36 @@ Para remover: `Unregister-ScheduledTask -TaskName 'radar-leiloes coletar'`
 O que precisa estar ligado: o Docker Desktop (configure para iniciar com o Windows) e você logado, porque a tarefa só roda com o usuário logado. Se o PC estava desligado num horário, a tarefa roda quando ele ligar. Ela também roda com o notebook na bateria, e é encerrada se passar de 30 minutos.
 
 O log fica em `dados/logs/coleta.log`.
+
+## Leitura por IA (matrícula e edital)
+
+Para quem passa na etapa 1 e já tem a matrícula baixada, o radar faz o OCR do PDF (Tesseract em português) e um modelo de linguagem lê o texto: ônus (penhora, indisponibilidade, arrolamento, ação judicial, hipoteca, usufruto, alienação fiduciária) e se foram cancelados, fração ideal e data da certidão. O edital baixado também é lido, atrás de menção a ocupação. Esses achados entram nas mesmas regras da etapa 2, com a fonte "matrícula, lida por IA" ou "edital, lido por IA", ao lado da fonte da página: quando discordam, vale o mais grave.
+
+Cada ônus vem com o trecho copiado do texto, e o radar confere, sem IA, se o trecho existe no OCR: trecho que não existe (ou cancelamento sem trecho que fale em cancelamento) vira "não verificado", nunca red flag nem "passou". A alienação fiduciária é comum em imóvel retomado pela Caixa: aparece como informativo, não como red flag.
+
+**A leitura por IA é triagem e pode errar: confira sempre no PDF da matrícula.** É estudo e triagem, não assessoria jurídica nem financeira.
+
+Precisa de:
+
+- **Tesseract** com o idioma português: `winget install UB-Mannheim.TesseractOCR` (marque o português na instalação). Se o Windows bloquear o `tesseract.exe`, use o container: `docker build -t radar-ocr docker/ocr` (na raiz) e `RADAR_OCR_COMANDO=docker run --rm -i radar-ocr tesseract` no `.env`.
+- **Ollama**: `winget install Ollama.Ollama` e `ollama pull qwen3:8b`. O modelo local é lento (minutos por documento, só com CPU).
+
+Variáveis do `.env` (modelo em `.env.example`):
+
+- `RADAR_OCR_COMANDO`: o comando do Tesseract (padrão `tesseract`).
+- `RADAR_MODELO_IA`: `provedor:modelo` (padrão `ollama:qwen3:8b`).
+- `RADAR_OLLAMA_URL`: endereço do Ollama (padrão `http://127.0.0.1:11434`).
+- `RADAR_IA_PERMITE_EXTERNO`: `false` (padrão). Privacidade: só o Ollama desta máquina recebe o texto completo. Um modelo de outro provedor, ou um Ollama em outra máquina, só é aceito com isto ligado, e aí o texto sai anonimizado (CPF, CNPJ, RG e nomes trocados por rótulos). Com `false`, essa configuração é recusada antes de ler qualquer documento.
+- `LANGSMITH_TRACING` ligado faz o `ia analisar` parar com erro: o texto completo da matrícula sairia da máquina.
+
+Comandos (em `backend/`):
+
+```powershell
+uv run python -m radar ia analisar --limite 1   # lê até N documentos (padrão 5); diz o número de cada imóvel lido
+uv run python -m radar ia ver NUMERO            # ônus, cancelamentos, fração ideal, data da certidão e modelo, com os trechos
+```
+
+O texto do OCR fica guardado (não é refeito). Um erro do OCR ou do modelo (por exemplo "Ollama fora do ar: rode `ollama serve`") fica registrado e o documento volta na próxima execução; os outros imóveis da leva seguem. Texto com menos de 500 caracteres (página em branco, PDF ruim) é registrado como "OCR sem texto suficiente", sem chamar o modelo, e sai da fila. A página do Radar mostra, no detalhe, cada achado com a sua fonte, a data da certidão e o modelo que leu.
 
 ## E-mail diário
 

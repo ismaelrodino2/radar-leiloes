@@ -132,18 +132,18 @@ def _anotacao(anotacao: Anotacao) -> AnotacaoSaida:
     )
 
 
+def _achado(achado: Achado, regras: ConfiguracaoRegras) -> AchadoDetalheSaida:
+    return AchadoDetalheSaida(
+        regra=achado.regra,
+        resultado=achado.resultado,
+        fonte=achado.fonte,
+        nota=achado.nota,
+        ligada=achado.regra in regras.ligadas,
+    )
+
+
 def _achados(achados: dict[Regra, Achado], regras: ConfiguracaoRegras) -> list[AchadoDetalheSaida]:
-    return [
-        AchadoDetalheSaida(
-            regra=regra,
-            resultado=achados[regra].resultado,
-            fonte=achados[regra].fonte,
-            nota=achados[regra].nota,
-            ligada=regra in regras.ligadas,
-        )
-        for regra in Regra
-        if regra in achados
-    ]
+    return [_achado(achados[regra], regras) for regra in Regra if regra in achados]
 
 
 def _edital(detalhe: DetalheImovel) -> EditalSaida | None:
@@ -173,6 +173,7 @@ def montar_detalhe(
         caixa=parcelas(item.resultado.caixa),
         historico=[_historico(h) for h in detalhe.historico],
         achados=_achados(detalhe.achados, regras),
+        achados_por_fonte=[_achado(a, regras) for a in item.achados_por_fonte],
         pendencias=list(detalhe.pendencias),
         motivos_de_interesse=list(detalhe.motivos_de_interesse),
         fotos=list(detalhe.fotos),
@@ -181,6 +182,8 @@ def montar_detalhe(
             status=status.value if status is not None else None,
             url_caixa=url_matricula(imovel.uf, imovel.numero),
             disponivel_local=matricula_local is not None,
+            data_certidao=item.data_certidao.isoformat() if item.data_certidao else None,
+            analisada_por=item.analisada_por,
         ),
         anotacoes=[_anotacao(a) for a in detalhe.anotacoes],
         valor_mercado=_texto_ou_none(item.valor_mercado),

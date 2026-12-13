@@ -248,9 +248,14 @@ def caminho_da_matricula(sessao: Session, dados_dir: Path, numero: str) -> Path 
     registro = ultimo_documento(sessao, numero, TipoDocumento.MATRICULA, so_baixado=True)
     if registro is None or not registro.arquivo:
         return None
+    return caminho_seguro(dados_dir, registro.arquivo)
+
+
+def caminho_seguro(dados_dir: Path, arquivo: str) -> Path | None:
+    """O arquivo guardado, se existe e fica dentro de `dados_dir` (recusa `..` e absoluto)."""
     raiz = dados_dir.resolve()
     try:
-        caminho = (raiz / registro.arquivo).resolve()
+        caminho = (raiz / arquivo).resolve()
     except (OSError, ValueError):
         return None
     if not caminho.is_relative_to(raiz) or not caminho.is_file():

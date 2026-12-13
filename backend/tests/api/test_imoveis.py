@@ -9,14 +9,17 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import (
     criar_anotacao,
+    gravar_analise,
     gravar_configuracao,
     gravar_documento,
+    gravar_texto_ocr,
     gravar_valor_mercado,
     marcar_acompanhado,
 )
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.api.app import criar_app
 from radar.api.montagem import ORDEM_DOS_ESTADOS
+from radar.core.analise import AnaliseMatricula, Onus, RegistroAnalise, TipoOnus
 from radar.core.anotacoes import Ocupacao
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
@@ -35,6 +38,7 @@ from tests.fabricas import (
     preferencias,
     regras,
 )
+from tests.ia_exemplos import MATRICULA_COM_PENHORA, TRECHO_PENHORA
 from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR
 
 FabricaSessao = sessionmaker[Session]
@@ -357,12 +361,65 @@ def test_detalhe_traz_a_matricula(fabrica: FabricaSessao, tmp_path: Path) -> Non
         "status": None,
         "url_caixa": f"https://venda-imoveis.caixa.gov.br/editais/matricula/RS/{NUMERO.zfill(13)}.pdf",
         "disponivel_local": False,
+        "data_certidao": None,
+        "analisada_por": None,
     }
     (dados / "caixa" / "matriculas").mkdir(parents=True)
     (dados / "caixa" / "matriculas" / f"{NUMERO}.pdf").write_bytes(b"%PDF-1.4 exemplo")
     _gravar_doc(fabrica, arquivo=f"caixa/matriculas/{NUMERO}.pdf")
     m = c.get(f"/imoveis/{NUMERO}", headers=AUTH).json()["matricula"]
     assert m["status"] == "baixado" and m["disponivel_local"] is True
+
+
+def test_detalhe_mostra_a_pagina_e_a_matricula_lida_por_ia_lado_a_lado(
+    fabrica: FabricaSessao, tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    _visitar(fabrica, links=[{"texto": x.texto, "href": x.href} for x in LINKS_SFI])
+    with fabrica.begin() as s:
+        doc = gravar_documento(
+            s,
+            RegistroDocumento(
+                numero=NUMERO,
+                tipo=TipoDocumento.MATRICULA,
+                url="https://exemplo.test/m.pdf",
+                status=StatusDocumento.BAIXADO,
+                tentado_em=AGORA,
+            ),
+        )
+        gravar_texto_ocr(s, doc, MATRICULA_COM_PENHORA, 85.0)
+        penhora = Onus(TipoOnus.PENHORA, "R-4", False, TRECHO_PENHORA)
+        analise = AnaliseMatricula((penhora,), None, date(2026, 8, 28), "ollama:qwen3:8b")
+        gravar_analise(
+            s,
+            RegistroAnalise(
+                documento_id=doc,
+                numero=NUMERO,
+                tipo=TipoDocumento.MATRICULA,
+                modelo="ollama:qwen3:8b",
+                criada_em=AGORA,
+                ok=True,
+                analise=analise,
+                texto=None,
+                erro=None,
+                duracao_ms=1000,
+            ),
+        )
+    d = _cliente(fabrica).get(f"/imoveis/{NUMERO}", headers=AUTH).json()
+    assert d["estado"] == "red_flag"
+    assert d["red_flags"] == [
+        {"regra": "gravame", "fonte": "matrícula, lida por IA", "nota": "R-4: penhora"}
+    ]
+    gravame = [a for a in d["achados_por_fonte"] if a["regra"] == "gravame"]
+    assert {(a["fonte"], a["resultado"]) for a in gravame} == {
+        ("página da Caixa", "passou"),
+        ("matrícula, lida por IA", "achou"),
+    }
+    assert all(a["ligada"] for a in gravame)
+    # O resultado combinado por regra continua o mesmo: vale o mais grave.
+    assert {a["regra"]: a["fonte"] for a in d["achados"]}["gravame"] == "matrícula, lida por IA"
+    assert d["matricula"]["data_certidao"] == "2026-08-28"
+    assert d["matricula"]["analisada_por"] == "ollama:qwen3:8b"
 
 
 def test_matricula_local(fabrica: FabricaSessao, tmp_path: Path) -> None:

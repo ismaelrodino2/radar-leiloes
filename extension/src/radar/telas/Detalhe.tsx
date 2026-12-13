@@ -23,6 +23,7 @@ import {
   Sobra,
 } from "../componentes"
 import {
+  avisoDaFonte,
   formatarData,
   formatarPercentual,
   formatarReais,
@@ -312,6 +313,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
             <li key={r.regra} className="text-sm text-destructive">
               <span className="font-medium text-destructive">red flag: {rotuloRegra(r.regra)}</span>{" "}
               <span className="text-xs">{origemDoAchado(r.fonte, r.nota)}</span>
+              {avisoDaFonte(r.fonte) && <span className="text-xs"> · {avisoDaFonte(r.fonte)}</span>}
             </li>
           ))}
         </ul>
@@ -396,7 +398,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
         </Secao>
 
         <Secao titulo="Regras">
-          {d.achados.length === 0 ? (
+          {d.achados_por_fonte.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nenhuma regra conferida ainda.</p>
           ) : (
             <Table>
@@ -409,18 +411,27 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {d.achados.map((a) => (
-                  <TableRow key={a.regra}>
-                    <TableCell>
-                      <div>{rotuloRegra(a.regra)}</div>
-                      {vermelhas.has(a.regra) && <div className="text-xs font-medium text-destructive">red flag</div>}
-                      {!a.ligada && <div className="text-xs text-muted-foreground">regra desligada</div>}
-                    </TableCell>
-                    <TableCell>{rotuloResultado(a.resultado)}</TableCell>
-                    <TableCell>{a.fonte}</TableCell>
-                    <TableCell className="whitespace-normal">{a.nota ?? ""}</TableCell>
-                  </TableRow>
-                ))}
+                {d.achados_por_fonte.map((a, i) => {
+                  const aviso = avisoDaFonte(a.fonte)
+                  return (
+                    <TableRow key={`${a.regra}-${a.fonte}-${i}`}>
+                      <TableCell>
+                        <div>{rotuloRegra(a.regra)}</div>
+                        {vermelhas.has(a.regra) && a.resultado === "achou" && (
+                          <div className="text-xs font-medium text-destructive">red flag</div>
+                        )}
+                        {!a.ligada && <div className="text-xs text-muted-foreground">regra desligada</div>}
+                      </TableCell>
+                      <TableCell>{rotuloResultado(a.resultado)}</TableCell>
+                      <TableCell>
+                        <div>{a.fonte}</div>
+                        {aviso && <div className="text-xs text-muted-foreground">{aviso}</div>}
+                      </TableCell>
+                      {/* O lembrete já está na fonte: a nota igual a ele não se repete. */}
+                      <TableCell className="whitespace-normal">{a.nota === aviso ? "" : (a.nota ?? "")}</TableCell>
+                    </TableRow>
+                  )
+                })}
               </TableBody>
             </Table>
           )}
@@ -449,6 +460,14 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
                 </span>
               </li>
             </ul>
+            {d.matricula.analisada_por !== null && (
+              <p className="text-sm text-muted-foreground">
+                leitura por IA: {d.matricula.analisada_por} ·{" "}
+                {d.matricula.data_certidao === null
+                  ? "data da certidão não encontrada"
+                  : `certidão de ${formatarData(d.matricula.data_certidao)}`}
+              </p>
+            )}
             {d.matricula.disponivel_local && (
               <Button variant="outline" onClick={() => void abrirMatricula()}>
                 abrir a matrícula guardada

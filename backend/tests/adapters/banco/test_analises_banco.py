@@ -1,0 +1,100 @@
+from dataclasses import replace
+from datetime import date, timedelta
+from typing import Any
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from radar.adapters.banco.repositorio import (
+    analises_do_imovel,
+    gravar_analise,
+    gravar_documento,
+    gravar_texto_ocr,
+    ultimas_analises,
+)
+from radar.core.analise import AnaliseEdital, AnaliseMatricula, Onus, RegistroAnalise, TipoOnus
+from radar.core.anotacoes import Ocupacao
+from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
+from tests.adapters.banco import T1, _gravar
+from tests.fabricas import imovel
+from tests.ia_exemplos import EDITAL_OCUPADO, MATRICULA_COM_PENHORA, TRECHO_PENHORA
+
+NUMERO = imovel().numero
+
+
+def _documento(s: Session, tipo: TipoDocumento, texto: str | None = None) -> int:
+    return gravar_documento(
+        s,
+        RegistroDocumento(
+            numero=NUMERO,
+            tipo=tipo,
+            url="https://exemplo.test/d.pdf",
+            status=StatusDocumento.BAIXADO,
+            tentado_em=T1,
+            texto=texto,
+        ),
+    )
+
+
+def _registro(documento_id: int, tipo: TipoDocumento, **campos: Any) -> RegistroAnalise:
+    base = RegistroAnalise(
+        documento_id=documento_id,
+        numero=NUMERO,
+        tipo=tipo,
+        modelo="ollama:qwen3:8b",
+        criada_em=T1,
+        ok=True,
+        analise=None,
+        texto=None,
+        erro=None,
+        duracao_ms=1234,
+    )
+    return replace(base, **campos)
+
+
+def test_analises_voltam_do_banco_com_o_texto_do_documento(
+    fabrica: sessionmaker[Session],
+) -> None:
+    _gravar(fabrica, "a", T1, [imovel()])
+    matricula = AnaliseMatricula(
+        (
+            Onus(TipoOnus.PENHORA, "R-4", False, TRECHO_PENHORA),
+            Onus(TipoOnus.HIPOTECA, None, True, "trecho de exemplo", "AV-9 cancelamento"),
+        ),
+        True,
+        date(2026, 8, 28),
+        "ollama:qwen3:8b",
+    )
+    edital = AnaliseEdital(Ocupacao.OCUPADO, EDITAL_OCUPADO[:60], "ollama:qwen3:8b")
+    with fabrica.begin() as s:
+        doc_m = _documento(s, TipoDocumento.MATRICULA)
+        gravar_texto_ocr(s, doc_m, MATRICULA_COM_PENHORA, 80.5)
+        doc_e = _documento(s, TipoDocumento.EDITAL, EDITAL_OCUPADO)
+        primeira = gravar_analise(
+            s, _registro(doc_m, TipoDocumento.MATRICULA, analise=matricula, confianca_ocr=80.5)
+        )
+        gravar_analise(
+            s,
+            _registro(
+                doc_m,
+                TipoDocumento.MATRICULA,
+                ok=False,
+                erro="Ollama fora do ar: rode `ollama serve`",
+                criada_em=T1 + timedelta(hours=1),
+            ),
+        )
+        gravar_analise(s, _registro(doc_e, TipoDocumento.EDITAL, analise=edital))
+    assert isinstance(primeira, int)
+    with fabrica() as s:
+        ultimas = ultimas_analises(s)
+        todas = analises_do_imovel(s, NUMERO)
+    m = ultimas[NUMERO][TipoDocumento.MATRICULA]
+    assert m.ok and m.analise == matricula and m.texto == MATRICULA_COM_PENHORA
+    assert m.confianca_ocr == 80.5 and m.duracao_ms == 1234
+    e = ultimas[NUMERO][TipoDocumento.EDITAL]
+    assert e.analise == edital and e.texto == EDITAL_OCUPADO
+    # Todas as tentativas, da mais nova para a mais velha, com o erro.
+    assert [(a.tipo, a.ok, a.erro) for a in todas] == [
+        (TipoDocumento.MATRICULA, False, "Ollama fora do ar: rode `ollama serve`"),
+        (TipoDocumento.EDITAL, True, None),
+        (TipoDocumento.MATRICULA, True, None),
+    ]

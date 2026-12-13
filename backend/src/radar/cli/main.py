@@ -1,3 +1,4 @@
+import os
 import secrets
 from collections import Counter
 from collections.abc import Iterator
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from radar.adapters.ambiente import Ambiente, AmbienteInvalido, carregar_ambiente
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
 from radar.adapters.banco.repositorio import (
+    analises_do_imovel,
     contar_downloads,
     contar_visitas_ok,
     gravar_configuracao,
@@ -35,6 +37,7 @@ from radar.adapters.configuracao import ConfiguracaoInvalida, carregar_configura
 from radar.adapters.csv_caixa import CsvInvalido, ler_csv_caixa
 from radar.adapters.download_caixa import baixar_csv_caixa, criar_cliente
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
+from radar.adapters.ocr import OcrFalhou, OcrTesseract, dividir_comando
 from radar.cli.formato import (
     ROTULO_RESULTADO,
     formatar_horario,
@@ -42,6 +45,15 @@ from radar.cli.formato import (
     formatar_reais,
 )
 from radar.core.achados import Informativo
+from radar.core.achados_ia import cancelamento_confere, trecho_confere
+from radar.core.analise import (
+    AnaliseEdital,
+    AnaliseFalhou,
+    AnaliseMatricula,
+    RegistroAnalise,
+    TipoOnus,
+)
+from radar.core.anotacoes import Ocupacao
 from radar.core.coleta import OrigemColeta, ResultadoColeta
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
@@ -62,6 +74,7 @@ from radar.core.textos import (
     ROTULO_DADOS_MUDARAM,
     ROTULO_ESTADO_TABELA,
 )
+from radar.servicos.analise import analisar_pendentes
 from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado
 from radar.servicos.coleta import ColetaAdiada, executar_coleta
 from radar.servicos.documentos import ResumoDocumentos, baixar_matriculas_pendentes
@@ -72,10 +85,12 @@ RAIZ_BACKEND = Path(__file__).resolve().parents[3]
 CONFIG_PADRAO = RAIZ_BACKEND / "preferencias.toml"
 DADOS_PADRAO = RAIZ_BACKEND.parent / "dados"
 
-# Ligar ou desligar estas regras só muda o estado de quem a extensão já visitou (etapa 2).
-REGRAS_SO_NOS_VISITADOS = frozenset({Regra.GRAVAME, Regra.CONDOMINIO_TRIBUTOS})
-# Só as suas anotações ("está ocupado"/"está desocupado") avaliam esta regra por enquanto.
-REGRAS_SO_PELAS_ANOTACOES = frozenset({Regra.OCUPADO})
+# Regras da etapa 2: ligar ou desligar só muda o estado de quem tem essas fontes.
+NOTA_DAS_REGRAS_DA_ETAPA_2 = {
+    Regra.GRAVAME: "só nos visitados ou com a matrícula lida por IA",
+    Regra.CONDOMINIO_TRIBUTOS: "só nos imóveis visitados",
+    Regra.OCUPADO: "só pelas suas anotações ou pelo edital lido por IA",
+}
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -777,11 +792,8 @@ def configuracao() -> None:
     console.print(f"  perfil: {r.perfil.value}{' (alterado)' if r.alterado else ''}")
     for regra_ in Regra:
         estado = "ligada" if regra_ in r.ligadas else "desligada"
-        nota = ""
-        if regra_ in REGRAS_SO_PELAS_ANOTACOES:
-            nota = " (só pelas suas anotações)"
-        elif regra_ in REGRAS_SO_NOS_VISITADOS:
-            nota = " (só nos imóveis visitados)"
+        fonte = NOTA_DAS_REGRAS_DA_ETAPA_2.get(regra_)
+        nota = f" ({fonte})" if fonte else ""
         console.print(f"  {regra_.value}: {estado}{nota}")
     console.print(f"  folga do caixa: {_numero(r.folga_caixa_percentual)}% (parâmetro seu)")
     console.print(f"  área mínima: {_numero(r.area_minima_m2)} m² (parâmetro seu)")
@@ -928,3 +940,197 @@ def envios(
             escape(r.assunto if r.ok else (r.erro or "erro desconhecido")),
         )
     Console().print(tabela)
+
+
+ia_app = typer.Typer(no_args_is_help=True)
+app.add_typer(ia_app, name="ia")
+
+# Qualquer uma delas liga o tracing do LangSmith, que mandaria o texto para fora da máquina.
+VARIAVEIS_DE_TRACING = (
+    "LANGSMITH_TRACING",
+    "LANGSMITH_TRACING_V2",
+    "LANGCHAIN_TRACING",
+    "LANGCHAIN_TRACING_V2",
+)
+LEMBRETE_IA = "A leitura por IA é triagem e pode errar: confira no PDF da matrícula."
+ROTULO_ONUS = {
+    TipoOnus.PENHORA: "penhora",
+    TipoOnus.INDISPONIBILIDADE: "indisponibilidade",
+    TipoOnus.ARROLAMENTO: "arrolamento",
+    TipoOnus.ACAO_JUDICIAL: "ação judicial",
+    TipoOnus.HIPOTECA: "hipoteca",
+    TipoOnus.USUFRUTO: "usufruto",
+    TipoOnus.ALIENACAO_FIDUCIARIA: "alienação fiduciária",
+    TipoOnus.OUTRO: "outro ônus",
+}
+ROTULO_DOCUMENTO = {TipoDocumento.MATRICULA: "matrícula", TipoDocumento.EDITAL: "edital"}
+
+
+def _tracing_ligado() -> str | None:
+    for nome in VARIAVEIS_DE_TRACING:
+        if os.environ.get(nome, "").strip().lower() not in ("", "false", "0", "no", "off"):
+            return nome
+    return None
+
+
+def _segundos(duracao_ms: int) -> str:
+    return f"{round(duracao_ms / 1000)} s"
+
+
+def _linha_do_andamento(registro: RegistroAnalise) -> str:
+    inicio = f"{registro.numero} · {ROTULO_DOCUMENTO[registro.tipo]}"
+    if registro.ok:
+        return f"{inicio} · lida em {_segundos(registro.duracao_ms)}"
+    return f"{inicio} · erro: {escape(registro.erro or 'erro desconhecido')}"
+
+
+@ia_app.command("analisar")
+def ia_analisar(
+    limite: Annotated[
+        int, typer.Option(min=1, help="Máximo de documentos desta execução (o modelo é lento).")
+    ] = 5,
+    dados_dir: Annotated[
+        Path | None, typer.Option(help="Pasta dos dados. Padrão: RADAR_DADOS_DIR ou dados/.")
+    ] = None,
+) -> None:
+    """Lê com IA a matrícula (com OCR) e o edital de quem passa na etapa 1."""
+    ligado = _tracing_ligado()
+    if ligado is not None:
+        raise _falhar(
+            f"{ligado} está ligado: o texto completo da matrícula sairia da máquina. "
+            "Desligue o tracing para rodar a leitura por IA."
+        )
+    console = Console(soft_wrap=True)
+    with _erros_de_banco():
+        ambiente = carregar_ambiente()
+        fabrica = criar_fabrica(criar_engine(ambiente.database_url))
+        with fabrica() as sessao:
+            _exigir_configuracao(sessao)
+    try:
+        comando = dividir_comando(ambiente.ocr_comando)
+    except OcrFalhou as erro:
+        raise _falhar(str(erro)) from erro
+    # Importado aqui: o LangChain demora a carregar e só este comando precisa dele.
+    from radar.adapters.ia import langchain_analyzer
+
+    analisador = langchain_analyzer.LangChainAnalyzer(
+        ambiente.modelo_ia, ambiente.ia_permite_externo, ollama_url=ambiente.ollama_url
+    )
+    try:
+        analisador.conferir()
+    except AnaliseFalhou as erro:
+        raise _falhar(f"configuração da IA ({ambiente.modelo_ia}): {erro}") from erro
+    console.print(
+        f"Lendo até {limite} documentos com {escape(ambiente.modelo_ia)}; "
+        "o modelo local é lento e pode levar minutos por documento."
+    )
+    with _erros_de_banco():
+        resumo = analisar_pendentes(
+            fabrica,
+            OcrTesseract(comando),
+            analisador,
+            _pasta_de_dados(dados_dir, ambiente),
+            datetime.now(UTC),
+            limite=limite,
+            ao_registrar=lambda registro: console.print(_linha_do_andamento(registro)),
+        )
+    analisadas = _plural(resumo.analisadas, "analisada", "analisadas")
+    pendentes = _plural(resumo.pendentes, "pendente", "pendentes")
+    console.print(f"IA: {analisadas}, {resumo.erros} com erro; {pendentes}.")
+    if resumo.analisadas or resumo.erros:
+        console.print("Veja o que foi lido com `radar ia ver NÚMERO`.")
+    console.print(LEMBRETE_IA)
+    console.print(AVISO_ESTUDO)
+
+
+def _sim_nao(valor: bool | None, vazio: str) -> str:
+    if valor is None:
+        return vazio
+    return "sim" if valor else "não"
+
+
+def _linhas_da_matricula(registro: RegistroAnalise, analise: AnaliseMatricula) -> list[str]:
+    texto = registro.texto or ""
+    linhas = []
+    if not analise.onus:
+        linhas.append("  Ônus: nenhum encontrado pelo modelo")
+    else:
+        linhas.append("  Ônus:")
+    for onus in analise.onus:
+        situacao = "cancelado" if onus.cancelado else "não cancelado"
+        partes = [onus.ato or "ato não informado", ROTULO_ONUS[onus.tipo], situacao]
+        linhas.append(f"    {escape(' · '.join(partes))}")
+        linhas.append(f'      trecho: "{escape(onus.trecho)}"')
+        if not trecho_confere(onus.trecho, texto):
+            linhas.append("      (trecho não encontrado no texto da matrícula)")
+        if onus.cancelado:
+            if onus.trecho_cancelamento:
+                linhas.append(f'      cancelamento: "{escape(onus.trecho_cancelamento)}"')
+            if not cancelamento_confere(onus, texto):
+                linhas.append("      (cancelamento não encontrado no texto da matrícula)")
+    certidao = analise.data_certidao
+    linhas += [
+        f"  Fração ideal: {_sim_nao(analise.fracao_ideal, 'não informada')}",
+        "  Data da certidão: "
+        + (certidao.strftime("%d/%m/%Y") if certidao is not None else "não encontrada"),
+    ]
+    return linhas
+
+
+ROTULO_OCUPACAO = {Ocupacao.OCUPADO: "ocupado", Ocupacao.DESOCUPADO: "desocupado"}
+
+
+def _linhas_do_edital(registro: RegistroAnalise, analise: AnaliseEdital) -> list[str]:
+    if analise.ocupacao is None:
+        return ["  Ocupação: o edital não fala nisso (segundo o modelo)"]
+    linhas = [f"  Ocupação: {ROTULO_OCUPACAO[analise.ocupacao]}"]
+    if analise.trecho:
+        linhas.append(f'    trecho: "{escape(analise.trecho)}"')
+    if analise.trecho is None or not trecho_confere(analise.trecho, registro.texto or ""):
+        linhas.append("    (trecho não encontrado no texto do edital)")
+    return linhas
+
+
+def _linhas_da_analise(tipo: TipoDocumento, analises: list[RegistroAnalise]) -> list[str]:
+    rotulo = ROTULO_DOCUMENTO[tipo].capitalize()
+    do_tipo = [a for a in analises if a.tipo is tipo]
+    if not do_tipo:
+        return [f"{rotulo}: ainda não analisada (`radar ia analisar`)."]
+    linhas = []
+    ultima = do_tipo[0]
+    if not ultima.ok:
+        linhas.append(
+            f"{rotulo}: a última tentativa ({formatar_horario(ultima.criada_em)}) deu erro: "
+            f"{escape(ultima.erro or 'erro desconhecido')}"
+        )
+    boa = next((a for a in do_tipo if a.ok), None)
+    if boa is None:
+        return linhas
+    detalhes = [f"Modelo: {escape(boa.modelo)}", _segundos(boa.duracao_ms)]
+    if boa.confianca_ocr is not None:
+        detalhes.append(f"confiança do OCR {boa.confianca_ocr:.0f}%")
+    linhas.append(f"{rotulo}, lida por IA em {formatar_horario(boa.criada_em)}")
+    linhas.append(f"  {' · '.join(detalhes)}")
+    if isinstance(boa.analise, AnaliseMatricula):
+        linhas += _linhas_da_matricula(boa, boa.analise)
+    elif isinstance(boa.analise, AnaliseEdital):
+        linhas += _linhas_do_edital(boa, boa.analise)
+    return linhas
+
+
+@ia_app.command("ver")
+def ia_ver(numero: Annotated[str, typer.Argument(help="Número do imóvel.")]) -> None:
+    """Mostra o que a IA leu na matrícula e no edital de um imóvel, com os trechos citados."""
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica() as sessao:
+            if not imovel_existe(sessao, numero):
+                raise _falhar(f"Imóvel {numero} não encontrado no banco.")
+            analises = analises_do_imovel(sessao, numero)
+    console = Console(soft_wrap=True)
+    console.print(f"Leitura por IA do imóvel {escape(numero)}")
+    for tipo in TipoDocumento:
+        for linha in _linhas_da_analise(tipo, analises):
+            console.print(linha)
+    console.print(LEMBRETE_IA)
+    console.print(AVISO_ESTUDO)

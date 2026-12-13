@@ -238,3 +238,30 @@ def test_trecho_cancelamento_e_convertido() -> None:
 def test_data_ou_tipo_invalidos_viram_fora_do_formato(resposta: dict[str, Any]) -> None:
     with pytest.raises(AnaliseFalhou, match="fora do formato"):
         _analisador(ModeloFalso(resposta)).analisar_matricula("x" * 600)
+
+
+def test_expoe_o_nome_do_modelo() -> None:
+    assert _analisador(ModeloFalso(RESPOSTA)).modelo == "ollama:qwen3:8b"
+
+
+@pytest.mark.parametrize(
+    ("modelo", "url", "trecho"),
+    [
+        ("anthropic:claude-haiku-5-5", "http://127.0.0.1:11434", "RADAR_IA_PERMITE_EXTERNO"),
+        ("ollama:qwen3:8b", "http://10.0.0.5:11434", "RADAR_OLLAMA_URL"),
+        ("qwen3", "http://127.0.0.1:11434", "provedor:modelo"),
+    ],
+)
+def test_conferir_recusa_configuracao_antes_de_chamar(modelo: str, url: str, trecho: str) -> None:
+    falso = ModeloFalso(RESPOSTA)
+    analisador = LangChainAnalyzer(modelo, False, criar_modelo=lambda p, n: falso, ollama_url=url)
+    with pytest.raises(AnaliseFalhou, match=trecho):
+        analisador.conferir()
+    assert falso.recebido == []
+
+
+def test_conferir_aceita_ollama_local_e_externo_liberado() -> None:
+    falso = ModeloFalso(RESPOSTA)
+    LangChainAnalyzer("ollama:qwen3:8b", False, criar_modelo=lambda p, n: falso).conferir()
+    LangChainAnalyzer("anthropic:x", True, criar_modelo=lambda p, n: falso).conferir()
+    assert falso.recebido == []

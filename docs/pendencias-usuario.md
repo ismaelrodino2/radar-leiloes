@@ -88,6 +88,62 @@ Eu não pude testar estas três coisas à noite (não tenho navegador de verdade
   - Se não aparecer: abra o "Agendador de Tarefas" do Windows e veja o resultado da tarefa do radar.
 - **d) Enquanto o SMTP não estiver configurado**, o radar não manda nada: cada e-mail vira um arquivo `.eml` em `dados/emails/`. Para ver um agora: `cd backend; uv run python -m radar email diario`. O comando diz onde gravou (`e-mail gravado em ...\emails\<arquivo>.eml`); abra com duplo clique (Outlook) ou arrastando para o navegador. Esses `.eml` têm o próprio marco: quando você ligar o SMTP, o primeiro e-mail de verdade cobre as últimas 24 horas, mesmo que você tenha gerado `.eml` antes.
 
+## Plano 9 (IA na matrícula)
+
+Eu não pude rodar a IA de verdade à noite: o Tesseract e o Ollama não estão instalados. Faça na ordem.
+
+**Antes de tudo:** hoje, com o seu caixa de R$ 20.000, nenhum imóvel passa na etapa 1. Então nenhuma matrícula foi baixada e o `ia analisar` não tem nada para ler. Ajuste o caixa ou o perfil (página do Radar, em Configurações) e rode `uv run python -m radar matriculas` antes do passo c.
+
+- [ ] **0) Atualizar o banco e reiniciar a API (obrigatório).** O banco ganhou a tabela das análises. Sem isso, a lista e o detalhe do Radar dão erro de banco.
+  ```powershell
+  cd backend; uv run python -m alembic upgrade head
+  ```
+  - Esperado: a última linha diz `Running upgrade 0008 -> 0009`.
+  - Depois feche a janela do `radar api` e abra de novo (`uv run python -m radar api`), e gere o build da extensão (`cd ..\extension; npm run build`) e recarregue-a em `chrome://extensions`.
+- [ ] **a) Preparar o OCR (escolha um dos dois).**
+  - **Opção 1, Tesseract no Windows:**
+    ```powershell
+    winget install UB-Mannheim.TesseractOCR
+    ```
+    Na instalação, marque o idioma **Portuguese** (em "Additional language data"). Depois, numa janela nova do PowerShell:
+    ```powershell
+    tesseract --list-langs
+    ```
+    - Esperado: a lista tem `por`.
+    - Se o Windows bloquear o `tesseract.exe` ou o comando não for achado: use a opção 2.
+  - **Opção 2, Tesseract no Docker** (o Docker já está instalado). Na raiz da worktree:
+    ```powershell
+    docker build -t radar-ocr docker/ocr
+    ```
+    Depois, no `.env`, troque a linha do OCR por:
+    ```
+    RADAR_OCR_COMANDO=docker run --rm -i radar-ocr tesseract
+    ```
+    - Esperado: o build termina sem erro (se a imagem já existe, ele termina rápido).
+- [ ] **b) Instalar o Ollama e baixar o modelo.**
+  ```powershell
+  winget install Ollama.Ollama
+  ```
+  Feche e abra o PowerShell (para ele achar o comando novo) e baixe o modelo:
+  ```powershell
+  ollama pull qwen3:8b
+  ```
+  - Esperado: o download do modelo (uns 5 GB) termina com "success".
+  - Para usar outro modelo, troque `RADAR_MODELO_IA` no `.env` (por exemplo `RADAR_MODELO_IA=ollama:outro-modelo`) e rode `ollama pull` dele.
+  - Se o `ia analisar` disser "Ollama fora do ar": abra o Ollama pelo menu Iniciar ou rode `ollama serve` numa janela separada.
+- [ ] **c) Ler uma matrícula e conferir no PDF.**
+  ```powershell
+  cd backend; uv run python -m radar ia analisar --limite 1
+  ```
+  - Esperado: uma linha com o número do imóvel e "lida em N s" (pode levar alguns minutos), e no fim "IA: 1 analisada, 0 com erro; ...".
+  - Se der erro: a linha mostra o motivo (OCR não achado, Ollama fora do ar). Corrija e rode de novo; o OCR já feito não é refeito.
+
+  Depois, com o número que apareceu:
+  ```powershell
+  uv run python -m radar ia ver NUMERO_DO_IMOVEL
+  ```
+  Abra o PDF da matrícula (fica na raiz da worktree, em `dados\caixa\matriculas\NUMERO_DO_IMOVEL.pdf`) e compare: os ônus, se foram cancelados e a data da certidão. Anote cada erro do modelo (ônus que faltou, ônus inventado, cancelamento errado, data errada). Essas anotações viram a base da avaliação do plano 10.
+
 ## Planos anteriores (ainda abertas)
 
 - [ ] Aprovar o servidor MCP numa sessão nova aberta na pasta da worktree (plano 4).

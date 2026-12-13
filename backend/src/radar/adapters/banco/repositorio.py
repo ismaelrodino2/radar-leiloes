@@ -6,10 +6,11 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.orm import Session
 
 from radar.adapters.banco.modelos import (
+    AnaliseModelo,
     AnotacaoModelo,
     ColetaModelo,
     ConfiguracaoModelo,
@@ -21,6 +22,7 @@ from radar.adapters.banco.modelos import (
     VisitaModelo,
 )
 from radar.core.achados import Achado, Fonte, ResultadoRegra
+from radar.core.analise import AnaliseEdital, AnaliseMatricula, Onus, RegistroAnalise, TipoOnus
 from radar.core.anotacoes import Anotacao, Ocupacao
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, VersaoCsv
 from radar.core.configuracao import Configuracao
@@ -715,6 +717,182 @@ def codigos_de_edital_visitados(sessao: Session) -> dict[str, str | None]:
         .order_by(VisitaModelo.visitada_em, VisitaModelo.id)
     )
     return {numero: codigo for numero, codigo in linhas}
+
+
+@dataclass(frozen=True)
+class DocumentoParaAnalise:
+    """O último download `baixado` de um documento, com o que a leitura por IA precisa."""
+
+    id: int
+    numero: str
+    tipo: TipoDocumento
+    arquivo: str | None
+    texto: str | None
+    confianca_ocr: float | None
+
+
+def documentos_para_analise(sessao: Session, numeros: Iterable[str]) -> list[DocumentoParaAnalise]:
+    """De cada imóvel pedido, a última matrícula e o último edital `baixados` (nessa ordem)."""
+    pedidos = set(numeros)
+    if not pedidos:
+        return []
+    modelos = sessao.scalars(
+        select(DocumentoModelo)
+        .where(
+            DocumentoModelo.numero.in_(pedidos),
+            DocumentoModelo.status == StatusDocumento.BAIXADO.value,
+        )
+        .order_by(DocumentoModelo.tentado_em, DocumentoModelo.id)
+    )
+    ultimos: dict[tuple[str, TipoDocumento], DocumentoParaAnalise] = {}
+    for m in modelos:
+        tipo = TipoDocumento(m.tipo)
+        ultimos[(m.numero, tipo)] = DocumentoParaAnalise(
+            m.id, m.numero, tipo, m.arquivo, m.texto, m.confianca_ocr
+        )
+    ordem = list(TipoDocumento)
+    return [ultimos[c] for c in sorted(ultimos, key=lambda c: (c[0], ordem.index(c[1])))]
+
+
+def gravar_texto_ocr(
+    sessao: Session, documento_id: int, texto: str, confianca: float | None
+) -> None:
+    """Guarda o texto do OCR no documento, para a próxima leitura não refazer o OCR."""
+    modelo = sessao.get(DocumentoModelo, documento_id)
+    if modelo is None:
+        raise ValueError(f"documento {documento_id} não existe")
+    modelo.texto = texto.replace("\x00", "")  # o Postgres não aceita NUL em texto
+    modelo.confianca_ocr = confianca
+    sessao.flush()
+
+
+def _analise_para_json(analise: AnaliseMatricula | AnaliseEdital | None) -> dict[str, Any] | None:
+    if analise is None:
+        return None
+    if isinstance(analise, AnaliseEdital):
+        ocupacao = analise.ocupacao.value if analise.ocupacao is not None else None
+        return {"ocupacao": ocupacao, "trecho": analise.trecho}
+    certidao = analise.data_certidao
+    return {
+        "onus": [
+            {
+                "tipo": o.tipo.value,
+                "ato": o.ato,
+                "cancelado": o.cancelado,
+                "trecho": o.trecho,
+                "trecho_cancelamento": o.trecho_cancelamento,
+            }
+            for o in analise.onus
+        ],
+        "fracao_ideal": analise.fracao_ideal,
+        "data_certidao": certidao.isoformat() if certidao is not None else None,
+    }
+
+
+def _analise_do_json(
+    tipo: TipoDocumento, dados: dict[str, Any] | None, modelo: str
+) -> AnaliseMatricula | AnaliseEdital | None:
+    if dados is None:
+        return None
+    if tipo is TipoDocumento.EDITAL:
+        ocupacao = dados.get("ocupacao")
+        return AnaliseEdital(
+            Ocupacao(ocupacao) if ocupacao is not None else None, dados.get("trecho"), modelo
+        )
+    certidao = dados.get("data_certidao")
+    return AnaliseMatricula(
+        onus=tuple(
+            Onus(
+                TipoOnus(o["tipo"]),
+                o.get("ato"),
+                bool(o["cancelado"]),
+                o["trecho"],
+                o.get("trecho_cancelamento"),
+            )
+            for o in dados.get("onus", [])
+        ),
+        fracao_ideal=dados.get("fracao_ideal"),
+        data_certidao=date.fromisoformat(certidao) if certidao is not None else None,
+        modelo=modelo,
+    )
+
+
+def gravar_analise(sessao: Session, registro: RegistroAnalise) -> int:
+    modelo = AnaliseModelo(
+        documento_id=registro.documento_id,
+        numero=registro.numero,
+        tipo=registro.tipo.value,
+        modelo=registro.modelo[:80],
+        criada_em=registro.criada_em,
+        ok=registro.ok,
+        resultado=_analise_para_json(registro.analise),
+        erro=registro.erro,
+        duracao_ms=registro.duracao_ms,
+        confianca_ocr=registro.confianca_ocr,
+    )
+    sessao.add(modelo)
+    sessao.flush()
+    return modelo.id
+
+
+def _registro_analise(m: AnaliseModelo, texto: str | None) -> RegistroAnalise:
+    tipo = TipoDocumento(m.tipo)
+    return RegistroAnalise(
+        documento_id=m.documento_id,
+        numero=m.numero,
+        tipo=tipo,
+        modelo=m.modelo,
+        criada_em=m.criada_em,
+        ok=m.ok,
+        analise=_analise_do_json(tipo, m.resultado, m.modelo),
+        texto=texto,
+        erro=m.erro,
+        duracao_ms=m.duracao_ms,
+        confianca_ocr=m.confianca_ocr,
+    )
+
+
+def _com_texto(*filtros: ColumnElement[bool]) -> Select[AnaliseModelo, str | None]:
+    return (
+        select(AnaliseModelo, DocumentoModelo.texto)
+        .join(DocumentoModelo, DocumentoModelo.id == AnaliseModelo.documento_id)
+        .where(*filtros)
+    )
+
+
+def ultimas_analises(sessao: Session) -> dict[str, dict[TipoDocumento, RegistroAnalise]]:
+    """Por imóvel e tipo de documento, a última análise `ok`, com o texto lido do documento."""
+    linhas = sessao.execute(
+        _com_texto(AnaliseModelo.ok.is_(True)).order_by(AnaliseModelo.criada_em, AnaliseModelo.id)
+    )
+    resultado: dict[str, dict[TipoDocumento, RegistroAnalise]] = {}
+    for m, texto in linhas:
+        registro = _registro_analise(m, texto)
+        resultado.setdefault(registro.numero, {})[registro.tipo] = registro
+    return resultado
+
+
+def analises_do_imovel(sessao: Session, numero: str) -> list[RegistroAnalise]:
+    """Todas as tentativas de análise de um imóvel, da mais nova para a mais velha."""
+    linhas = sessao.execute(
+        _com_texto(AnaliseModelo.numero == numero).order_by(
+            AnaliseModelo.criada_em.desc(), AnaliseModelo.id.desc()
+        )
+    )
+    return [_registro_analise(m, texto) for m, texto in linhas]
+
+
+def tentativas_de_analise(sessao: Session) -> dict[int, list[tuple[bool, str | None]]]:
+    """Por documento, cada tentativa de análise: (ok, erro)."""
+    linhas = sessao.execute(
+        select(AnaliseModelo.documento_id, AnaliseModelo.ok, AnaliseModelo.erro).order_by(
+            AnaliseModelo.criada_em, AnaliseModelo.id
+        )
+    )
+    resultado: dict[int, list[tuple[bool, str | None]]] = {}
+    for documento_id, ok, erro in linhas:
+        resultado.setdefault(documento_id, []).append((ok, erro))
+    return resultado
 
 
 def status_matriculas(sessao: Session) -> dict[str, StatusDocumento]:

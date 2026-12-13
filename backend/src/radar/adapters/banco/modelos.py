@@ -8,6 +8,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     Numeric,
@@ -149,8 +150,29 @@ class DocumentoModelo(Base):
     tentado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status_http: Mapped[int | None] = mapped_column(Integer)
     erro: Mapped[str | None] = mapped_column(Text)
+    # Na matrícula, o texto do OCR (guardado para não refazer); no edital, o texto do PDF.
     texto: Mapped[str | None] = mapped_column(Text)
     dados: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # 0 a 100, só quando `texto` veio do OCR.
+    confianca_ocr: Mapped[float | None] = mapped_column(Float)
+
+
+class AnaliseModelo(Base):
+    """Cada tentativa de ler uma matrícula ou um edital com IA (com o resultado ou o erro)."""
+
+    __tablename__ = "analises"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    documento_id: Mapped[int] = mapped_column(ForeignKey("documentos.id"))
+    numero: Mapped[str] = mapped_column(ForeignKey("imoveis.numero"), index=True)
+    tipo: Mapped[str] = mapped_column(String(10))
+    modelo: Mapped[str] = mapped_column(String(80))
+    criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ok: Mapped[bool] = mapped_column(Boolean)
+    resultado: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    erro: Mapped[str | None] = mapped_column(Text)
+    duracao_ms: Mapped[int] = mapped_column(Integer)
+    confianca_ocr: Mapped[float | None] = mapped_column(Float)
 
 
 class AnotacaoModelo(Base):

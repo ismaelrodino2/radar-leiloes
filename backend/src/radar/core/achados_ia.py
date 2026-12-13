@@ -55,7 +55,8 @@ def _nota_do_onus(onus: Onus) -> str:
     return f"{onus.ato}: {nome}" if onus.ato else nome
 
 
-def _cancelamento_confere(onus: Onus, texto_ocr: str) -> bool:
+def cancelamento_confere(onus: Onus, texto_ocr: str) -> bool:
+    """O trecho do cancelamento existe no texto e fala mesmo em cancelamento?"""
     cancelamento = onus.trecho_cancelamento
     return (
         cancelamento is not None
@@ -75,7 +76,7 @@ def _achado_gravame(analise: AnaliseMatricula, texto_ocr: str) -> Achado:
         elif not onus.cancelado:
             ativos.append(_nota_do_onus(onus))
             continue
-        elif not _cancelamento_confere(onus, texto_ocr):
+        elif not cancelamento_confere(onus, texto_ocr):
             nota = _NOTA_SEM_CANCELAMENTO
         else:
             continue

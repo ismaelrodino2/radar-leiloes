@@ -5,7 +5,7 @@ import { ErroApi } from "../../src/api"
 import { MENSAGEM_DINHEIRO } from "../../src/radar/dinheiro"
 import { Detalhe } from "../../src/radar/telas/Detalhe"
 import { apiFalsa } from "./apiFalsa"
-import { DETALHE } from "./dados"
+import { DETALHE, DETALHE_COM_IA } from "./dados"
 
 const NUMERO = "1000000000001"
 
@@ -47,8 +47,8 @@ describe("Detalhe", () => {
       ...DETALHE,
       estado: "red_flag" as const,
       red_flags: [ocupado],
-      achados: [
-        DETALHE.achados[0]!,
+      achados_por_fonte: [
+        DETALHE.achados_por_fonte[0]!,
         { ...ocupado, resultado: "achou" as const, ligada: true },
       ],
     }
@@ -59,6 +59,37 @@ describe("Detalhe", () => {
       .getByText("anotação de 12/12/2026")
       .closest("tr") as HTMLElement
     expect(within(linha).getByText("red flag")).toHaveClass("text-destructive")
+  })
+
+  it("mostra a fonte da IA e a data da certidão", async () => {
+    render(<Detalhe numero="1" api={apiFalsa({ detalhe: DETALHE_COM_IA })} />)
+    expect(await screen.findByText(/matrícula, lida por IA/)).toBeInTheDocument()
+    expect(screen.getByText(/certidão de 28\/08\/2026/)).toBeInTheDocument()
+    expect(screen.getByText(/confira no PDF/)).toBeInTheDocument()
+    expect(screen.getByText(/ollama:qwen3:8b/)).toBeInTheDocument()
+  })
+
+  it("página sem gravame e matrícula lida por IA com penhora aparecem lado a lado", async () => {
+    const penhora = { regra: "gravame" as const, fonte: "matrícula, lida por IA", nota: "R-4: penhora" }
+    const detalhe = {
+      ...DETALHE_COM_IA,
+      estado: "red_flag" as const,
+      red_flags: [penhora],
+      achados_por_fonte: [DETALHE.achados_por_fonte[0]!, { ...penhora, resultado: "achou" as const, ligada: true }],
+    }
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
+    const regras = within(await screen.findByRole("region", { name: "Regras" }))
+    const pagina = regras.getByText("página da Caixa").closest("tr") as HTMLElement
+    expect(within(pagina).getByText("passou")).toBeInTheDocument()
+    expect(within(pagina).queryByText("red flag")).toBeNull()
+    const ia = regras.getByText("R-4: penhora").closest("tr") as HTMLElement
+    expect(within(ia).getByText("matrícula, lida por IA")).toBeInTheDocument()
+    expect(within(ia).getByText("confira no PDF")).toBeInTheDocument()
+    expect(within(ia).getByText("achou")).toBeInTheDocument()
+    expect(within(ia).getByText("red flag")).toHaveClass("text-destructive")
+    // A red flag do topo também lembra de conferir no PDF.
+    expect(screen.getByText("red flag: gravame").closest("li")).toHaveTextContent("confira no PDF")
+    expect(screen.queryByText(/^verificado$/i)).toBeNull()
   })
 
   it("edital: campo vazio diz que não achou e o site ganha https", async () => {

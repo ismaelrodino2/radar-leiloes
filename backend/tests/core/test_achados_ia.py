@@ -3,9 +3,12 @@ from radar.core.achados_ia import achados_da_matricula, achados_do_edital, trech
 from radar.core.analise import AnaliseEdital, AnaliseMatricula, Onus, TipoOnus
 from radar.core.anotacoes import Ocupacao
 from radar.core.regras import Regra
-from tests.ia_exemplos import EDITAL_OCUPADO, MATRICULA_COM_PENHORA, MATRICULA_PENHORA_CANCELADA
-
-TRECHO_PENHORA = "R-4 PENHORA. Penhora do imóvel em ação de execução"
+from tests.ia_exemplos import (
+    EDITAL_OCUPADO,
+    MATRICULA_COM_PENHORA,
+    MATRICULA_PENHORA_CANCELADA,
+    TRECHO_PENHORA,
+)
 
 
 def _analise(*onus: Onus, fracao: bool | None = None) -> AnaliseMatricula:

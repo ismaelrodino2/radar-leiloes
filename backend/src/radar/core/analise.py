@@ -1,10 +1,11 @@
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
 
 from radar.core.anotacoes import Ocupacao
+from radar.core.documentos import TipoDocumento
 
 
 class AnaliseFalhou(Exception):
@@ -66,6 +67,30 @@ class AnaliseEdital:
 
 
 class DocumentAnalyzer(Protocol):
+    @property
+    def modelo(self) -> str:
+        """Nome do modelo ("provedor:modelo"), para registrar quem leu o documento."""
+        ...
+
     def analisar_matricula(self, texto: str) -> AnaliseMatricula: ...
 
     def analisar_edital(self, texto: str) -> AnaliseEdital: ...
+
+
+@dataclass(frozen=True)
+class RegistroAnalise:
+    """Uma tentativa de ler um documento com IA (mesmos campos da tabela `analises`)."""
+
+    documento_id: int
+    numero: str
+    tipo: TipoDocumento
+    modelo: str
+    criada_em: datetime
+    ok: bool
+    # Só com `ok`; o tipo bate com `tipo` (matrícula ou edital).
+    analise: AnaliseMatricula | AnaliseEdital | None
+    # O texto lido do documento (OCR ou texto do PDF), para conferir os trechos citados.
+    texto: str | None
+    erro: str | None
+    duracao_ms: int
+    confianca_ocr: float | None = None

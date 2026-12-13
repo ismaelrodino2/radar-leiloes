@@ -73,6 +73,16 @@ export function rotuloMotivo(motivo: string): string {
   return motivo in REGRAS ? REGRAS[motivo as Regra] : motivo
 }
 
+/** Fonte lida por IA vem sempre com o lembrete de conferir o documento: o modelo pode errar. */
+const AVISOS_DA_FONTE: Record<string, string> = {
+  "matrícula, lida por IA": "confira no PDF",
+  "edital, lido por IA": "confira no edital",
+}
+
+export function avisoDaFonte(fonte: string): string | null {
+  return AVISOS_DA_FONTE[fonte] ?? null
+}
+
 /** "anotação sua (anotação de 12/12/2026)": de onde veio um achado, com a nota se houver. */
 export function origemDoAchado(fonte: string, nota: string | null): string {
   return nota ? `${fonte} (${nota})` : fonte
