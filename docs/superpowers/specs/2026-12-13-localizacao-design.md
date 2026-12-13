@@ -160,7 +160,7 @@ Duas regras novas, no mesmo modelo de switch da seção 8.3 da spec do produto (
 
 ### 6.6 Calibração com lugares de referência **[proposta]**
 
-Os limites da seção 6.4 são chute educado. Antes de ligar a nota na tela, o autor escreve de 6 a 10 endereços que ele conhece em `dados/localizacao/referencias.toml`, fora do git, porque são pessoais. Cada endereço vai com o que ele acha do lugar: `bom`, `medio` ou `ruim`. Por exemplo: um no Menino Deus, um na Farrapos, um na Cristóvão Colombo, um na Independência, um na Restinga, um no centro de Viamão um em Gramado e um em Santa Cruz do Sul (cidades procuradas).
+Os limites da seção 6.4 são chute educado. Antes de ligar a nota na tela, o autor escreve de 6 a 10 endereços que ele conhece em `dados/localizacao/referencias.toml`, fora do git, porque são pessoais. Cada endereço vai com o que ele acha do lugar: `bom`, `medio` ou `ruim`. Por exemplo: um no Menino Deus, um na Farrapos, um na Cristóvão Colombo, um na Independência, um na Restinga, um no centro de Viamão, um em Gramado e um em Santa Cruz do Sul (cidades procuradas).
 
 O `radar mapas calibrar` mostra os sinais e a nota de cada um. **Critério de pronto:** todo `bom` tem nota maior que todo `ruim`, e nenhum `bom` fica abaixo do limite. Se não bater, o autor ajusta os limites, e os números finais viram o padrão. O arquivo de exemplo versionado (`referencias.exemplo.toml`) usa endereços públicos neutros, como a prefeitura e a praça central.
 
