@@ -48,6 +48,9 @@ def renderizar_paginas(caminho: Path, dpi: int = 300) -> list[bytes]:
 
 
 def _ler_tsv(tsv: str) -> tuple[str, list[float]]:
+    """Texto da página e a confiança de cada palavra. Linhas do mesmo parágrafo ficam separadas
+    por uma quebra; outro parágrafo ou bloco começa depois de uma linha em branco (como os atos
+    da matrícula)."""
     linhas: dict[tuple[str, str, str], list[str]] = {}
     confiancas: list[float] = []
     for bruta in tsv.splitlines()[1:]:
@@ -63,7 +66,14 @@ def _ler_tsv(tsv: str) -> tuple[str, list[float]]:
             continue
         confiancas.append(conf)
         linhas.setdefault((colunas[2], colunas[3], colunas[4]), []).append(palavra)
-    return "\n".join(" ".join(p) for p in linhas.values()), confiancas
+    partes: list[str] = []
+    anterior: tuple[str, str] | None = None
+    for (bloco, paragrafo, _), palavras in linhas.items():
+        if anterior is not None:
+            partes.append("\n" if anterior == (bloco, paragrafo) else "\n\n")
+        partes.append(" ".join(palavras))
+        anterior = (bloco, paragrafo)
+    return "".join(partes), confiancas
 
 
 class OcrTesseract:

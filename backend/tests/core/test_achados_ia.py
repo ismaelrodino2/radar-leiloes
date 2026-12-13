@@ -10,6 +10,7 @@ from radar.core.achados_ia import (
     achados_ia_que_contam,
     data_certidao_conferida,
     data_confere,
+    recortar_edital,
     trecho_confere,
 )
 from radar.core.analise import AnaliseEdital, AnaliseMatricula, Onus, TipoOnus
@@ -468,3 +469,44 @@ def test_imovel_avaliado_combina_so_o_que_conta_e_mostra_tudo_por_fonte() -> Non
     sem_nota = replace(avaliado(), achados_ia=(EDITAL_NAO_VERIFICADO,))
     assert Regra.OCUPADO not in sem_nota.achados
     assert EDITAL_NAO_VERIFICADO in sem_nota.achados_por_fonte
+
+
+# R18: o modelo lê só a parte do edital em volta do número do imóvel.
+def _enchimento(n: int) -> str:
+    return ("Cláusula de exemplo sem número algum. " * (n // 38 + 1))[:n]
+
+
+def test_edital_curto_vai_inteiro() -> None:
+    assert recortar_edital(EDITAL_OCUPADO_LONGO, NUMERO) == EDITAL_OCUPADO_LONGO
+
+
+def test_edital_longo_e_recortado_em_volta_do_numero() -> None:
+    meio = "LOTE 7: imóvel nº 1.000.0000000-01, ocupado."
+    texto = _enchimento(5000) + meio + _enchimento(5000)
+    recorte = recortar_edital(texto, NUMERO)
+    assert recorte is not None and meio in recorte
+    inicio = texto.index(meio)
+    numero_em = texto.index("1.000.0000000-01")
+    assert recorte == texto[numero_em - 3000 : numero_em + len("1.000.0000000-01") + 3000]
+    assert inicio > 3000 and len(recorte) < len(texto)
+
+
+def test_duas_ocorrencias_longe_viram_dois_pedacos_em_ordem() -> None:
+    primeira, segunda = "imóvel nº 1000000000001 (lote 1)", "de novo o 01000000000001 (anexo)"
+    texto = primeira + _enchimento(9000) + segunda + _enchimento(9000)
+    recorte = recortar_edital(texto, NUMERO)
+    assert recorte is not None
+    assert recorte.index(primeira) < recorte.index(segunda)
+    assert len(recorte) < len(texto)
+
+
+def test_ocorrencias_perto_se_juntam_num_pedaco_so() -> None:
+    texto = _enchimento(4000) + "nº 1000000000001 e de novo nº 1000000000001" + _enchimento(4000)
+    recorte = recortar_edital(texto, NUMERO)
+    assert recorte is not None and recorte in texto
+
+
+def test_edital_sem_o_numero_nao_tem_recorte() -> None:
+    assert recortar_edital(EDITAL_DOIS_LOTES, "1000000000009") is None
+    # Só os mesmos dígitos no meio de outro número não contam.
+    assert recortar_edital(EDITAL_OCUPADO_LONGO, "100000000000") is None

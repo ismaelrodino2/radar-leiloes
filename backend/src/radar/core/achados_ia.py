@@ -273,6 +273,34 @@ def ocupacao_confere(ocupacao: Ocupacao, trecho: str) -> bool:
     return _DESOCUPADO.search(colapsado) is not None
 
 
+# O modelo lê do edital só as janelas em volta do número do imóvel (um edital de muitos lotes
+# não cabe no contexto e confunde o modelo).
+JANELA_DO_EDITAL = 3000
+_SEPARADOR_DE_RECORTES = "\n\n[...]\n\n"
+
+
+def recortar_edital(texto: str, numero: str) -> str | None:
+    """As janelas de `JANELA_DO_EDITAL` caracteres antes e depois de cada ocorrência do número
+    do imóvel (só os dígitos, sem zeros à esquerda, como em `numero_perto_do_trecho`), unidas
+    quando se encostam, na ordem do texto; None se o número não aparece."""
+    alvo = _so_digitos(numero)
+    if not alvo:
+        return None
+    janelas: list[list[int]] = []
+    for achado in _NUMERO_NO_TEXTO.finditer(texto):
+        if _so_digitos(achado.group()) != alvo:
+            continue
+        inicio = max(0, achado.start() - JANELA_DO_EDITAL)
+        fim = min(len(texto), achado.end() + JANELA_DO_EDITAL)
+        if janelas and inicio <= janelas[-1][1]:
+            janelas[-1][1] = max(janelas[-1][1], fim)
+        else:
+            janelas.append([inicio, fim])
+    if not janelas:
+        return None
+    return _SEPARADOR_DE_RECORTES.join(texto[inicio:fim] for inicio, fim in janelas)
+
+
 def problema_do_edital(analise: AnaliseEdital, texto: str, numero: str) -> str | None:
     """Por que a ocupação lida no edital não pode ser verificada; None se o trecho existe no
     texto (anonimizado, se o modelo leu assim), diz o que o modelo afirma e fica perto do número

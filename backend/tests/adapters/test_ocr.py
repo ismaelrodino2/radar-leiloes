@@ -36,6 +36,28 @@ def test_le_tsv_por_linha_e_media_de_confianca(tmp_path: Path) -> None:
     assert tempos == [120, 120]
 
 
+TSV_PARAGRAFOS = (
+    TSV.splitlines()[0] + "\n"
+    "5\t1\t1\t1\t1\t1\t0\t0\t1\t1\t90\tR-1\n"
+    "5\t1\t1\t1\t1\t2\t0\t0\t1\t1\t90\tCOMPRA\n"
+    "5\t1\t1\t1\t2\t1\t0\t0\t1\t1\t90\tE\n"
+    "5\t1\t1\t2\t1\t1\t0\t0\t1\t1\t90\tR-2\n"
+    "5\t1\t2\t1\t1\t1\t0\t0\t1\t1\t90\tAV-3\n"
+    "5\t1\t2\t1\t2\t1\t0\t0\t1\t1\t90\tCONSOLIDAÇÃO\n"
+)
+
+
+def test_paragrafos_e_blocos_ficam_separados_por_linha_em_branco(tmp_path: Path) -> None:
+    def executar(cmd, **k):  # type: ignore[no-untyped-def]
+        return subprocess.CompletedProcess(cmd, 0, TSV_PARAGRAFOS.encode("utf-8"), b"")
+
+    r = OcrTesseract(["tesseract"], renderizar=lambda c: [b"x"], executar=executar).ler_pdf(
+        tmp_path / "m.pdf"
+    )
+    # Linhas do mesmo parágrafo: uma quebra; outro parágrafo ou bloco: linha em branco.
+    assert r.paginas == ("R-1 COMPRA\nE\n\nR-2\n\nAV-3\nCONSOLIDAÇÃO",)
+
+
 def test_pagina_sem_palavras_fica_vazia_e_sem_confianca(tmp_path: Path) -> None:
     cab = TSV.splitlines()[0] + "\n"
 
