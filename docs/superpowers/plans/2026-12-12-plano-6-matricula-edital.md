@@ -87,7 +87,7 @@ backend/
 ```python
 # test_documentos.py
 def test_url_da_matricula_completa_com_zeros():
-    assert url_matricula("RS", "10007591") == "https://venda-imoveis.caixa.gov.br/editais/matricula/RS/0000010007591.pdf"
+    assert url_matricula("RS", "10000001") == "https://venda-imoveis.caixa.gov.br/editais/matricula/RS/0000010000001.pdf"
 
 def test_url_do_edital():
     assert url_edital("EL00000000CPAEX") == "https://venda-imoveis.caixa.gov.br/editais/EL00000000CPAEX.PDF"
