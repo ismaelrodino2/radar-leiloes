@@ -59,7 +59,7 @@ function Observacoes({ item }: { item: ItemImovel }) {
 
 /** A nota que a API mandou; vermelho só quando ela é fraca (é risco). */
 function NotaLocalizacao({ item }: { item: ItemImovel }) {
-  if (item.nota_localizacao === null) return <span className="text-xs text-muted-foreground">não medida</span>
+  if (item.nota_localizacao === null) return <span className="text-xs text-muted-foreground">sem nota</span>
   return (
     <div>
       <div className={cn("tabular-nums", item.localizacao_fraca && "font-medium text-destructive")}>

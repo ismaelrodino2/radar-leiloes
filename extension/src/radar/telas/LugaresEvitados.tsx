@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { ErroApi } from "../../api"
 import { Button } from "@/components/ui/button"
 import type { ApiPagina, LugarEvitado } from "../api"
 import { mensagemDe, Secao } from "../componentes"
@@ -27,11 +28,15 @@ export function LugaresEvitados({ api }: { api: ApiPagina }) {
   async function remover(id: number) {
     try {
       await api.removerLugarEvitado(id)
-      setLugares((l) => (l === null ? l : l.filter((lugar) => lugar.id !== id)))
-      setAviso("")
     } catch (e) {
-      setAviso(mensagemDe(e))
+      // 404: já tinha saído (outra aba, "desfazer"); a linha some do mesmo jeito.
+      if (!(e instanceof ErroApi && e.status === 404)) {
+        setAviso(mensagemDe(e))
+        return
+      }
     }
+    setLugares((l) => (l === null ? l : l.filter((lugar) => lugar.id !== id)))
+    setAviso("")
   }
 
   return (

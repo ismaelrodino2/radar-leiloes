@@ -8,12 +8,14 @@ interface Props {
   localizacao: LocalizacaoDetalhe
   /** Bairro do imóvel, como veio do CSV; vazio esconde o "nunca mais este bairro". */
   bairro: string
+  /** Um "nunca mais" em andamento: os botões ficam desligados. */
+  ocupado?: boolean
   /** `null` = a cidade inteira. */
   aoEvitar: (bairro: string | null) => void
 }
 
 /** A nota aberta, sinal por sinal (spec da localização, 6.7). Só mostra o que a API devolve. */
-export function Localizacao({ localizacao: loc, bairro, aoEvitar }: Props) {
+export function Localizacao({ localizacao: loc, bairro, ocupado = false, aoEvitar }: Props) {
   const medida = loc.nota !== null
   return (
     <Secao titulo="Localização">
@@ -43,11 +45,11 @@ export function Localizacao({ localizacao: loc, bairro, aoEvitar }: Props) {
         {medida && <p className="text-muted-foreground">{loc.texto_precisao}</p>}
         <div className="flex flex-wrap gap-2">
           {bairro.trim() !== "" && (
-            <Button variant="outline" size="sm" onClick={() => aoEvitar(bairro)}>
+            <Button variant="outline" size="sm" disabled={ocupado} onClick={() => aoEvitar(bairro)}>
               nunca mais este bairro
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => aoEvitar(null)}>
+          <Button variant="outline" size="sm" disabled={ocupado} onClick={() => aoEvitar(null)}>
             nunca mais esta cidade
           </Button>
         </div>

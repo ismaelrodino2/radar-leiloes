@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
+import { ErroApi } from "../../src/api"
 import type { Configuracao, LugarEvitado } from "../../src/radar/api"
 import { Configuracoes } from "../../src/radar/telas/Configuracoes"
 import { apiFalsa } from "./apiFalsa"
@@ -75,5 +76,31 @@ describe("Configurações da localização", () => {
     render(<Configuracoes api={api} esperaMs={0} />)
     await userEvent.click(await screen.findByRole("button", { name: "Salvar" }))
     expect(await screen.findByLabelText("Vila: dentro de vila")).toHaveAccessibleDescription("deve ser no máximo 5")
+  })
+
+  it("lugar que já tinha sido removido em outra aba sai da lista", async () => {
+    const api = apiFalsa({
+      configuracao: CONFIG,
+      simulacao: { passam: 1, total: 2 },
+      lugares: LUGARES,
+      erroRemover: new ErroApi("lugar não está na lista", 404),
+    })
+    render(<Configuracoes api={api} esperaMs={0} />)
+    const secao = within(await screen.findByRole("region", { name: "Lugares que você evita" }))
+    await userEvent.click((await secao.findAllByRole("button", { name: "remover" }))[0]!)
+    expect(secao.queryByText("Cidade Inventada (cidade inteira)")).toBeNull()
+  })
+
+  it("erro da nota sem faixa (cidade procurada negativa) aparece na seção da nota", async () => {
+    const api = apiFalsa({
+      configuracao: CONFIG,
+      simulacao: { passam: 1, total: 2 },
+      erroSalvar: { campo: "localizacao", mensagem: "a cidade procurada nunca tira ponto (use 0 ou mais)" },
+    })
+    render(<Configuracoes api={api} esperaMs={0} />)
+    await userEvent.click(await screen.findByRole("button", { name: "Salvar" }))
+    const secao = within(screen.getByRole("region", { name: "Nota de localização" }))
+    expect(await secao.findByText(/a cidade procurada nunca tira ponto/)).toBeInTheDocument()
+    expect(screen.getAllByText(/a cidade procurada nunca tira ponto/)).toHaveLength(1)
   })
 })

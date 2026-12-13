@@ -110,4 +110,30 @@ describe("Localização no detalhe", () => {
     await new Promise((r) => setTimeout(r, 60))
     expect(screen.queryByRole("status")).toBeNull()
   })
+
+  it("nunca mais gravado com a releitura falhando ainda oferece desfazer", async () => {
+    const api = apiFalsa({ detalhe: DETALHE, lugarEvitado: BAIRRO })
+    render(<Detalhe numero={NUMERO} api={api} duracaoToastMs={60_000} />)
+    const botao = (await bloco()).getByRole("button", { name: "nunca mais este bairro" })
+    api.detalhar.mockRejectedValueOnce(new ErroApi("servidor do radar fora do ar"))
+    await userEvent.click(botao)
+    const toast = await screen.findByRole("status")
+    expect(within(toast).getByRole("button", { name: "desfazer" })).toBeInTheDocument()
+    expect(await screen.findByText("servidor do radar fora do ar")).toBeInTheDocument()
+  })
+
+  it("clique duplo no nunca mais grava uma vez só", async () => {
+    const api = apiFalsa({ detalhe: DETALHE, lugarEvitado: BAIRRO })
+    // A gravação fica pendente enquanto o segundo clique chega.
+    let terminar: (l: LugarEvitado) => void = () => {}
+    api.evitarLugar.mockImplementation(() => new Promise<LugarEvitado>((r) => (terminar = r)))
+    render(<Detalhe numero={NUMERO} api={api} duracaoToastMs={60_000} />)
+    const botao = (await bloco()).getByRole("button", { name: "nunca mais este bairro" })
+    await userEvent.dblClick(botao)
+    expect(botao).toBeDisabled()
+    terminar(BAIRRO)
+    await screen.findByRole("status")
+    expect(api.evitarLugar).toHaveBeenCalledTimes(1)
+    expect(botao).toBeEnabled()
+  })
 })

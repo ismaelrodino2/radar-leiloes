@@ -59,9 +59,11 @@ const CAMINHOS = [
   ...CAMPOS_REGRAS.map(([c]) => `regras.${c}`),
   "regras.ligadas",
   "regras.perfil",
-  "localizacao.limite",
-  "localizacao.pontos",
+  "localizacao",
 ]
+
+/** Erros da nota que não são de uma faixa só (ex.: a cidade procurada com ponto negativo). */
+const CAMINHOS_DA_NOTA = new Set(["localizacao", "localizacao.pontos"])
 
 export const MENSAGEM_INTEIRO = "use um número inteiro (ex.: -2)"
 
@@ -451,6 +453,10 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
             (v) => mudarNota((n) => ({ ...n, limite: v })),
             "nota igual ou abaixo disto é localização fraca",
           )}
+          <MensagensDoCampo
+            id="localizacao-erro"
+            erros={erros.filter((e) => CAMINHOS_DA_NOTA.has(e.campo))}
+          />
           {sinais.map((sinal) => (
             <fieldset key={sinal} className="space-y-2">
               <legend className="text-sm font-medium">{sinal}</legend>

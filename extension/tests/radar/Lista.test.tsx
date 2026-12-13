@@ -33,12 +33,12 @@ describe("Lista", () => {
     expect(linha.getByText("provisória")).toBeInTheDocument()
   })
 
-  it("coluna Localização: nota boa sem vermelho, e sem nota diz não medida", async () => {
+  it("coluna Localização: nota boa sem vermelho, e sem nota diz sem nota", async () => {
     const bom = { ...ITEM, nota_localizacao: 1 }
     render(<Lista api={apiFalsa({ imoveis: [bom, ITEM_FOLGA] })} />)
     expect(await screen.findByText("+1")).not.toHaveClass("text-destructive")
     expect(screen.queryByText("provisória")).toBeNull()
-    expect(screen.getByText("não medida")).toBeInTheDocument()
+    expect(screen.getByText("sem nota")).toBeInTheDocument()
   })
 
   it("leilão SFI mostra lance mínimo com o aviso", async () => {
