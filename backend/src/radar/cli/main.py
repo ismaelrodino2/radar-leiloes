@@ -56,6 +56,7 @@ from radar.core.textos import (
 )
 from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado
 from radar.servicos.coleta import ColetaAdiada, executar_coleta
+from radar.servicos.documentos import ResumoDocumentos, baixar_matriculas_pendentes
 from radar.servicos.verificacao import reprocessar_visitas
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[3]
@@ -63,9 +64,7 @@ CONFIG_PADRAO = RAIZ_BACKEND / "preferencias.toml"
 DADOS_PADRAO = RAIZ_BACKEND.parent / "dados"
 
 # Ligar ou desligar estas regras só muda o estado de quem a extensão já visitou (etapa 2).
-REGRAS_SO_NOS_VISITADOS = frozenset(
-    {Regra.GRAVAME, Regra.CONDOMINIO_TRIBUTOS, Regra.MATRICULA_INDISPONIVEL}
-)
+REGRAS_SO_NOS_VISITADOS = frozenset({Regra.GRAVAME, Regra.CONDOMINIO_TRIBUTOS})
 # Nenhuma etapa verifica esta regra ainda; ligar ou desligar não muda nada.
 REGRAS_AINDA_NAO_AVALIADAS = frozenset({Regra.OCUPADO})
 
@@ -236,6 +235,50 @@ def coletar(
             f"{relatorio.duplicados} números de imóvel repetidos no CSV; ficou a primeira linha."
         )
     if registro.resultado == ResultadoColeta.FALHA:
+        raise typer.Exit(code=1)
+    if arquivo is not None:
+        console.print(
+            "Com --arquivo não acesso a rede: rode `radar matriculas` para baixar as matrículas."
+        )
+        return
+    with _erros_de_banco(prefixo):
+        with fabrica() as sessao:
+            tem_configuracao = ler_configuracao(sessao) is not None
+        if tem_configuracao:
+            _baixar_matriculas(fabrica, dados_dir, agora, 20, console)
+
+
+def _imprimir_resumo_matriculas(resumo: ResumoDocumentos, console: Console) -> None:
+    console.print(
+        f"Matrículas: {resumo.baixados} baixadas, {resumo.indisponiveis} indisponível, "
+        f"{resumo.erros} com erro; {resumo.pendentes} pendentes."
+    )
+    if resumo.parou_por_bloqueio:
+        console.print("Parou: possível bloqueio anti-robô.")
+
+
+def _baixar_matriculas(
+    fabrica: sessionmaker[Session], dados_dir: Path, agora: datetime, limite: int, console: Console
+) -> ResumoDocumentos:
+    with criar_cliente() as cliente:
+        resumo = baixar_matriculas_pendentes(fabrica, cliente, dados_dir, agora, limite)
+    _imprimir_resumo_matriculas(resumo, console)
+    return resumo
+
+
+@app.command()
+def matriculas(
+    limite: Annotated[int, typer.Option(min=1, help="Máximo de matrículas desta execução.")] = 20,
+    dados_dir: Annotated[Path, typer.Option(help="Pasta dos dados coletados.")] = DADOS_PADRAO,
+) -> None:
+    """Baixa a matrícula (PDF) dos imóveis que passam na etapa 1 e ainda não a têm."""
+    console = Console(soft_wrap=True)
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica() as sessao:
+            _exigir_configuracao(sessao)
+        resumo = _baixar_matriculas(fabrica, dados_dir, datetime.now(UTC), limite, console)
+    if resumo.parou_por_bloqueio:
         raise typer.Exit(code=1)
 
 

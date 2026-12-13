@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
@@ -7,6 +7,7 @@ from enum import StrEnum
 from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra, combinar
 from radar.core.caixa import CaixaNecessario, calcular_caixa_necessario
 from radar.core.descricao import ler_descricao
+from radar.core.documentos import StatusDocumento
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Regra
@@ -70,11 +71,21 @@ def _achados_csv(
     return achados
 
 
+def _achado_matricula(status: StatusDocumento | None) -> Achado | None:
+    """Só o 404 prova que a matrícula não existe; erro de rede não gera achado."""
+    if status is StatusDocumento.INDISPONIVEL:
+        return Achado(Regra.MATRICULA_INDISPONIVEL, ResultadoRegra.ACHOU, Fonte.DOWNLOAD)
+    if status is StatusDocumento.BAIXADO:
+        return Achado(Regra.MATRICULA_INDISPONIVEL, ResultadoRegra.PASSOU, Fonte.DOWNLOAD)
+    return None
+
+
 def aplicar_etapa1(
     imoveis: Iterable[Imovel],
     preferencias: Preferencias,
     custos: ParametrosCusto,
     regras: ConfiguracaoRegras,
+    status_matricula: Mapping[str, StatusDocumento] | None = None,
 ) -> list[ResultadoEtapa1]:
     cidades = {normalizar_texto(c) for c in preferencias.cidades}
     limite = preferencias.caixa_disponivel * (1 + regras.folga_caixa_percentual / 100)
@@ -94,6 +105,9 @@ def aplicar_etapa1(
             motivos.append(MotivoReprovacao.CAIXA)
 
         achados = _achados_csv(imovel, preferencias, descricao.menciona_fracao)
+        da_matricula = _achado_matricula((status_matricula or {}).get(imovel.numero))
+        if da_matricula is not None:
+            achados.append(da_matricula)
         motivos.extend(
             a.regra
             for a in sorted(achados, key=lambda a: list(Regra).index(a.regra))

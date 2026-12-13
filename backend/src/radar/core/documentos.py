@@ -1,7 +1,9 @@
 """Documentos da Caixa (matrícula e edital): endereços, status e regra de nova tentativa."""
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import Any
 
 _BASE = "https://venda-imoveis.caixa.gov.br/editais"
 _ESPERA_ERRO = timedelta(hours=24)
@@ -17,6 +19,24 @@ class StatusDocumento(StrEnum):
     BAIXADO = "baixado"
     INDISPONIVEL = "indisponivel"
     ERRO = "erro"
+
+
+@dataclass(frozen=True)
+class RegistroDocumento:
+    """Uma tentativa de baixar um documento (mesmos campos da tabela `documentos`)."""
+
+    numero: str
+    tipo: TipoDocumento
+    url: str
+    status: StatusDocumento
+    tentado_em: datetime
+    codigo: str | None = None
+    arquivo: str | None = None
+    tamanho: int | None = None
+    status_http: int | None = None
+    erro: str | None = None
+    texto: str | None = None
+    dados: dict[str, Any] | None = None
 
 
 def url_matricula(uf: str, numero: str) -> str:

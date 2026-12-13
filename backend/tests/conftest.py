@@ -52,8 +52,8 @@ def fabrica(engine: Engine) -> sessionmaker[Session]:
     with engine.begin() as conexao:
         conexao.execute(
             text(
-                "TRUNCATE visitas, historico_imoveis, imoveis, versoes_csv, coletas, configuracao "
-                "RESTART IDENTITY CASCADE"
+                "TRUNCATE documentos, visitas, historico_imoveis, imoveis, versoes_csv, coletas, "
+                "configuracao RESTART IDENTITY CASCADE"
             )
         )
     return criar_fabrica(engine)

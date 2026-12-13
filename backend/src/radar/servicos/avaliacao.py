@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from radar.adapters.banco.repositorio import (
     imoveis_ativos,
     imoveis_fora_da_lista,
+    status_matriculas,
     ultima_versao,
     ultimas_mudancas,
     ultimas_verificacoes,
@@ -31,7 +32,11 @@ def avaliar_ativos(sessao: Session, configuracao: Configuracao) -> Avaliacao | N
     ativos = imoveis_ativos(sessao)
     imoveis = [ativos[numero] for numero in sorted(ativos)]
     resultados = aplicar_etapa1(
-        imoveis, configuracao.preferencias, configuracao.custos, configuracao.regras
+        imoveis,
+        configuracao.preferencias,
+        configuracao.custos,
+        configuracao.regras,
+        status_matriculas(sessao),
     )
     return Avaliacao(resultados=resultados, data_geracao=versao.data_geracao)
 
@@ -68,7 +73,11 @@ def avaliar_com_estado(
     todos = {**fora, **ativos}
     escolhidos = [todos[n] for n in sorted(todos) if numeros is None or n in numeros]
     resultados = aplicar_etapa1(
-        escolhidos, configuracao.preferencias, configuracao.custos, configuracao.regras
+        escolhidos,
+        configuracao.preferencias,
+        configuracao.custos,
+        configuracao.regras,
+        status_matriculas(sessao),
     )
     verificacoes = ultimas_verificacoes(sessao)
     mudancas = ultimas_mudancas(sessao)
