@@ -114,6 +114,7 @@ def test_item_da_lista_traz_os_campos_em_texto(fabrica: FabricaSessao, tmp_path:
         "estado": "cabe_no_caixa",
         "motivos": [],
         "alertas": [],
+        "red_flags": [],
         "informativos": [],
         "acompanhado": False,
         "verificacao_antiga": False,
@@ -210,6 +211,32 @@ def test_alerta_de_regra_desligada_vem_da_anotacao(fabrica: FabricaSessao, tmp_p
         criar_anotacao(s, NUMERO, date(2026, 12, 12), "morador lá", Ocupacao.OCUPADO, AGORA)
     [item] = _cliente(fabrica).get("/imoveis", headers=AUTH).json()
     assert item["alertas"] == ["ocupado"] and item["estado"] == "cabe_no_caixa"
+
+
+def test_red_flag_da_anotacao_vem_com_regra_fonte_e_nota(
+    fabrica: FabricaSessao, tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    with fabrica.begin() as s:
+        criar_anotacao(s, NUMERO, date(2026, 12, 12), "morador lá", Ocupacao.OCUPADO, AGORA)
+    c = _cliente(fabrica)
+    [item] = c.get("/imoveis", headers=AUTH).json()
+    esperado = [{"regra": "ocupado", "fonte": "anotação sua", "nota": "anotação de 12/12/2026"}]
+    assert item["estado"] == "red_flag" and item["red_flags"] == esperado
+    assert item["alertas"] == []
+    assert c.get(f"/imoveis/{NUMERO}", headers=AUTH).json()["red_flags"] == esperado
+
+
+def test_red_flag_da_visita_aparece_na_lista(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    _visitar(
+        fabrica,
+        texto=PAGINA_GRAVAME_COMPRADOR,
+        links=[{"texto": x.texto, "href": x.href} for x in LINKS_SFI],
+    )
+    [item] = _cliente(fabrica).get("/imoveis", headers=AUTH).json()
+    assert item["estado"] == "red_flag"
+    assert [(r["regra"], r["fonte"]) for r in item["red_flags"]] == [("gravame", "página da Caixa")]
 
 
 def test_alerta_de_regra_desligada_vem_da_visita(fabrica: FabricaSessao, tmp_path: Path) -> None:

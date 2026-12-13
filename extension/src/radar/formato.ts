@@ -73,6 +73,11 @@ export function rotuloMotivo(motivo: string): string {
   return motivo in REGRAS ? REGRAS[motivo as Regra] : motivo
 }
 
+/** "anotação sua (anotação de 12/12/2026)": de onde veio um achado, com a nota se houver. */
+export function origemDoAchado(fonte: string, nota: string | null): string {
+  return nota ? `${fonte} (${nota})` : fonte
+}
+
 const RESULTADOS: Record<ResultadoRegra, string> = {
   passou: "passou",
   nao_verificado: "não verificado",

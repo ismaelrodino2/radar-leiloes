@@ -17,6 +17,7 @@ export const ITEM: ItemImovel = {
   estado: "cabe_no_caixa",
   motivos: [],
   alertas: [],
+  red_flags: [],
   informativos: [],
   acompanhado: false,
   verificacao_antiga: false,

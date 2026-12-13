@@ -24,7 +24,6 @@ from radar.adapters.banco.repositorio import quedas_de_preco as consultar_quedas
 from radar.adapters.banco.repositorio import ultimas_coletas as consultar_coletas
 from radar.core.achados import Achado, ResultadoRegra
 from radar.core.estado import EstadoImovel
-from radar.core.funil import alertas
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.texto import normalizar_texto
 from radar.core.textos import FICA_COM_VOCE, MENSAGEM_BANCO, NAO_VERIFICADO, ROTULO_ESTADO
@@ -141,7 +140,11 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
                 "caixa_necessario": _dinheiro(r.caixa.total),
                 "sobra": _dinheiro(r.sobra),
                 "so_pela_folga": r.so_pela_folga,
-                "alertas": [a.value for a in alertas(r, ligadas, av.achados_da_visita)],
+                "alertas": [a.value for a in av.alertas(ligadas)],
+                "red_flags": [
+                    {"regra": a.regra.value, "fonte": a.fonte.value, "nota": a.nota}
+                    for a in av.red_flags(ligadas)
+                ],
                 "informativos": [i.value for i in r.informativos],
                 "estado": ROTULO_ESTADO[av.estado],
                 "verificacao_antiga": av.verificacao_antiga,

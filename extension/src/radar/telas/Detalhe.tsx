@@ -27,6 +27,7 @@ import {
   formatarReais,
   linkSeguro,
   NAO_ENCONTRADO_NO_EDITAL,
+  origemDoAchado,
   rotuloMotivo,
   rotuloRegra,
   rotuloResultado,
@@ -252,6 +253,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
   if (d === null) return <Carregando />
 
   const fotos = d.fotos.map(linkSeguro).filter((f): f is string => f !== null)
+  const vermelhas = new Set(d.red_flags.map((r) => r.regra))
 
   async function abrirMatricula() {
     try {
@@ -300,6 +302,16 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
         </div>
       </div>
       {aviso && <p className="text-sm">{aviso}</p>}
+      {d.red_flags.length > 0 && (
+        <ul className="space-y-1">
+          {d.red_flags.map((r) => (
+            <li key={r.regra} className="text-sm text-destructive">
+              <span className="font-medium text-destructive">red flag: {rotuloRegra(r.regra)}</span>{" "}
+              <span className="text-xs">{origemDoAchado(r.fonte, r.nota)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {d.alertas.length > 0 && (
         <ul className="space-y-1">
           {d.alertas.map((a) => (
@@ -397,6 +409,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
                   <TableRow key={a.regra}>
                     <TableCell>
                       <div>{rotuloRegra(a.regra)}</div>
+                      {vermelhas.has(a.regra) && <div className="text-xs font-medium text-destructive">red flag</div>}
                       {!a.ligada && <div className="text-xs text-muted-foreground">regra desligada</div>}
                     </TableCell>
                     <TableCell>{rotuloResultado(a.resultado)}</TableCell>

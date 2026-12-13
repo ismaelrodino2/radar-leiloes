@@ -1,11 +1,13 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.modelos import VisitaModelo
+from radar.adapters.banco.repositorio import criar_anotacao
 from radar.cli.main import app
+from radar.core.anotacoes import Ocupacao
 from radar.core.estado import StatusVisita
 from radar.core.textos import FICA_COM_VOCE
 from radar.servicos.verificacao import registrar_visita
@@ -161,3 +163,35 @@ def test_funil_avisa_que_os_dados_mudaram_depois_da_visita(
     # A coluna Estado dobra o texto: cada pedaço fica numa linha da mesma linha da tabela.
     palavras = r.output.split()
     assert "verificado*" in palavras and "(dados" in palavras and "mudaram)" in palavras
+
+
+def _anotar_ocupado(fabrica: sessionmaker[Session]) -> None:
+    with fabrica.begin() as s:
+        criar_anotacao(
+            s, "1000000000001", date(2026, 12, 12), "morador", Ocupacao.OCUPADO, datetime.now(UTC)
+        )
+
+
+def test_funil_mostra_alerta_da_anotacao_em_regra_desligada(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    assert runner.invoke(app, ["perfil", "agressivo"], env=_env(url_teste)).exit_code == 0
+    _anotar_ocupado(fabrica)
+    r = runner.invoke(app, ["funil"], env=_env(url_teste))
+    assert r.exit_code == 0, r.output
+    linha = next(x for x in r.output.splitlines() if "1000000000001" in x)
+    assert "ocupado" in linha
+
+
+def test_funil_diz_qual_regra_deu_red_flag(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    _anotar_ocupado(fabrica)
+    r = runner.invoke(app, ["funil"], env=_env(url_teste))
+    assert r.exit_code == 0, r.output
+    # A coluna Estado é estreita: o nome da regra dobra para a linha de baixo da mesma linha.
+    linhas = r.output.splitlines()
+    i = next(n for n, x in enumerate(linhas) if "1000000000001" in x)
+    assert "red flag:" in linhas[i] and "ocupado" in " ".join(linhas[i : i + 3])

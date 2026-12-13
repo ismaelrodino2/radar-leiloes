@@ -1,4 +1,5 @@
 from collections.abc import Collection
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
@@ -22,7 +23,7 @@ from radar.adapters.banco.repositorio import (
     ultimas_mudancas,
     ultimas_verificacoes,
 )
-from radar.core.achados import Achado, Informativo, combinar
+from radar.core.achados import Achado, Informativo, ResultadoRegra, combinar
 from radar.core.anotacoes import Anotacao, achado_ocupacao, desconto_real
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import StatusDocumento
@@ -96,6 +97,27 @@ class ImovelAvaliado:
         return combinar(
             (*self.resultado.achados, *self.achados_da_visita, *self.achados_do_usuario)
         )
+
+    def _acharam(self) -> list[Achado]:
+        """Achados combinados que acharam problema, na ordem das regras.
+
+        Combinar fica com o mais grave: uma anotação "desocupado" nunca apaga o "ocupado" de uma
+        fonte (R6); a anotação fica ao lado, nos achados do detalhe.
+        """
+        achados = self.achados
+        return [
+            achados[regra]
+            for regra in Regra
+            if regra in achados and achados[regra].resultado is ResultadoRegra.ACHOU
+        ]
+
+    def red_flags(self, ligadas: AbstractSet[Regra]) -> tuple[Achado, ...]:
+        """Regras ligadas que acharam problema (etapa 1, visita e anotações), com fonte e nota."""
+        return tuple(a for a in self._acharam() if a.regra in ligadas)
+
+    def alertas(self, ligadas: AbstractSet[Regra]) -> tuple[Regra, ...]:
+        """Regras desligadas que acharam problema: avisam, mas não reprovam (spec 8.3)."""
+        return tuple(a.regra for a in self._acharam() if a.regra not in ligadas)
 
 
 def _dados_do_edital_vigente(

@@ -56,6 +56,14 @@ class VisitaSaida(BaseModel):
     achados: list[AchadoSaida]
 
 
+class RedFlagSaida(BaseModel):
+    """Regra ligada que achou problema, e de onde veio."""
+
+    regra: Regra
+    fonte: Fonte
+    nota: str | None
+
+
 class ImovelSaida(BaseModel):
     numero: str
     cidade: str
@@ -71,6 +79,7 @@ class ImovelSaida(BaseModel):
     estado: EstadoImovel
     motivos: list[str]
     alertas: list[str]
+    red_flags: list[RedFlagSaida]
     informativos: list[str]
     acompanhado: bool
     verificacao_antiga: bool

@@ -41,6 +41,26 @@ describe("Detalhe", () => {
     expect(screen.getByText("alerta: gravame")).toHaveClass("text-destructive")
   })
 
+  it("red flags aparecem em vermelho com a fonte, e a regra fica marcada na tabela", async () => {
+    const ocupado = { regra: "ocupado" as const, fonte: "anotação sua", nota: "anotação de 12/12/2026" }
+    const detalhe = {
+      ...DETALHE,
+      estado: "red_flag" as const,
+      red_flags: [ocupado],
+      achados: [
+        DETALHE.achados[0]!,
+        { ...ocupado, resultado: "achou" as const, ligada: true },
+      ],
+    }
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
+    expect(await screen.findByText("red flag: ocupado")).toHaveClass("text-destructive")
+    expect(screen.getByText("anotação sua (anotação de 12/12/2026)")).toBeInTheDocument()
+    const linha = within(screen.getByRole("region", { name: "Regras" }))
+      .getByText("anotação de 12/12/2026")
+      .closest("tr") as HTMLElement
+    expect(within(linha).getByText("red flag")).toHaveClass("text-destructive")
+  })
+
   it("edital: campo vazio diz que não achou e o site ganha https", async () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
     expect(await screen.findByText("01/02/2027 10:00")).toBeInTheDocument()
