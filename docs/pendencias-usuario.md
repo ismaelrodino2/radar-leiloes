@@ -209,6 +209,7 @@ O Radar agora dá uma nota de confiança (0 a 1) a cada leitura de matrícula. Q
      - Com modelo de API, todos os modelos leem o texto anonimizado, para a comparação ser justa. Um documento que ainda tenha CPF ou CNPJ depois disso sai da avaliação, com aviso.
      - Para ver no LangSmith, ponha `LANGSMITH_API_KEY` no `.env` e acrescente `--langsmith`. Sobe só o texto anonimizado e o rótulo, mais as métricas. Sem a chave, aparece "LangSmith indisponível; resultados só locais" e o relatório sai igual.
   5. Com a tabela na mão, escolham juntos `RADAR_IA_CONFIANCA_MINIMA` e o modelo padrão, e anotem a escolha no README.
+- [ ] **f) Tirar o print da página do Radar para o README.** O repositório é público, então a imagem não pode mostrar dado que identifique alguém nem número de imóvel real. Abra a página do Radar, deixe só o que não identifica (por exemplo, a tela de configurações, ou a lista com os números e endereços cobertos ou borrados num editor de imagem). Salve como `docs/imagens/radar.png` e peça ao Claude para ligar a imagem na seção 2 do `README.md` (hoje o texto diz que ela ainda não está lá).
 
 ## Planos anteriores (ainda abertas)
 
