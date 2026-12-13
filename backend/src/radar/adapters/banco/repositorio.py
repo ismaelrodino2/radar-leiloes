@@ -833,6 +833,7 @@ def _analise_para_json(analise: AnaliseMatricula | AnaliseEdital | None) -> dict
             }
             for u in analise.usos
         ],
+        "falhou_forte": analise.falhou_forte,
         **_proveniencia(analise),
     }
 
@@ -873,6 +874,7 @@ def _analise_do_json(
             )
             for u in dados.get("usos", [])
         ),
+        falhou_forte=bool(dados.get("falhou_forte", False)),
         **_proveniencia_do_json(dados),
     )
 
@@ -991,6 +993,8 @@ class TentativaDeAnalise:
     # já foi chamado para ela.
     confianca: Decimal | None
     escalou: bool
+    # O modelo forte foi chamado para ela e falhou (fica no `resultado`; padrão False).
+    falhou_forte: bool = False
 
 
 def tentativas_de_analise(sessao: Session) -> dict[int, list[TentativaDeAnalise]]:
@@ -1002,12 +1006,14 @@ def tentativas_de_analise(sessao: Session) -> dict[int, list[TentativaDeAnalise]
             AnaliseModelo.erro,
             AnaliseModelo.confianca,
             AnaliseModelo.escalou,
+            AnaliseModelo.resultado,
         ).order_by(AnaliseModelo.criada_em, AnaliseModelo.id)
     )
     resultado: dict[int, list[TentativaDeAnalise]] = {}
-    for documento_id, ok, erro, confianca, escalou in linhas:
+    for documento_id, ok, erro, confianca, escalou, dados in linhas:
+        falhou_forte = isinstance(dados, dict) and bool(dados.get("falhou_forte", False))
         resultado.setdefault(documento_id, []).append(
-            TentativaDeAnalise(ok, erro, confianca, bool(escalou))
+            TentativaDeAnalise(ok, erro, confianca, bool(escalou), falhou_forte)
         )
     return resultado
 

@@ -84,6 +84,9 @@ class AnaliseMatricula:
     escalou: bool = False
     # Cada chamada a modelo que levou a esta análise (local e, se houve, forte).
     usos: tuple[UsoModelo, ...] = ()
+    # O modelo forte foi chamado e falhou (ficou a local, sem contar como escalada): o documento
+    # pode voltar à fila, no máximo até a 2ª falha.
+    falhou_forte: bool = False
 
 
 @dataclass(frozen=True)

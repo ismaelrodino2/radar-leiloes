@@ -585,9 +585,11 @@ def test_a_confianca_do_ocr_do_documento_vai_para_o_analisador(
     assert analisador.confiancas_ocr == [85.0]
 
 
-def _baixa(escalou: bool = False, confianca: str | None = "0.50") -> AnaliseMatricula:
+def _baixa(
+    escalou: bool = False, confianca: str | None = "0.50", falhou_forte: bool = False
+) -> AnaliseMatricula:
     nota = Decimal(confianca) if confianca is not None else None
-    return replace(PENHORA, confianca=nota, escalou=escalou)
+    return replace(PENHORA, confianca=nota, escalou=escalou, falhou_forte=falhou_forte)
 
 
 LIMIAR = Decimal("0.7")
@@ -663,3 +665,20 @@ def test_documento_a_reler_vai_depois_dos_nunca_analisados(
     with fabrica() as s:
         assert [a.ok for a in analises_do_imovel(s, OUTRO)] == [True]
         assert len(analises_do_imovel(s, NUMERO)) == 1
+
+
+def test_forte_que_falha_volta_para_a_fila_no_maximo_duas_vezes(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_OK])
+    ocr = OcrFalso(MATRICULA_COM_PENHORA)
+    analisar_pendentes(fabrica, ocr, AnalisadorFalso(_baixa()), tmp_path, AGORA)
+    falhou = AnalisadorFalso(_baixa(falhou_forte=True))
+    # 1ª falha do forte: o documento volta para mais uma tentativa.
+    r = analisar_pendentes(fabrica, ocr, falhou, tmp_path, AGORA + HORA, reler_abaixo_de=LIMIAR)
+    assert (r.analisadas, r.pendentes) == (1, 1)
+    # 2ª falha: não volta mais (sem laço gastando tempo e API).
+    r = analisar_pendentes(fabrica, ocr, falhou, tmp_path, AGORA + 2 * HORA, reler_abaixo_de=LIMIAR)
+    assert (r.analisadas, r.pendentes) == (1, 0)
+    r = analisar_pendentes(fabrica, ocr, falhou, tmp_path, AGORA + 3 * HORA, reler_abaixo_de=LIMIAR)
+    assert (r.analisadas, falhou.chamadas) == (0, 2)

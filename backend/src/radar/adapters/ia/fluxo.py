@@ -23,6 +23,8 @@ from radar.core.anonimizar import anonimizar
 from radar.core.confianca import Confianca, avaliar_confianca
 
 AVISO_FORTE_EXTERNO_DESLIGADO = "modelo forte externo desligado: RADAR_IA_PERMITE_EXTERNO=false"
+# A variável da chave de cada provedor externo que o `Ambiente` conhece.
+_CHAVE_DO_PROVEDOR = {"anthropic": "ANTHROPIC_API_KEY"}
 _TAMANHO_DA_MENSAGEM = 200
 
 
@@ -149,7 +151,9 @@ class FluxoAnaliseMatricula:
     def _escolher(self, estado: _Estado) -> dict[str, Any]:
         local, forte = estado.get("local"), estado.get("forte")
         nota_local, nota_forte = estado.get("nota_local"), estado.get("nota_forte")
-        escalou = bool(estado.get("forte_chamado"))
+        # Escalou só se o forte respondeu; se ele falhou, fica a local e o documento pode voltar.
+        escalou = forte is not None
+        falhou_forte = bool(estado.get("forte_chamado")) and forte is None
         extras: list[str] = []
         if local is None and forte is None:
             mensagens = [m for m in (estado.get("erro_local"), estado.get("erro_forte")) if m]
@@ -160,6 +164,9 @@ class FluxoAnaliseMatricula:
             and (local is None or nota_local is None or nota_forte.valor > nota_local.valor)
         ):
             escolhida, nota = forte, nota_forte
+            if local is None:
+                motivo = _mensagem_curta(AnaliseFalhou(estado.get("erro_local") or ""))
+                extras.append(f"modelo local falhou: {motivo}")
         else:
             assert local is not None and nota_local is not None
             escolhida, nota = local, nota_local
@@ -168,7 +175,7 @@ class FluxoAnaliseMatricula:
                     f"modelo forte deu nota {nota_forte.valor}, que não superou a do local "
                     f"({nota_local.valor}): ficou a análise local"
                 )
-            elif escalou:
+            elif falhou_forte:
                 motivo = _mensagem_curta(AnaliseFalhou(estado.get("erro_forte") or ""))
                 extras.append(f"modelo forte falhou: {motivo}")
         usos: tuple[UsoModelo, ...] = (local.usos if local else ()) + (forte.usos if forte else ())
@@ -178,6 +185,7 @@ class FluxoAnaliseMatricula:
             motivos_confianca=(*nota.motivos, *extras),
             escalou=escalou,
             usos=usos,
+            falhou_forte=falhou_forte,
         )
         return {"resultado": resultado, "erro": None}
 
@@ -187,8 +195,10 @@ def criar_analisador(ambiente: Ambiente) -> FluxoAnaliseMatricula:
 
     O modelo forte só existe com `RADAR_MODELO_IA_FORTE`. Ele passa pela mesma conferência de
     privacidade do local: forte externo sem `RADAR_IA_PERMITE_EXTERNO` não é montado (o `aviso`
-    do fluxo diz isso), então nenhum texto sem anonimizar sai da máquina.
+    do fluxo diz isso), então nenhum texto sem anonimizar sai da máquina. Forte externo sem a
+    chave do provedor também não: ele falharia em toda matrícula.
     """
+    chaves = {"ANTHROPIC_API_KEY": ambiente.anthropic_api_key}
 
     def criar(modelo: str) -> langchain_analyzer.LangChainAnalyzer:
         return langchain_analyzer.LangChainAnalyzer(
@@ -213,5 +223,10 @@ def criar_analisador(ambiente: Ambiente) -> FluxoAnaliseMatricula:
             else:
                 aviso = f"modelo forte desligado: {erro}"
         else:
-            forte = candidato
+            provedor, _ = langchain_analyzer.separar_modelo(ambiente.modelo_ia_forte)
+            variavel = _CHAVE_DO_PROVEDOR.get(provedor)
+            if variavel is not None and chaves[variavel] is None:
+                aviso = f"modelo forte desligado: falta {variavel}"
+            else:
+                forte = candidato
     return FluxoAnaliseMatricula(local, forte, ambiente.ia_confianca_minima, date.today, aviso)
