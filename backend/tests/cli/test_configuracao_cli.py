@@ -128,6 +128,16 @@ def test_agressivo_mostra_folga_e_alertas(
     _invocar_banco(url_teste, "perfil", "agressivo")
     r = _invocar_banco(url_teste, "funil")
     assert "1 de 1 imóveis passam" in r.output
-    assert "cabe só pela folga" in r.output
-    assert "fracao_ideal" in r.output
-    assert "vaga não informada" in r.output
+    linha_do_imovel = [x for x in r.output.splitlines() if "1000000000001" in x]
+    assert len(linha_do_imovel) == 1
+    assert "cabe só pela folga" in linha_do_imovel[0]
+    assert "fracao_ideal" in linha_do_imovel[0]
+    assert "vaga não informada" in linha_do_imovel[0]
+
+    # Contraste: a mesma regra ligada tira o imóvel do funil e some da coluna de alertas.
+    r = _invocar_banco(url_teste, "regra", "fracao_ideal", "--ligar")
+    assert r.exit_code == 0
+    r = _invocar_banco(url_teste, "funil")
+    assert "0 de 1 imóveis passam" in r.output
+    assert not [x for x in r.output.splitlines() if "1000000000001" in x]
+    assert "fracao_ideal 1" in r.output
