@@ -97,7 +97,7 @@ O log fica em `dados/logs/coleta.log`.
 
 ## E-mail diário
 
-O radar manda por e-mail o que mudou desde o último envio que deu certo (sem nenhum, as últimas 24 horas): imóveis novos que cabem no caixa, quedas de preço, red flags novas, imóveis que saíram da lista e os acompanhados em destaque, cada um com o link da página da Caixa. Todo e-mail termina com a saúde da coleta e o aviso de que é estudo e triagem, não assessoria jurídica nem financeira.
+O radar manda por e-mail o que mudou desde o último envio diário que deu certo no mesmo canal (sem nenhum, as últimas 24 horas): imóveis novos que cabem no caixa, quedas de preço, red flags novas, imóveis que saíram da lista e os acompanhados em destaque, cada um com o link da página da Caixa. Todo e-mail termina com a saúde da coleta e o aviso de que é estudo e triagem, não assessoria jurídica nem financeira.
 
 Variáveis do `.env` (modelo em `.env.example`):
 
@@ -111,11 +111,13 @@ Comandos (em `backend/`):
 
 ```powershell
 uv run python -m radar email diario   # resumo desde o último envio; código 1 se falhar
-uv run python -m radar email teste    # resultado da última verificação (a última rodada do play)
-uv run python -m radar envios         # lista os envios, com ok ou erro
+uv run python -m radar email teste    # mensagem fixa "Radar: teste de envio", para conferir o SMTP
+uv run python -m radar envios         # lista os envios, com canal, ok ou erro
 ```
 
-Um envio que falhou fica registrado e não avança o marco: o próximo resumo cobre o mesmo período.
+`email diario` e `email teste` aceitam `--dados-dir PASTA` (padrão: `RADAR_DADOS_DIR`, senão `dados/`); com `RADAR_NOTIFICADOR=arquivo`, o `.eml` vai para `PASTA/emails/` e o comando imprime o caminho completo. O resultado da última verificação (a última rodada do play) não tem comando: vai pelo botão "enviar por e-mail" da página do Radar, que chama `POST /email/verificacao`.
+
+Um envio que falhou fica registrado e não avança o marco: o próximo resumo cobre o mesmo período. Cada canal (`arquivo` e `smtp`) tem o próprio marco: os `.eml` gravados enquanto o SMTP não está configurado não contam para o primeiro e-mail de verdade, que cobre as últimas 24 horas.
 
 ### Agendar o envio
 
