@@ -43,12 +43,12 @@ cd backend; uv run python -m radar ia avaliar --modelos "ollama:qwen3:8b"
 
 ## 4. Comparar com um modelo de API (opcional)
 
-1. No `.env`, ligue `RADAR_IA_PERMITE_EXTERNO=true` e preencha `ANTHROPIC_API_KEY`.
+1. No `.env`, ligue `RADAR_IA_PERMITE_EXTERNO=true` e preencha a chave do provedor: `OPENAI_API_KEY` para `openai:...` ou `ANTHROPIC_API_KEY` para `anthropic:...`.
 2. Confira os preços do dia na página do provedor e ajuste `backend/precos_modelos.toml` (dólares por milhão de tokens). Sem o preço de um modelo de API, o comando para antes de começar. Os modelos `ollama:` não pedem preço.
 3. Rode com os dois modelos:
 
    ```powershell
-   uv run python -m radar ia avaliar --modelos "ollama:qwen3:8b,anthropic:claude-haiku-5-5"
+   uv run python -m radar ia avaliar --modelos "ollama:qwen3:8b,openai:gpt-5.4-mini"
    ```
 
 Com um modelo de API na lista, todos os modelos leem o mesmo texto anonimizado, para a comparação ser justa. Um documento em que ainda sobre CPF ou CNPJ depois da anonimização sai da avaliação, com aviso.

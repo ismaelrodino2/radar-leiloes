@@ -3,3 +3,7 @@
 ["anthropic:claude-haiku-5-5"]
 entrada = 1.00
 saida = 5.00
+
+["openai:gpt-5.4-mini"]
+entrada = 0.75
+saida = 4.50

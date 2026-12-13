@@ -46,6 +46,7 @@ class Ambiente(BaseSettings):
     ia_timeout_s: int = Field(default=600, ge=1)
     # Chave do provedor externo, com o nome que o próprio provedor usa (sem o prefixo RADAR_).
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
+    openai_api_key: SecretStr | None = Field(default=None, validation_alias="OPENAI_API_KEY")
     # Chave do LangSmith (só `radar ia avaliar --langsmith`); também sem o prefixo RADAR_.
     langsmith_api_key: SecretStr | None = Field(default=None, validation_alias="LANGSMITH_API_KEY")
 
@@ -57,6 +58,7 @@ class Ambiente(BaseSettings):
         "email_remetente",
         "email_destinatario",
         "anthropic_api_key",
+        "openai_api_key",
         "langsmith_api_key",
         "modelo_ia_forte",
         mode="before",
