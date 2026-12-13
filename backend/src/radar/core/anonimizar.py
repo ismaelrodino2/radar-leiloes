@@ -14,7 +14,10 @@ _CNPJ = re.compile(
     r"(?<!\d)\d{2}[.\s]{0,2}\d{3}[.\s]{0,2}\d{3}[/.\s]{0,2}\d{4}[-.\s]{0,2}\d{2}(?!\d)"
 )
 _CPF = re.compile(r"(?<!\d)\d{3}[.\s]{0,2}\d{3}[.\s]{0,2}\d{3}[-.\s]{0,2}\d{2}(?!\d)")
-_RG = re.compile(r"((?i:\bRG|identidade)[\s:nº°o.]*)(\d[\d.\-]{4,}[\dxX]?)")
+# "CI nº" (carteira de identidade) também é RG; o OCR costuma ler "Cl".
+_RG = re.compile(
+    r"((?i:\bRG|identidade|\bC\.?[IL1]\.?(?=[\s:nº°]))[\s:nº°o.]*)(\d[\d.\-]{4,}[\dxX]?)"
+)
 
 _MAIUSCULA = "A-ZÀ-ÖØ-Þ"
 # Palavra de nome: começa em maiúscula (TUDO MAIÚSCULO ou Inicial Maiúscula), com apóstrofo
@@ -62,6 +65,11 @@ _MARCADORES_COMPOSTOS = (
     r"filh[oa]s?\s+de",
     r"esp[oó]lio\s+de",
     r"em\s+favor\s+de",
+    # "Oficial do Registro de Imóveis: FULANO" (o OCR troca letras no meio: "Ilóveis").
+    r"oficial[^:\n]{0,40}(?=:)",
+    r"em\s+nome\s+de",
+    r"representad[oa]s?\s+por",
+    r"dra?\.",
 )
 _MARCADOR = (
     r"\b(?i:"
@@ -69,6 +77,18 @@ _MARCADOR = (
     + r")(?!\w)"
 )
 _NOME = re.compile(rf"({_MARCADOR}\s*[:,]?\s*){_NOME_COMPLETO}")
+# Nome sem palavra-marca antes, mas seguido da qualificação da pessoa: "VENDEU ... para
+# FULANO DE TAL, brasileiro, solteiro" ou "PENHOROU ... de FULANO DE TAL, CPF nº".
+_QUALIFICACAO = (
+    r"(?i:brasileir[oa]s?|estrangeir[oa]s?|solteir[oa]s?|casad[oa]s?|divorciad[oa]s?"
+    r"|separad[oa]s?|vi[uú]v[oa]s?|maior(?:es)?|menor(?:es)?|c\.?p\.?f|inscrit[oa]s?"
+    r"|portador(?:a|es)?|nascid[oa]s?|natural|residentes?|domiciliad[oa]s?|rg|oab|c\.?[il1]\.?)(?!\w)"
+)
+# "FULANO - Oficial Registrador", "FULANO - Escrevente Autorizada": quem assina a certidão.
+_PAPEL = r"(?i:oficial|registrador|escrevente|tabeli|substitut|ju[ií]za?)"
+_NOME_QUALIFICADO = re.compile(
+    rf"(?<![\w-]){_NOME_COMPLETO}(?=[ \t]*,\s*{_QUALIFICACAO}|[ \t]*[-–—][ \t]*{_PAPEL})"
+)
 
 # Última rede, mais folgada que as regras acima: qualquer sequência de 11 a 14 dígitos com até 3
 # separadores entre eles (um CPF ou CNPJ que o OCR leu com vírgula, barra ou espaço a mais), ou
@@ -96,10 +116,11 @@ def anonimizar(texto: str, manter: str | None = None) -> TextoAnonimo:
     """Troca CPF, CNPJ, RG e os nomes que vêm logo depois de marcadores conhecidos
     ("proprietário", "adquirente", "casado com", "em favor de"...) por rótulos.
 
-    Nome solto, sem marcador antes, não é trocado. No fim, o que ainda parece CPF ou CNPJ
-    (sequência de 11 ou mais dígitos, ou dígitos logo depois de "CPF"/"CNPJ") vira [NUMERO]:
-    mascarar demais é o lado seguro, e assim o texto anonimizado sempre passa em
-    `contem_dado_pessoal`. Datas, atos (R-4) e números curtos ficam. `manter`: o número do
+    Também troca o nome seguido da qualificação da pessoa ("FULANO, brasileiro", "FULANO, CPF").
+    Nome solto, sem marcador antes nem qualificação depois, não é trocado. No fim, o que ainda
+    parece CPF ou CNPJ (sequência de 11 ou mais dígitos, ou dígitos logo depois de "CPF" ou
+    "CNPJ") vira [NUMERO]: mascarar demais é o lado seguro, e assim o texto anonimizado sempre
+    passa em `contem_dado_pessoal`. Datas, atos (R-4) e números curtos ficam. `manter`: o número do
     imóvel na Caixa (não é dado pessoal; a conferência do edital precisa dele), que fica.
     """
     total = 0
@@ -108,6 +129,7 @@ def anonimizar(texto: str, manter: str | None = None) -> TextoAnonimo:
         (_CPF, "[CPF]"),
         (_RG, r"\1[RG]"),
         (_NOME, r"\1[NOME]"),
+        (_NOME_QUALIFICADO, "[NOME]"),
     ):
         texto, n = padrao.subn(troca, texto)
         total += n
