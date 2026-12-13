@@ -164,3 +164,16 @@ class AnotacaoModelo(Base):
     texto: Mapped[str] = mapped_column(Text)
     ocupacao: Mapped[str | None] = mapped_column(String(12))
     criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class EnvioModelo(Base):
+    """Cada tentativa de envio de e-mail; o próximo resumo começa no último que deu certo."""
+
+    __tablename__ = "envios"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(15), index=True)
+    enviado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ok: Mapped[bool] = mapped_column(Boolean)
+    assunto: Mapped[str] = mapped_column(Text)
+    erro: Mapped[str | None] = mapped_column(Text)
