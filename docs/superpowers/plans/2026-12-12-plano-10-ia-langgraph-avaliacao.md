@@ -260,8 +260,8 @@ git commit -m "feat: hand-labeled registry evaluation metrics, labels and price 
 - Consumes: Tasks 1 a 3; `Ocr`, `criar_analisador` (planos 9 e 10)
 - Produces:
   - `contem_dado_pessoal(texto: str) -> bool` (CPF ou CNPJ, com ou sem pontuação)
-  - `avaliar_modelos(rotulos: Sequence[Rotulo], pasta: Path, ocr: Ocr, analisadores: Mapping[str, DocumentAnalyzer], precos: Mapping[str, tuple[Decimal, Decimal]], anonimizar_tudo: bool) -> list[MetricasModelo]` — faz o OCR de cada PDF uma vez, roda cada analisador em cada documento e resume por modelo; com `anonimizar_tudo`, todo analisador recebe o texto anonimizado, e um documento cujo texto anonimizado ainda tem dado pessoal sai da avaliação, com o aviso
-  - `enviar_avaliacao(nome: str, entradas: Sequence[tuple[str, Rotulo]], metricas: Sequence[MetricasModelo], cliente: Any | None = None) -> str | None` — cria o dataset (texto anonimizado + rótulo) e registra as métricas; devolve a URL ou `None` se o LangSmith estiver indisponível. Antes de enviar, `contem_dado_pessoal` em cada entrada; se der verdadeiro, aquela entrada não vai.
+  - `avaliar_modelos(rotulos: Sequence[Rotulo], pasta: Path, ocr: Ocr, analisadores: Mapping[str, DocumentAnalyzer], precos: Mapping[str, tuple[Decimal, Decimal]], anonimizar_tudo: bool) -> list[MetricasModelo]` — faz o OCR de cada PDF uma vez, roda cada analisador em cada documento e resume por modelo; com `anonimizar_tudo`, todo analisador recebe o texto anonimizado, e um documento cujo texto anonimizado ainda tem dado pessoal sai da avaliação, com o aviso (que nomeia só o `arquivo`). `avaliar(...)` faz o mesmo e devolve também as entradas (texto anonimizado + rótulo) e os avisos; `avaliar_modelos` devolve só as métricas. Erro de OCR ou arquivo fora da pasta tira o documento, com aviso
+  - `enviar_avaliacao(nome: str, entradas: Sequence[tuple[str, Rotulo]], metricas: Sequence[MetricasModelo], cliente: Any | None = None, api_key: SecretStr | None = None, avisar: Callable[[str], None] | None = None) -> str | None` — cria o dataset (texto anonimizado + rótulo, via `create_examples(dataset_id=..., examples=[{inputs, reference_outputs}])`, API do langsmith 0.16) e guarda as métricas nos metadados dele; a chave (`LANGSMITH_API_KEY`, lida pelo `Ambiente`) vai explícita ao `Client`; devolve a URL ou `None` se o LangSmith estiver indisponível. Antes de enviar, `contem_dado_pessoal` em cada entrada; se der verdadeiro, aquela entrada não vai.
   - Comando `ia avaliar --modelos "ollama:qwen3:8b,anthropic:claude-haiku-5-5" [--rotulos dados/avaliacao/rotulos.json] [--langsmith]` — imprime uma tabela (modelo, documentos, erros, precisão, revocação, acerto da fração, acerto da data, tempo médio, custo, escaladas), grava `dados/avaliacao/relatorios/<AAAAMMDD-HHMM>.csv` e, com `--langsmith`, a URL ou o aviso "LangSmith indisponível; resultados só locais". Sem `--langsmith`, `LANGSMITH_TRACING` ligado é erro (como no plano 9). Modelo externo na lista sem `RADAR_IA_PERMITE_EXTERNO=true` → erro antes de começar.
 
 - [ ] **Step 1: Escrever os testes que falham**
@@ -290,7 +290,7 @@ def test_langsmith_nao_envia_entrada_com_cpf():
     enviados = []
     class Cliente:
         def create_dataset(self, nome, **k): return type("D", (), {"id": "1", "url": "https://smith/x"})()
-        def create_examples(self, **k): enviados.extend(k["inputs"])
+        def create_examples(self, **k): enviados.extend(k["examples"])
     enviar_avaliacao("radar", [("CPF 000.000.000-00", Rotulo("a", frozenset(), None, None))], [], cliente=Cliente())
     assert enviados == []
 

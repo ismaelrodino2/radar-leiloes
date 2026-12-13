@@ -1,3 +1,4 @@
+import csv
 import os
 import secrets
 from collections import Counter
@@ -38,6 +39,7 @@ from radar.adapters.csv_caixa import CsvInvalido, ler_csv_caixa
 from radar.adapters.download_caixa import baixar_csv_caixa, criar_cliente
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.adapters.ocr import OcrFalhou, OcrTesseract, dividir_comando
+from radar.adapters.rotulos import RotulosInvalidos, carregar_precos, carregar_rotulos
 from radar.cli.formato import (
     ROTULO_RESULTADO,
     formatar_horario,
@@ -60,6 +62,7 @@ from radar.core.analise import (
     TipoOnus,
 )
 from radar.core.anotacoes import Ocupacao
+from radar.core.avaliacao_ia import ErroPreco, MetricasModelo
 from radar.core.coleta import OrigemColeta, ResultadoColeta
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
@@ -82,6 +85,7 @@ from radar.core.textos import (
 )
 from radar.servicos.analise import analisar_pendentes
 from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado, documentos_que_valem
+from radar.servicos.avaliacao_ia import avaliar
 from radar.servicos.coleta import ColetaAdiada, executar_coleta
 from radar.servicos.documentos import ResumoDocumentos, baixar_matriculas_pendentes
 from radar.servicos.email import criar_notificador, enviar_resumo_diario
@@ -90,6 +94,7 @@ from radar.servicos.verificacao import reprocessar_visitas
 RAIZ_BACKEND = Path(__file__).resolve().parents[3]
 CONFIG_PADRAO = RAIZ_BACKEND / "preferencias.toml"
 DADOS_PADRAO = RAIZ_BACKEND.parent / "dados"
+PRECOS_PADRAO = RAIZ_BACKEND / "precos_modelos.toml"
 
 # Regras da etapa 2: ligar ou desligar só muda o estado de quem tem essas fontes.
 NOTA_DAS_REGRAS_DA_ETAPA_2 = {
@@ -1207,5 +1212,190 @@ def ia_ver(numero: Annotated[str, typer.Argument(help="Número do imóvel.")]) -
     for tipo in TipoDocumento:
         for linha in _linhas_da_analise(tipo, analises, valem):
             console.print(linha)
+    console.print(LEMBRETE_IA)
+    console.print(AVISO_ESTUDO)
+
+
+MENSAGEM_SEM_ROTULOS = (
+    "arquivo de rótulos não encontrado: {caminho}. Crie dados/avaliacao/rotulos.json "
+    "com as matrículas lidas por você; os passos estão no Plano 10 de "
+    "docs/pendencias-usuario.md."
+)
+COLUNAS_RELATORIO = (
+    "modelo",
+    "documentos",
+    "erros",
+    "precisao_onus",
+    "revocacao_onus",
+    "acerto_fracao",
+    "acerto_data",
+    "tempo_medio_s",
+    "custo_total_usd",
+    "escaladas",
+)
+AVISO_LANGSMITH_INDISPONIVEL = "LangSmith indisponível; resultados só locais"
+
+
+def _linha_do_relatorio(m: MetricasModelo) -> list[str]:
+    def texto(valor: object) -> str:
+        return "" if valor is None else str(valor)
+
+    return [
+        m.modelo,
+        str(m.documentos),
+        str(m.erros),
+        texto(m.precisao_onus),
+        texto(m.revocacao_onus),
+        texto(m.acerto_fracao),
+        texto(m.acerto_data),
+        str(m.tempo_medio_s),
+        str(m.custo_total_usd),
+        str(m.escaladas),
+    ]
+
+
+def _lista_de_modelos(texto: str) -> list[str]:
+    modelos: list[str] = []
+    for item in texto.split(","):
+        item = item.strip()
+        if item and item not in modelos:
+            modelos.append(item)
+    if not modelos:
+        raise _falhar('informe ao menos um modelo, ex.: --modelos "ollama:qwen3:8b"')
+    return modelos
+
+
+@ia_app.command("avaliar")
+def ia_avaliar(
+    modelos: Annotated[
+        str,
+        typer.Option(
+            help='Modelos separados por vírgula, ex.: "ollama:qwen3:8b,anthropic:claude-haiku-5-5".'
+        ),
+    ],
+    rotulos: Annotated[
+        Path | None,
+        typer.Option(help="Rótulos feitos à mão. Padrão: dados/avaliacao/rotulos.json."),
+    ] = None,
+    langsmith: Annotated[
+        bool,
+        typer.Option(
+            "--langsmith",
+            help="Envia o dataset (texto anonimizado e rótulo) e as métricas ao LangSmith.",
+        ),
+    ] = False,
+    dados_dir: Annotated[
+        Path | None, typer.Option(help="Pasta dos dados. Padrão: RADAR_DADOS_DIR ou dados/.")
+    ] = None,
+) -> None:
+    """Compara modelos na leitura de matrículas rotuladas à mão (acerto, tempo e custo)."""
+    ligado = _tracing_ligado()
+    if ligado is not None:
+        raise _falhar(
+            f"{ligado} está ligado: o texto completo da matrícula sairia da máquina. "
+            "Desligue o tracing; a avaliação não usa tracing."
+        )
+    console = Console(soft_wrap=True)
+    with _erros_de_banco():
+        ambiente = carregar_ambiente()
+    nomes = _lista_de_modelos(modelos)
+    # Importado aqui: o LangChain demora a carregar e só os comandos de IA precisam dele.
+    from radar.adapters.ia import langchain_analyzer
+    from radar.adapters.ia import langsmith as ls
+
+    analisadores: dict[str, langchain_analyzer.LangChainAnalyzer] = {}
+    externos: list[str] = []
+    for nome in nomes:
+        try:
+            provedor, _ = langchain_analyzer.separar_modelo(nome)
+        except AnaliseFalhou as erro:
+            raise _falhar(f"modelo {nome}: {erro}") from erro
+        analisador = langchain_analyzer.LangChainAnalyzer(
+            nome,
+            ambiente.ia_permite_externo,
+            ollama_url=ambiente.ollama_url,
+            ollama_num_ctx=ambiente.ollama_num_ctx,
+            api_key=ambiente.anthropic_api_key,
+            timeout_s=ambiente.ia_timeout_s,
+        )
+        try:
+            analisador.conferir()
+        except AnaliseFalhou as erro:
+            raise _falhar(f"modelo {nome}: {erro}") from erro
+        if provedor != "ollama" or not langchain_analyzer.ollama_e_local(ambiente.ollama_url):
+            externos.append(nome)
+        analisadores[nome] = analisador
+    try:
+        precos = carregar_precos(PRECOS_PADRAO) if externos else {}
+    except ErroPreco as erro:
+        raise _falhar(str(erro)) from erro
+    for nome in externos:
+        if nome not in precos:
+            raise _falhar(f"sem preço para {nome} em precos_modelos.toml")
+    pasta = _pasta_de_dados(dados_dir, ambiente) / "avaliacao"
+    caminho_rotulos = rotulos or pasta / "rotulos.json"
+    if not caminho_rotulos.exists():
+        raise _falhar(MENSAGEM_SEM_ROTULOS.format(caminho=caminho_rotulos))
+    try:
+        lista = carregar_rotulos(caminho_rotulos)
+        comando = dividir_comando(ambiente.ocr_comando)
+    except (RotulosInvalidos, OcrFalhou) as erro:
+        raise _falhar(str(erro)) from erro
+    if not lista:
+        raise _falhar(f"{caminho_rotulos} não tem nenhuma matrícula rotulada.")
+    chave = ambiente.langsmith_api_key if langsmith else None
+    if langsmith and chave is None:
+        console.print(AVISO_LANGSMITH_INDISPONIVEL)
+    # Modelo externo e LangSmith levam o texto para fora: todos leem o texto anonimizado, para
+    # que a comparação seja justa.
+    anonimizar_tudo = bool(externos) or chave is not None
+    console.print(
+        f"Avaliando {len(lista)} matrículas com {escape(', '.join(nomes))}; "
+        "o modelo local é lento e pode levar minutos por documento."
+    )
+    if anonimizar_tudo:
+        console.print("Todos os modelos recebem o texto anonimizado.")
+    resultado = avaliar(lista, pasta, OcrTesseract(comando), analisadores, precos, anonimizar_tudo)
+    for aviso in resultado.avisos:
+        console.print(f"Aviso: {escape(aviso)}")
+    tabela = Table(title="Avaliação da leitura de matrículas")
+    for coluna in (
+        "Modelo",
+        "Docs",
+        "Erros",
+        "Precisão ônus",
+        "Revocação ônus",
+        "Acerto fração",
+        "Acerto data",
+        "Tempo médio (s)",
+        "Custo (US$)",
+        "Escaladas",
+    ):
+        tabela.add_column(coluna)
+    for m in resultado.metricas:
+        modelo, *demais = _linha_do_relatorio(m)
+        tabela.add_row(escape(modelo), *(valor or "—" for valor in demais))
+    console.print(tabela)
+    agora = datetime.now()
+    carimbo = agora.strftime("%Y%m%d-%H%M")
+    destino = pasta / "relatorios" / f"{carimbo}.csv"
+    try:
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        with destino.open("w", encoding="utf-8", newline="") as arquivo:
+            gravador = csv.writer(arquivo)
+            gravador.writerow(COLUNAS_RELATORIO)
+            gravador.writerows(_linha_do_relatorio(m) for m in resultado.metricas)
+    except OSError as erro:
+        raise _falhar(f"não deu para gravar o relatório em {destino}: {erro}") from erro
+    console.print(f"Relatório: {escape(str(destino))}")
+    if langsmith and chave is not None:
+        url = ls.enviar_avaliacao(
+            f"radar-matriculas-{carimbo}",
+            resultado.entradas,
+            resultado.metricas,
+            api_key=chave,
+            avisar=lambda aviso: console.print(f"Aviso: {escape(aviso)}"),
+        )
+        console.print(escape(url) if url else AVISO_LANGSMITH_INDISPONIVEL)
     console.print(LEMBRETE_IA)
     console.print(AVISO_ESTUDO)

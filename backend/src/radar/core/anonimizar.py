@@ -87,3 +87,8 @@ def anonimizar(texto: str) -> TextoAnonimo:
         texto, n = padrao.subn(troca, texto)
         total += n
     return TextoAnonimo(texto, total)
+
+
+def contem_dado_pessoal(texto: str) -> bool:
+    """Sobrou algum CPF ou CNPJ (com ou sem pontuação)? Última checagem antes de o texto sair."""
+    return _CNPJ.search(texto) is not None or _CPF.search(texto) is not None

@@ -1,6 +1,6 @@
 import pytest
 
-from radar.core.anonimizar import TextoAnonimo, anonimizar
+from radar.core.anonimizar import TextoAnonimo, anonimizar, contem_dado_pessoal
 
 
 def test_anonimiza_cpf_cnpj_e_nomes() -> None:
@@ -180,3 +180,16 @@ def test_palavra_que_so_comeca_com_o_marcador_nao_e_marcador() -> None:
 def test_cpf_e_cnpj_partidos_na_quebra_de_linha(texto: str, rotulo: str) -> None:
     r = anonimizar(texto)
     assert r.texto == f"{texto.split()[0]} {rotulo}, brasileiro", r.texto
+
+
+@pytest.mark.parametrize(
+    "texto",
+    ["cpf 00000000000", "CPF 000.000.000-00", "CNPJ 00.000.000/0001-00", "CNPJ 00000000000100"],
+)
+def test_contem_dado_pessoal_acha_cpf_e_cnpj(texto: str) -> None:
+    assert contem_dado_pessoal(texto)
+
+
+def test_contem_dado_pessoal_nao_acusa_texto_anonimizado() -> None:
+    assert not contem_dado_pessoal("R-4 PENHORA")
+    assert not contem_dado_pessoal(anonimizar("Adquirente: FULANO, CPF 000.000.000-00").texto)
