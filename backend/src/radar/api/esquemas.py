@@ -1,9 +1,15 @@
-from pydantic import BaseModel, Field
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Annotated
+from zoneinfo import ZoneInfo
 
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+from radar.adapters.configuracao import ModeloCustos, ModeloPreferencias
 from radar.core.achados import Fonte, ResultadoRegra
 from radar.core.anotacoes import Ocupacao
 from radar.core.estado import EstadoImovel, StatusVisita
-from radar.core.regras import Regra
+from radar.core.regras import Perfil, Regra
 
 
 class Saude(BaseModel):
@@ -115,3 +121,93 @@ class DetalheImovelSaida(ImovelSaida):
     matricula: MatriculaSaida
     anotacoes: list[AnotacaoSaida]
     valor_mercado: str | None
+
+
+FUSO_LOCAL = ZoneInfo("America/Sao_Paulo")
+
+
+def agora_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+class RegrasEntrada(BaseModel):
+    # `alterado` vem de volta no corpo que a página recebeu do GET; é derivado, então é ignorado.
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    perfil: Perfil
+    ligadas: list[Regra]
+    folga_caixa_percentual: Annotated[Decimal, Field(ge=0, le=100)]
+    area_minima_m2: Annotated[Decimal, Field(ge=0)]
+
+
+class ConfiguracaoEntrada(BaseModel):
+    """Mesmas regras do TOML: os modelos de preferências e custos são os do adaptador."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    preferencias: ModeloPreferencias
+    custos: ModeloCustos
+    regras: RegrasEntrada
+
+
+class PerfilEntrada(BaseModel):
+    perfil: Perfil
+
+
+class SimulacaoSaida(BaseModel):
+    passam: int
+    total: int
+
+
+class AcompanharEntrada(BaseModel):
+    acompanhado: bool
+
+
+class ValorMercadoEntrada(BaseModel):
+    valor: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)] | None
+
+
+class AnotacaoEntrada(BaseModel):
+    data: date
+    texto: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    ocupacao: Ocupacao | None
+
+    @field_validator("data")
+    @classmethod
+    def _nao_futura(cls, valor: date) -> date:
+        # O usuário escreve a data local: compara com o dia de hoje em São Paulo, não em UTC.
+        if valor > agora_utc().astimezone(FUSO_LOCAL).date():
+            raise ValueError("a data não pode ser futura")
+        return valor
+
+
+class PreferenciasSaida(BaseModel):
+    caixa_disponivel: str
+    cidades: list[str]
+    preco_minimo: str
+    preco_maximo: str
+    desconto_minimo: str
+    financiar: bool
+    percentual_financiado: str
+
+
+class CustosSaida(BaseModel):
+    itbi_percentual_padrao: str
+    itbi_por_cidade: dict[str, str]
+    registro_percentual: str
+    comissao_leiloeiro_percentual: str
+    manutencao_mensal: str
+
+
+class RegrasSaida(BaseModel):
+    perfil: Perfil
+    alterado: bool
+    ligadas: list[Regra]
+    folga_caixa_percentual: str
+    area_minima_m2: str
+
+
+class ConfiguracaoSaida(BaseModel):
+    preferencias: PreferenciasSaida
+    custos: CustosSaida
+    regras: RegrasSaida

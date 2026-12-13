@@ -217,6 +217,9 @@ git commit -m "feat(api): property list, property detail and local registry PDF 
   - `POST /configuracao/perfil {"perfil": "agressivo"}` → aplica e devolve a configuração
   - `POST /configuracao/simular` (mesmo formato do PUT) → `{"passam": int, "total": int}`, sem gravar
   - `POST /imoveis/{n}/acompanhar {"acompanhado": bool}`; `PUT /imoveis/{n}/valor-mercado {"valor": "200000.00" | null}` (`valor` > 0); `POST /imoveis/{n}/anotacoes {"data", "texto", "ocupacao"}`; `POST /imoveis/{n}/reverificar` — todas devolvem o detalhe atualizado; número desconhecido → `404`
+  - Implementação: os modelos Pydantic de `adapters/configuracao.py` viraram públicos (`ModeloPreferencias`, `ModeloCustos`) e a API os reaproveita; o TOML segue igual. Números saem como texto com 2 casas. `PUT /configuracao` e `simular` não exigem configuração salva (o corpo traz tudo; o PUT cria); `perfil` e as rotas de imóvel dão `409` sem configuração. `simular` conta, entre os imóveis ativos, quantos passam na etapa 1.
+  - **Formato do `422` em todas as rotas:** `detail` é uma lista de `{campo, mensagem}`; `campo` é o caminho com pontos sem `body`/`query` (`preferencias.percentual_financiado`, `texto`, `valor`; erro do objeto inteiro, como faixa de preço invertida, nomeia a tabela: `preferencias`).
+  - Anotação: texto aparado, 1 a 2.000 caracteres (só espaços é `422`); data ISO que não seja futura no dia local de São Paulo; `ocupacao` nula, `ocupado` ou `desocupado`. Valor de mercado: maior que zero, até 14 dígitos e 2 casas, ou `null` para apagar.
 
 - [ ] **Step 1: Escrever os testes que falham**
 
