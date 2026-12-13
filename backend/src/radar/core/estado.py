@@ -1,6 +1,10 @@
+from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
+from radar.core.achados import Achado, ResultadoRegra, combinar
 from radar.core.funil import ResultadoEtapa1
+from radar.core.regras import ConfiguracaoRegras
 
 
 class EstadoImovel(StrEnum):
@@ -12,13 +16,45 @@ class EstadoImovel(StrEnum):
     SAIU_DA_LISTA = "saiu_da_lista"
 
 
+class StatusVisita(StrEnum):
+    OK = "ok"
+    DESAFIO = "desafio"
+    ERRO = "erro"
+
+
+@dataclass(frozen=True)
+class Verificacao:
+    """O que a visita mais relevante de um imóvel disse (a última `ok`, ou a última de todas)."""
+
+    visitada_em: datetime
+    status: StatusVisita
+    achados: tuple[Achado, ...]
+
+
 def estado_etapa1(resultado: ResultadoEtapa1, saiu_da_lista: bool) -> EstadoImovel:
     if saiu_da_lista:
         return EstadoImovel.SAIU_DA_LISTA
     return EstadoImovel.CABE_NO_CAIXA if resultado.passou else EstadoImovel.FORA_DO_FUNIL
 
 
-class StatusVisita(StrEnum):
-    OK = "ok"
-    DESAFIO = "desafio"
-    ERRO = "erro"
+def decidir_estado(
+    etapa1: ResultadoEtapa1,
+    saiu_da_lista: bool,
+    verificacao: Verificacao | None,
+    regras: ConfiguracaoRegras,
+) -> EstadoImovel:
+    """Quando as regras discordam, vale a mais grave: red flag > não verificado > verificado.
+
+    Só conta regra ligada. Visita que não leu a página (desafio ou erro) é não verificado.
+    """
+    if verificacao is None or saiu_da_lista or not etapa1.passou:
+        return estado_etapa1(etapa1, saiu_da_lista)
+    if verificacao.status is not StatusVisita.OK:
+        return EstadoImovel.NAO_VERIFICADO
+    combinados = combinar((*etapa1.achados, *verificacao.achados))
+    resultados = {a.resultado for regra, a in combinados.items() if regra in regras.ligadas}
+    if ResultadoRegra.ACHOU in resultados:
+        return EstadoImovel.RED_FLAG
+    if ResultadoRegra.NAO_VERIFICADO in resultados:
+        return EstadoImovel.NAO_VERIFICADO
+    return EstadoImovel.VERIFICADO

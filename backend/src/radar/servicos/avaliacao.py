@@ -1,9 +1,18 @@
+from collections.abc import Collection
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from radar.adapters.banco.repositorio import imoveis_ativos, ultima_versao
+from radar.adapters.banco.repositorio import (
+    imoveis_ativos,
+    imoveis_fora_da_lista,
+    ultima_versao,
+    ultimas_verificacoes,
+)
 from radar.core.configuracao import Configuracao
+from radar.core.estado import EstadoImovel, Verificacao, decidir_estado
+from radar.core.fila import verificacao_antiga
 from radar.core.funil import ResultadoEtapa1, aplicar_etapa1
 
 
@@ -23,3 +32,41 @@ def avaliar_ativos(sessao: Session, configuracao: Configuracao) -> Avaliacao | N
         imoveis, configuracao.preferencias, configuracao.custos, configuracao.regras
     )
     return Avaliacao(resultados=resultados, data_geracao=versao.data_geracao)
+
+
+@dataclass(frozen=True)
+class ImovelAvaliado:
+    resultado: ResultadoEtapa1
+    estado: EstadoImovel
+    verificacao: Verificacao | None
+    verificacao_antiga: bool
+
+
+def avaliar_com_estado(
+    sessao: Session,
+    configuracao: Configuracao,
+    agora: datetime,
+    numeros: Collection[str] | None = None,
+) -> list[ImovelAvaliado]:
+    """Etapa 1 mais o estado de cada imóvel, inclusive de quem saiu da lista.
+
+    `numeros` restringe a avaliação a esses imóveis. Sem coleta, devolve lista vazia.
+    """
+    if ultima_versao(sessao) is None:
+        return []
+    ativos = imoveis_ativos(sessao)
+    fora = imoveis_fora_da_lista(sessao)
+    todos = {**fora, **ativos}
+    escolhidos = [todos[n] for n in sorted(todos) if numeros is None or n in numeros]
+    resultados = aplicar_etapa1(
+        escolhidos, configuracao.preferencias, configuracao.custos, configuracao.regras
+    )
+    verificacoes = ultimas_verificacoes(sessao)
+    avaliados: list[ImovelAvaliado] = []
+    for resultado in resultados:
+        numero = resultado.imovel.numero
+        verificacao = verificacoes.get(numero)
+        estado = decidir_estado(resultado, numero in fora, verificacao, configuracao.regras)
+        antiga = verificacao is not None and verificacao_antiga(verificacao.visitada_em, agora)
+        avaliados.append(ImovelAvaliado(resultado, estado, verificacao, antiga))
+    return avaliados

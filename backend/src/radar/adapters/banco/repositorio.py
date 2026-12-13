@@ -1,5 +1,6 @@
 """Consultas e gravações no banco. Nada aqui dá commit: quem chama controla a transação."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -16,11 +17,13 @@ from radar.adapters.banco.modelos import (
     VersaoCsvModelo,
     VisitaModelo,
 )
+from radar.core.achados import Achado, Fonte, ResultadoRegra
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, VersaoCsv
 from radar.core.configuracao import Configuracao
-from radar.core.estado import StatusVisita
+from radar.core.estado import StatusVisita, Verificacao
 from radar.core.historico import Diferencas, EventoHistorico, QuedaPreco, RegistroHistorico
 from radar.core.imovel import Imovel, Modalidade
+from radar.core.pagina import LeituraPagina, Link
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra
 
@@ -73,6 +76,11 @@ def ultima_versao(sessao: Session) -> VersaoCsv | None:
 
 def imoveis_ativos(sessao: Session) -> dict[str, Imovel]:
     modelos = sessao.scalars(select(ImovelModelo).where(ImovelModelo.saiu_em.is_(None)))
+    return {m.numero: _para_imovel(m) for m in modelos}
+
+
+def imoveis_fora_da_lista(sessao: Session) -> dict[str, Imovel]:
+    modelos = sessao.scalars(select(ImovelModelo).where(ImovelModelo.saiu_em.is_not(None)))
     return {m.numero: _para_imovel(m) for m in modelos}
 
 
@@ -385,7 +393,67 @@ def texto_da_visita(sessao: Session, id_visita: int) -> str | None:
     return sessao.scalar(select(VisitaModelo.texto).where(VisitaModelo.id == id_visita))
 
 
-def gravar_visita(sessao: Session, visita: "VisitaRecebida", agora: datetime) -> int:
+def achados_para_json(achados: Iterable[Achado]) -> list[dict[str, Any]]:
+    return [
+        {
+            "regra": a.regra.value,
+            "resultado": a.resultado.value,
+            "fonte": a.fonte.value,
+            "nota": a.nota,
+        }
+        for a in achados
+    ]
+
+
+def _achados_do_json(dados: list[dict[str, Any]]) -> tuple[Achado, ...]:
+    return tuple(
+        Achado(Regra(d["regra"]), ResultadoRegra(d["resultado"]), Fonte(d["fonte"]), d.get("nota"))
+        for d in dados
+    )
+
+
+# Visita gravada antes da migração 0004 não tem leitura: nunca conta como "verificado".
+_NOTA_SEM_LEITURA = "a visita ainda não foi interpretada; rode `radar visitas reprocessar`"
+_SEM_LEITURA = tuple(
+    Achado(regra, ResultadoRegra.NAO_VERIFICADO, Fonte.PAGINA, _NOTA_SEM_LEITURA)
+    for regra in (
+        Regra.GRAVAME,
+        Regra.CONDOMINIO_TRIBUTOS,
+        Regra.FRACAO_IDEAL,
+        Regra.MATRICULA_INDISPONIVEL,
+    )
+)
+
+
+def ultimas_verificacoes(sessao: Session) -> dict[str, Verificacao]:
+    """Por imóvel, a última visita `ok`; sem nenhuma `ok`, a última de qualquer status.
+
+    Combina com a fila, em que só a visita `ok` tira o imóvel da fila.
+    """
+    linhas = sessao.execute(
+        select(
+            VisitaModelo.numero, VisitaModelo.visitada_em, VisitaModelo.status, VisitaModelo.achados
+        ).order_by(VisitaModelo.visitada_em, VisitaModelo.id)
+    )
+    resultado: dict[str, Verificacao] = {}
+    for numero, visitada_em, status, achados in linhas:
+        atual = resultado.get(numero)
+        if atual is not None and atual.status is StatusVisita.OK and status != "ok":
+            continue
+        if status == "ok":
+            lidos = _SEM_LEITURA if achados is None else _achados_do_json(achados)
+        else:
+            lidos = ()
+        resultado[numero] = Verificacao(visitada_em, StatusVisita(status), lidos)
+    return resultado
+
+
+def gravar_visita(
+    sessao: Session,
+    visita: "VisitaRecebida",
+    agora: datetime,
+    leitura: LeituraPagina | None = None,
+) -> int:
     modelo = VisitaModelo(
         numero=visita.numero,
         visitada_em=agora,
@@ -396,6 +464,74 @@ def gravar_visita(sessao: Session, visita: "VisitaRecebida", agora: datetime) ->
         imagens=list(visita.imagens),
         erro=visita.erro,
     )
+    if leitura is not None:
+        _aplicar_leitura(modelo, leitura)
     sessao.add(modelo)
     sessao.flush()
     return modelo.id
+
+
+def _aplicar_leitura(modelo: VisitaModelo, leitura: LeituraPagina) -> None:
+    modelo.achados = achados_para_json(leitura.achados)
+    modelo.codigo_edital = leitura.codigo_edital
+    modelo.tem_link_matricula = leitura.tem_link_matricula
+    modelo.site_leiloeiro = leitura.site_leiloeiro
+    modelo.fotos = list(leitura.fotos)
+
+
+@dataclass(frozen=True)
+class VisitaParaReprocessar:
+    id: int
+    texto: str
+    links: tuple[Link, ...]
+    imagens: tuple[str, ...]
+
+
+def contar_visitas_ok(sessao: Session) -> int:
+    return (
+        sessao.scalar(
+            select(func.count()).select_from(VisitaModelo).where(VisitaModelo.status == "ok")
+        )
+        or 0
+    )
+
+
+def visitas_para_reprocessar(sessao: Session) -> list[VisitaParaReprocessar]:
+    modelos = sessao.scalars(
+        select(VisitaModelo).where(VisitaModelo.status == "ok").order_by(VisitaModelo.id)
+    )
+    return [
+        VisitaParaReprocessar(
+            m.id,
+            m.texto,
+            tuple(Link(x["texto"], x["href"]) for x in m.links),
+            tuple(m.imagens),
+        )
+        for m in modelos
+    ]
+
+
+def atualizar_leitura(
+    sessao: Session, id_visita: int, leitura: LeituraPagina, agora: datetime
+) -> bool:
+    """Grava a leitura nova na visita; devolve se ela difere da que estava guardada."""
+    modelo = sessao.get(VisitaModelo, id_visita)
+    if modelo is None:
+        return False
+    antes = (
+        modelo.achados,
+        modelo.codigo_edital,
+        modelo.tem_link_matricula,
+        modelo.site_leiloeiro,
+        modelo.fotos,
+    )
+    _aplicar_leitura(modelo, leitura)
+    modelo.reprocessada_em = agora
+    depois = (
+        modelo.achados,
+        modelo.codigo_edital,
+        modelo.tem_link_matricula,
+        modelo.site_leiloeiro,
+        modelo.fotos,
+    )
+    return antes != depois

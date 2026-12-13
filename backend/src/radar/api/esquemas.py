@@ -1,6 +1,8 @@
 from pydantic import BaseModel, Field
 
-from radar.core.estado import StatusVisita
+from radar.core.achados import Fonte, ResultadoRegra
+from radar.core.estado import EstadoImovel, StatusVisita
+from radar.core.regras import Regra
 
 
 class Saude(BaseModel):
@@ -27,5 +29,14 @@ class VisitaEntrada(BaseModel):
     erro: str | None = Field(default=None, max_length=2_000)
 
 
+class AchadoSaida(BaseModel):
+    regra: Regra
+    resultado: ResultadoRegra
+    fonte: Fonte
+    nota: str | None
+
+
 class VisitaSaida(BaseModel):
     id: int
+    estado: EstadoImovel
+    achados: list[AchadoSaida]

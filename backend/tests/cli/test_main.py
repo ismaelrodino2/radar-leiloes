@@ -3,6 +3,7 @@ from pathlib import Path
 from typer.testing import Result
 
 from radar.cli.main import app
+from radar.core.textos import NAO_VERIFICADO
 from tests.cli import AVISO, ENV, _arquivos, runner
 from tests.fabricas import LINHA_OK, TOML_VALIDO, montar_csv
 
@@ -136,9 +137,7 @@ def test_funil_lista_so_motivos_com_contagem_e_avisa_etapa_2(tmp_path: Path) -> 
     motivos = next(x for x in r.output.splitlines() if x.startswith("Reprovados por motivo"))
     assert "cidade 1" in motivos
     assert "gravame" not in motivos and "preço" not in motivos
-    assert "Gravame, condomínio/tributos, matrícula e ocupação ainda não são verificados." in (
-        " ".join(r.output.split())
-    )
+    assert NAO_VERIFICADO in " ".join(r.output.split())
 
 
 def test_funil_sem_reprovados_diz_nenhum(tmp_path: Path) -> None:

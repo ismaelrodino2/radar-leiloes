@@ -143,17 +143,17 @@ def test_agressivo_mostra_folga_e_alertas(
     assert "fracao_ideal 1" in r.output
 
 
-def test_configuracao_marca_regras_ainda_nao_avaliadas(
+def test_configuracao_marca_regras_que_so_valem_para_visitados(
     fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
 ) -> None:
     _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
     _invocar_banco(url_teste, "configurar", "--arquivo", config)
     _invocar_banco(url_teste, "regra", "gravame", "--desligar")
     saida = _invocar_banco(url_teste, "configuracao").output
-    assert "gravame: desligada (ainda não avaliada)" in saida
+    assert "gravame: desligada (só nos imóveis visitados)" in saida
     assert "ocupado: ligada (ainda não avaliada)" in saida
-    assert "condominio_tributos: ligada (ainda não avaliada)" in saida
-    assert "matricula_indisponivel: ligada (ainda não avaliada)" in saida
+    assert "condominio_tributos: ligada (só nos imóveis visitados)" in saida
+    assert "matricula_indisponivel: ligada (só nos imóveis visitados)" in saida
     assert "fracao_ideal: ligada\n" in saida
     assert "nao_aceita_financiamento: ligada\n" in saida
 
