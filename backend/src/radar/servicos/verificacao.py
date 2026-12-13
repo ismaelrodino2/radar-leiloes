@@ -3,6 +3,7 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from radar.adapters.banco.repositorio import ImovelDesconhecido as ImovelDesconhecido
 from radar.adapters.banco.repositorio import (
     atualizar_leitura,
     gravar_visita,
@@ -14,10 +15,6 @@ from radar.core.achados import Achado
 from radar.core.estado import EstadoImovel, StatusVisita
 from radar.core.pagina import NOTA_NAO_DETALHE, Link, interpretar_pagina
 from radar.servicos.avaliacao import avaliar_com_estado
-
-
-class ImovelDesconhecido(Exception):
-    """A visita cita um número que o radar nunca coletou."""
 
 
 @dataclass(frozen=True)

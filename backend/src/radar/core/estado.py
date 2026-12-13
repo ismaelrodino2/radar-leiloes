@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -37,21 +38,33 @@ def estado_etapa1(resultado: ResultadoEtapa1, saiu_da_lista: bool) -> EstadoImov
     return EstadoImovel.CABE_NO_CAIXA if resultado.passou else EstadoImovel.FORA_DO_FUNIL
 
 
+def _achou_ligada(achados: Sequence[Achado], regras: ConfiguracaoRegras) -> bool:
+    return any(a.resultado is ResultadoRegra.ACHOU and a.regra in regras.ligadas for a in achados)
+
+
 def decidir_estado(
     etapa1: ResultadoEtapa1,
     saiu_da_lista: bool,
     verificacao: Verificacao | None,
     regras: ConfiguracaoRegras,
+    *,
+    achados_extra: Sequence[Achado] = (),
 ) -> EstadoImovel:
     """Quando as regras discordam, vale a mais grave: red flag > não verificado > verificado.
 
     Só conta regra ligada. Visita que não leu a página (desafio ou erro) é não verificado.
+    `achados_extra` (as anotações do usuário) entram junto: um `ACHOU` de regra ligada dá red
+    flag mesmo sem visita; sem visita, o resto do estado segue o da etapa 1.
     """
-    if verificacao is None or saiu_da_lista or not etapa1.passou:
+    if saiu_da_lista or not etapa1.passou:
+        return estado_etapa1(etapa1, saiu_da_lista)
+    if verificacao is None:
+        if _achou_ligada(achados_extra, regras):
+            return EstadoImovel.RED_FLAG
         return estado_etapa1(etapa1, saiu_da_lista)
     if verificacao.status is not StatusVisita.OK:
         return EstadoImovel.NAO_VERIFICADO
-    combinados = combinar((*etapa1.achados, *verificacao.achados))
+    combinados = combinar((*etapa1.achados, *verificacao.achados, *achados_extra))
     resultados = {a.resultado for regra, a in combinados.items() if regra in regras.ligadas}
     if ResultadoRegra.ACHOU in resultados:
         return EstadoImovel.RED_FLAG

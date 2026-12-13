@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -6,6 +6,7 @@ from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -69,6 +70,9 @@ class ImovelModelo(CamposImovel, Base):
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     saiu_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reverificar_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    acompanhado: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    valor_mercado: Mapped[Decimal | None] = mapped_column(Numeric)
+    valor_mercado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class HistoricoImovelModelo(CamposImovel, Base):
@@ -147,3 +151,16 @@ class DocumentoModelo(Base):
     erro: Mapped[str | None] = mapped_column(Text)
     texto: Mapped[str | None] = mapped_column(Text)
     dados: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+
+class AnotacaoModelo(Base):
+    """Nota do usuário sobre um imóvel, com a ocupação que ela afirma (se afirma)."""
+
+    __tablename__ = "anotacoes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    numero: Mapped[str] = mapped_column(ForeignKey("imoveis.numero"), index=True)
+    data: Mapped[date] = mapped_column(Date)
+    texto: Mapped[str] = mapped_column(Text)
+    ocupacao: Mapped[str | None] = mapped_column(String(12))
+    criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
