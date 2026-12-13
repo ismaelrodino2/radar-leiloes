@@ -1,28 +1,39 @@
 from collections.abc import Collection
 from dataclasses import dataclass, replace
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from radar.adapters.banco.repositorio import (
+    anotacoes_de_todos,
+    anotacoes_do_imovel,
     codigos_de_edital_visitados,
     dados_dos_editais,
+    fotos_da_ultima_visita,
+    historico_do_imovel,
     imoveis_ativos,
     imoveis_fora_da_lista,
+    imovel_existe,
+    marcas_do_usuario,
     status_matriculas,
     ultima_versao,
     ultimas_mudancas,
     ultimas_verificacoes,
 )
-from radar.core.achados import Achado, Informativo
+from radar.core.achados import Achado, Informativo, combinar
+from radar.core.anotacoes import Anotacao, achado_ocupacao, desconto_real
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import StatusDocumento
 from radar.core.edital import DadosEdital, leilao_encerrado
 from radar.core.estado import EstadoImovel, StatusVisita, Verificacao, decidir_estado
 from radar.core.fila import verificacao_antiga
 from radar.core.funil import ResultadoEtapa1, aplicar_etapa1
+from radar.core.historico import RegistroHistorico
 from radar.core.imovel import Modalidade
+from radar.core.pendencias import motivos_de_interesse, pendencias
+from radar.core.regras import Regra
 
 # Só nessas modalidades há leilão com data: em venda direta o edital velho não diz nada.
 MODALIDADES_DE_LEILAO = frozenset({Modalidade.LEILAO_SFI, Modalidade.LICITACAO_ABERTA})
@@ -62,10 +73,29 @@ class ImovelAvaliado:
     # Último download da matrícula (None: nunca tentado) e dados lidos do edital baixado.
     status_matricula: StatusDocumento | None = None
     edital: DadosEdital | None = None
+    # Código do edital que `edital` veio (None sem edital).
+    codigo_edital: str | None = None
+    # O que o usuário anotou: acompanhar, valor de mercado (e o desconto real que ele gera) e o
+    # achado de ocupação da anotação mais recente que marcou algo.
+    acompanhado: bool = False
+    valor_mercado: Decimal | None = None
+    desconto_real: Decimal | None = None
+    achado_ocupacao: Achado | None = None
 
     @property
     def achados_da_visita(self) -> tuple[Achado, ...]:
         return self.verificacao.achados if self.verificacao is not None else ()
+
+    @property
+    def achados_do_usuario(self) -> tuple[Achado, ...]:
+        return (self.achado_ocupacao,) if self.achado_ocupacao is not None else ()
+
+    @property
+    def achados(self) -> dict[Regra, Achado]:
+        """Etapa 1, visita e anotações, combinados: por regra, o achado mais grave."""
+        return combinar(
+            (*self.resultado.achados, *self.achados_da_visita, *self.achados_do_usuario)
+        )
 
 
 def _dados_do_edital_vigente(
@@ -73,8 +103,8 @@ def _dados_do_edital_vigente(
     por_codigo: dict[str, dict[str, Any]] | None,
     foi_visitado: bool,
     codigo_visitado: str | None,
-) -> dict[str, Any] | None:
-    """Os dados do edital que vale hoje para o imóvel, ou None.
+) -> tuple[str, dict[str, Any]] | None:
+    """O código e os dados do edital que vale hoje para o imóvel, ou None.
 
     Só vale em modalidade de leilão. Com visita `ok`, só o edital do código lido na última visita
     (um leilão novo não herda as datas do antigo); sem visita, o último edital baixado.
@@ -82,8 +112,10 @@ def _dados_do_edital_vigente(
     if not por_codigo or modalidade not in MODALIDADES_DE_LEILAO:
         return None
     if not foi_visitado:
-        return list(por_codigo.values())[-1]
-    return por_codigo.get(codigo_visitado) if codigo_visitado is not None else None
+        return list(por_codigo.items())[-1]
+    if codigo_visitado is None or codigo_visitado not in por_codigo:
+        return None
+    return codigo_visitado, por_codigo[codigo_visitado]
 
 
 def avaliar_com_estado(
@@ -114,11 +146,20 @@ def avaliar_com_estado(
     )
     verificacoes = ultimas_verificacoes(sessao)
     mudancas = ultimas_mudancas(sessao)
+    anotacoes = anotacoes_de_todos(sessao)
+    marcas = marcas_do_usuario(sessao)
     avaliados: list[ImovelAvaliado] = []
     for resultado in resultados:
         numero = resultado.imovel.numero
         verificacao = verificacoes.get(numero)
-        estado = decidir_estado(resultado, numero in fora, verificacao, configuracao.regras)
+        ocupacao = achado_ocupacao(anotacoes.get(numero, []))
+        estado = decidir_estado(
+            resultado,
+            numero in fora,
+            verificacao,
+            configuracao.regras,
+            achados_extra=(ocupacao,) if ocupacao is not None else (),
+        )
         antiga = verificacao is not None and verificacao_antiga(verificacao.visitada_em, agora)
         mudou = numero in mudancas and (
             verificacao is not None
@@ -131,14 +172,64 @@ def avaliar_com_estado(
             numero in codigos_visitados,
             codigos_visitados.get(numero),
         )
-        edital = DadosEdital.de_json(guardado) if guardado is not None else None
+        codigo, dados = guardado if guardado is not None else (None, None)
+        edital = DadosEdital.de_json(dados) if dados is not None else None
         if edital is not None and numero not in fora and leilao_encerrado(edital, agora):
             resultado = replace(
                 resultado, informativos=(*resultado.informativos, Informativo.LEILAO_ENCERRADO)
             )
+        acompanhado, valor_mercado = marcas.get(numero, (False, None))
         avaliados.append(
             ImovelAvaliado(
-                resultado, estado, verificacao, antiga, mudou, matriculas.get(numero), edital
+                resultado,
+                estado,
+                verificacao,
+                antiga,
+                mudou,
+                matriculas.get(numero),
+                edital,
+                codigo,
+                acompanhado,
+                valor_mercado,
+                desconto_real(resultado.imovel.preco, valor_mercado),
+                ocupacao,
             )
         )
     return avaliados
+
+
+@dataclass(frozen=True)
+class DetalheImovel:
+    avaliado: ImovelAvaliado
+    historico: list[RegistroHistorico]
+    anotacoes: list[Anotacao]
+    pendencias: tuple[str, ...]
+    motivos_de_interesse: tuple[str, ...]
+    achados: dict[Regra, Achado]
+    fotos: tuple[str, ...]
+    codigo_edital: str | None
+
+
+def detalhar_imovel(
+    sessao: Session, configuracao: Configuracao, numero: str, agora: datetime
+) -> DetalheImovel | None:
+    """Tudo o que a página mostra de um imóvel, inclusive de quem saiu da lista; None se o
+    número não é de nenhum imóvel coletado."""
+    if not imovel_existe(sessao, numero):
+        return None
+    avaliados = avaliar_com_estado(sessao, configuracao, agora, [numero])
+    if not avaliados:
+        return None
+    [avaliado] = avaliados
+    resultado = avaliado.resultado
+    interessa = resultado.passou and avaliado.estado is not EstadoImovel.SAIU_DA_LISTA
+    return DetalheImovel(
+        avaliado=avaliado,
+        historico=historico_do_imovel(sessao, numero),
+        anotacoes=anotacoes_do_imovel(sessao, numero),
+        pendencias=pendencias(avaliado.achado_ocupacao, avaliado.valor_mercado),
+        motivos_de_interesse=motivos_de_interesse(resultado) if interessa else (),
+        achados=avaliado.achados,
+        fotos=fotos_da_ultima_visita(sessao, numero),
+        codigo_edital=avaliado.codigo_edital,
+    )

@@ -237,3 +237,22 @@ def _gravar_edital(fabrica: sessionmaker[Session], registro: RegistroDocumento) 
     with fabrica.begin() as sessao:
         gravar_documento(sessao, registro)
     return registro.status
+
+
+def caminho_da_matricula(sessao: Session, dados_dir: Path, numero: str) -> Path | None:
+    """O PDF da matrícula já baixado, se o arquivo guardado existe e fica dentro de `dados_dir`.
+
+    Só vale o caminho que o banco guarda para esse número; um caminho que sai da pasta (`..` ou
+    absoluto) é recusado.
+    """
+    registro = ultimo_documento(sessao, numero, TipoDocumento.MATRICULA, so_baixado=True)
+    if registro is None or not registro.arquivo:
+        return None
+    raiz = dados_dir.resolve()
+    try:
+        caminho = (raiz / registro.arquivo).resolve()
+    except (OSError, ValueError):
+        return None
+    if not caminho.is_relative_to(raiz) or not caminho.is_file():
+        return None
+    return caminho
