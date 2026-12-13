@@ -2,7 +2,7 @@
   {
     "id": 1,
     "priority": 1,
-    "action": { "type": "redirect", "redirect": { "extensionPath": "/radar.html" } },
+    "action": { "type": "block" },
     "condition": { "urlFilter": "|http://radar.localhost/", "resourceTypes": ["main_frame"] }
   }
 ]

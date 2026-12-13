@@ -1,6 +1,7 @@
 import { criarApiRadar } from "./api"
 import { lerConfiguracao } from "./config"
 import { limparRodadaObsoleta } from "./estadoRodada"
+import { ligarLinkRadar } from "./linkRadar"
 import { comWorkerAcordado, criarNavegadorChrome, fecharAbasEsquecidas } from "./navegador"
 import { executarRodada } from "./rodada"
 import type { FimRodada, Progresso } from "./tipos"
@@ -46,6 +47,9 @@ async function iniciar(): Promise<void> {
     emAndamento = false
   }
 }
+
+// Ouvintes no topo: o Chrome só acorda o worker para eventos que já tinham ouvinte.
+ligarLinkRadar()
 
 chrome.runtime.onMessage.addListener((mensagem: { tipo?: string }) => {
   if (mensagem.tipo === "iniciar") void iniciar()

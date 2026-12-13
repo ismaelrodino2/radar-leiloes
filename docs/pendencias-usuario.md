@@ -56,6 +56,7 @@ Eu não pude testar estas três coisas à noite (não tenho navegador de verdade
   - Esperado: abre a página do Radar (a lista de imóveis).
   3. O teste que vale é o clique no e-mail, porque o link de verdade sai do Gmail. Depois do passo b (SMTP configurado), mande um resumo: `cd backend; uv run python -m radar email diario`. Abra esse e-mail no Chrome (Gmail na web) e clique em "Abrir o Radar". (O `email teste` do passo b não tem esse link.)
   - Esperado: abre a página do Radar numa aba do Chrome.
+  - Feito em 13/12/2026: no primeiro teste o Chrome bloqueou a página (`ERR_BLOCKED_BY_CLIENT`), porque o clique vinha do webmail. Agora quem abre o Radar é a extensão (veja `extension/README.md`). Falta só repetir o clique.
   - Se não abrir: me avise que falhou, que eu faço a troca. A troca é tirar a regra (`extension/public/regras.json`) e a permissão do manifesto, e deixar `RADAR_LINK_RADAR=` vazio no `.env`. Daí o e-mail só diz "clique no ícone do Radar no Chrome".
 - [ ] **b) Configurar o e-mail de verdade (SMTP) e mandar um teste.**
   1. Crie uma "senha de app". É uma senha só para o radar, diferente da sua senha normal. No Gmail: entre na sua conta Google, ligue a "verificação em duas etapas" e procure "Senhas de app"; crie uma chamada "radar" e copie as 16 letras. No Outlook: em "Segurança" da conta Microsoft, ligue a verificação em duas etapas e crie uma "senha de app".
