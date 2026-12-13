@@ -1,7 +1,18 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -67,3 +78,29 @@ class HistoricoImovelModelo(CamposImovel, Base):
     versao_id: Mapped[int] = mapped_column(ForeignKey("versoes_csv.id"))
     registrado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     evento: Mapped[str] = mapped_column(String(10))
+
+
+class ConfiguracaoModelo(Base):
+    """Linha única (id = 1) com preferências, custos e regras."""
+
+    __tablename__ = "configuracao"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_configuracao_linha_unica"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    caixa_disponivel: Mapped[Decimal] = mapped_column(Numeric)
+    cidades: Mapped[list[str]] = mapped_column(JSON)
+    preco_minimo: Mapped[Decimal] = mapped_column(Numeric)
+    preco_maximo: Mapped[Decimal] = mapped_column(Numeric)
+    desconto_minimo: Mapped[Decimal] = mapped_column(Numeric)
+    financiar: Mapped[bool] = mapped_column(Boolean)
+    percentual_financiado: Mapped[Decimal] = mapped_column(Numeric)
+    itbi_percentual_padrao: Mapped[Decimal] = mapped_column(Numeric)
+    itbi_por_cidade: Mapped[dict[str, Any]] = mapped_column(JSON)
+    registro_percentual: Mapped[Decimal] = mapped_column(Numeric)
+    comissao_leiloeiro_percentual: Mapped[Decimal] = mapped_column(Numeric)
+    manutencao_mensal: Mapped[Decimal] = mapped_column(Numeric)
+    perfil: Mapped[str] = mapped_column(String(20))
+    regras_ligadas: Mapped[list[str]] = mapped_column(JSON)
+    folga_caixa_percentual: Mapped[Decimal] = mapped_column(Numeric)
+    area_minima_m2: Mapped[Decimal] = mapped_column(Numeric)
+    atualizada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
