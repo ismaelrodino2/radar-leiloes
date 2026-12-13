@@ -45,10 +45,15 @@ def _copiar(conexao: Connection, tabela: str, colunas: Sequence[str], dados: IO[
 
 
 def _copiar_csv(conexao: Connection, caminho: Path, tabela: str) -> list[str]:
-    """Copia um CSV do GDAL; as colunas são as do cabeçalho, em minúsculas."""
+    """Copia um CSV do GDAL; as colunas são as do cabeçalho, em minúsculas.
+
+    Com `GEOMETRY=AS_WKT` a geometria é sempre a primeira coluna, mas o nome dela varia
+    ("WKT" no shapefile, "geom" no gpkg): ela vira sempre `wkt`.
+    """
     with caminho.open("rb") as arquivo:
         cabecalho = arquivo.readline().decode("utf-8-sig")
     colunas = [c.strip().lower() for c in next(csv.reader([cabecalho]))]
+    colunas[0] = "wkt"
     with caminho.open("rb") as arquivo:
         _copiar(conexao, tabela, colunas, arquivo)
     return colunas

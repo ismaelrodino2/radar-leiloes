@@ -111,6 +111,8 @@ def _argumentos(comando: str, pasta: Path, conversao: Conversao) -> list[str]:
         "GEOMETRY=AS_WKT",
         "-t_srs",
         "EPSG:4326",
+        "-dim",
+        "XY",
         *conversao.argumentos,
     ]
 

@@ -121,6 +121,14 @@ def test_enchente_e_cobertura(mapas_vazios: Engine, tmp_path: Path) -> None:
         assert carregar_enchente(c, manchas, cobertura) == (2, 1)
 
 
+def test_geometria_com_nome_do_gpkg(mapas_vazios: Engine, tmp_path: Path) -> None:
+    # Vindo de gpkg, o ogr2ogr põe o nome da coluna de geometria ("geom") no lugar de "WKT".
+    manchas = escrever(tmp_path / "manchas.csv", f"geom,nome\n{QUADRADO_A},rio\n")
+    cobertura = escrever(tmp_path / "bacia.csv", 'geom,nome\n"POLYGON((0 0,0 5,5 5,5 0,0 0))",x\n')
+    with mapas_vazios.begin() as c:
+        assert carregar_enchente(c, manchas, cobertura) == (1, 1)
+
+
 def test_shopping_pesa_dez(mapas_vazios: Engine, tmp_path: Path) -> None:
     pontos = escrever(
         tmp_path / "pontos.csv",

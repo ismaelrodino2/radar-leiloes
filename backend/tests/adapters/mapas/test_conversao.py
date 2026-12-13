@@ -49,6 +49,8 @@ def test_monta_o_comando_do_container(tmp_path: Path) -> None:
     assert "RS_setores_CD2022.gpkg" in fim
     assert fim[-2:] == ["-sql", "SELECT CD_SETOR AS codigo FROM RS_setores_CD2022"]
     assert {"GEOMETRY=AS_WKT", "EPSG:4326"} <= set(fim)
+    # A bacia da enchente vem em 3D; a carga espera geometria 2D.
+    assert fim[fim.index("-dim") + 1] == "XY"
     assert opcoes["cwd"] == tmp_path
     assert (tmp_path / "osmconf_radar.ini").exists()
 
