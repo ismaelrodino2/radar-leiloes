@@ -16,6 +16,8 @@ Depois de mudar o código, rode `npm run build` de novo e use "Recarregar" em `c
 
 `npm test`, `npm run typecheck` e `npm run lint` devem passar sem erro nem aviso antes de qualquer commit.
 
+`npm run test:e2e` compila e abre a extensão num navegador de verdade (Playwright), para conferir que o popup, a página do Radar e as opções abrem sem erro. Usa o Edge, que já vem no Windows: o Chrome de marca não carrega extensão por linha de comando. Para outro navegador, defina `RADAR_E2E_NAVEGADOR` (por exemplo `chromium`, depois de `npx playwright install chromium`). O teste não visita a Caixa, que manda navegador automático para uma página anti-robô, nem fala com o `radar api`.
+
 ## A página do Radar
 
 No popup, o botão "abrir o Radar" abre `radar.html` numa aba. Ela só funciona com a API no ar (`uv run python -m radar api`, em `backend/`) e com o token igual ao `RADAR_API_TOKEN` nas opções da extensão. A página mostra o que a API devolve e não calcula regra de negócio. O rodapé de todas as telas repete: estudo e triagem, não assessoria jurídica nem financeira.
