@@ -67,7 +67,7 @@ describe("executarRodada", () => {
   it("visita todos, em ordem, com pausa só entre páginas", async () => {
     const { deps, enviadas, esperas } = montar([ITEM1, ITEM2, ITEM3])
     const fim = await executarRodada(deps)
-    expect(fim).toEqual({ motivo: "concluida", feitos: 3, total: 3, mensagem: "3 de 3 verificados." })
+    expect(fim).toEqual({ motivo: "concluida", feitos: 3, total: 3, mensagem: "3 de 3 visitados." })
     expect(enviadas.map((v) => [v.numero, v.status])).toEqual([["1", "ok"], ["2", "ok"], ["3", "ok"]])
     expect(esperas).toEqual([5000, 5000])
   })
@@ -90,7 +90,8 @@ describe("executarRodada", () => {
 
   it("tempo esgotado vira erro e a rodada segue", async () => {
     const { deps, enviadas } = montar([ITEM1, ITEM2], { [ITEM1.link]: new TempoEsgotado("30 s") })
-    await executarRodada(deps)
+    const fim = await executarRodada(deps)
+    expect(fim.mensagem).toBe("2 de 2 visitados (1 com erro).")
     expect(enviadas.map((v) => v.status)).toEqual(["erro", "ok"])
     expect(enviadas[0]?.erro).toContain("30 s")
   })
@@ -106,7 +107,7 @@ describe("executarRodada", () => {
 
   it("link fora da Caixa não abre aba", async () => {
     const { deps, enviadas, abertas } = montar([{ numero: "9", link: "https://outro.site/x" }])
-    await executarRodada(deps)
+    expect((await executarRodada(deps)).mensagem).toBe("1 de 1 visitados (1 com erro).")
     expect(abertas).toEqual([])
     expect(enviadas[0]?.status).toBe("erro")
   })
