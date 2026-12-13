@@ -12,7 +12,7 @@ class Regra(StrEnum):
     FRACAO_IDEAL = "fracao_ideal"
     MATRICULA_INDISPONIVEL = "matricula_indisponivel"
     OCUPADO = "ocupado"
-    # LocalizaÃ§Ã£o (spec 2026-12-13-localizacao-design.md, seÃ§Ã£o 6.5).
+    # Localização (spec 2026-12-13-localizacao-design.md, seção 6.5).
     LUGAR_EVITADO = "lugar_evitado"
     LOCALIZACAO_FRACA = "localizacao_fraca"
 
@@ -25,8 +25,8 @@ class Perfil(StrEnum):
 
 REGRAS_POR_PERFIL: Mapping[Perfil, frozenset[Regra]] = MappingProxyType(
     {
-        # A nota de localizaÃ§Ã£o vem desligada em todos os perfis (na dÃºvida, o radar mostra), e
-        # a lista de lugares evitados vem ligada em todos (Ã© escolha explÃ­cita do usuÃ¡rio).
+        # A nota de localização vem desligada em todos os perfis (na dúvida, o radar mostra), e
+        # a lista de lugares evitados vem ligada em todos (é escolha explícita do usuário).
         Perfil.CONSERVADOR: frozenset(Regra) - {Regra.LOCALIZACAO_FRACA},
         Perfil.EQUILIBRADO: frozenset(
             {

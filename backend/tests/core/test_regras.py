@@ -31,13 +31,13 @@ def test_tabela_dos_perfis() -> None:
 
 
 def test_lugar_evitado_ligada_em_todos_os_perfis() -> None:
-    # A lista Ã© escolha explÃ­cita do usuÃ¡rio, nÃ£o apetite de risco (spec da localizaÃ§Ã£o, 6.5).
+    # A lista é escolha explícita do usuário, não apetite de risco (spec da localização, 6.5).
     for perfil in Perfil:
         assert Regra.LUGAR_EVITADO in REGRAS_POR_PERFIL[perfil]
 
 
 def test_localizacao_fraca_desligada_em_todos_os_perfis() -> None:
-    # Na dÃºvida, o radar mostra: a nota sÃ³ tira imÃ³vel do funil se o usuÃ¡rio ligar.
+    # Na dúvida, o radar mostra: a nota só tira imóvel do funil se o usuário ligar.
     for perfil in Perfil:
         assert Regra.LOCALIZACAO_FRACA not in REGRAS_POR_PERFIL[perfil]
 
