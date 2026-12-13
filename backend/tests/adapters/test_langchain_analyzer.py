@@ -410,3 +410,11 @@ def test_modelo_que_nao_responde_a_tempo(erro: Exception) -> None:
     )
     with pytest.raises(AnaliseFalhou, match="o modelo não respondeu em 30 s"):
         analisador.analisar_matricula("x" * 600)
+
+
+def test_resumo_do_erro_troca_a_chave_antes_de_truncar() -> None:
+    chave = "sk-ant-QWERTYUIOPASDFGH"
+    erro = RuntimeError("falha " + "x" * 184 + f" {chave} fim")
+    resumo = langchain_analyzer._resumo_do_erro(erro, SecretStr(chave))
+    for i in range(len(chave) - 5):
+        assert chave[i : i + 6] not in resumo

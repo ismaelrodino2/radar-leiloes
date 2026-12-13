@@ -76,10 +76,11 @@ def _resumo_do_erro(erro: Exception, segredo: SecretStr | None = None) -> str:
     """Só o tipo do erro e o começo da primeira linha, sem trazer texto do documento nem a
     chave do provedor."""
     linhas = str(erro).strip().splitlines()
-    primeira = anonimizar(linhas[0][:200]).texto if linhas else ""
+    primeira = linhas[0] if linhas else ""
     chave = segredo.get_secret_value() if segredo is not None else ""
     if chave:
         primeira = primeira.replace(chave, "[CHAVE]")
+    primeira = anonimizar(primeira).texto[:200]
     return f"{type(erro).__name__}: {primeira}" if primeira else type(erro).__name__
 
 
