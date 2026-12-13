@@ -290,7 +290,7 @@ def test_nota_fraca_com_regra_ligada_reprova() -> None:
 
 def test_pontos_trocados_mudam_a_nota() -> None:
     i = imovel()
-    pontos = PONTOS_PADRAO | {Faixa.ENCHENTE_DENTRO: 0}
+    pontos = {**PONTOS_PADRAO, Faixa.ENCHENTE_DENTRO: 0}
     dados = _dados(
         medicoes={i.numero: _medicao_fraca()}, parametros=ParametrosLocalizacao(-2, pontos)
     )
