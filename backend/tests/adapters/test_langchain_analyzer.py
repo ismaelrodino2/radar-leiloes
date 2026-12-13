@@ -297,6 +297,21 @@ def test_num_ctx_configuravel(monkeypatch: pytest.MonkeyPatch) -> None:
     assert amb.ollama_num_ctx == 16384
 
 
+def test_ollama_sem_raciocinio(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Num CPU, o "pensar em voz alta" do qwen3 custa dezenas de minutos por matrícula.
+    chamadas: list[dict[str, Any]] = []
+
+    def falso_init(nome: str, **kwargs: Any) -> ModeloFalso:
+        chamadas.append(kwargs)
+        return ModeloFalso(RESPOSTA)
+
+    monkeypatch.setattr(langchain_analyzer, "init_chat_model", falso_init)
+    LangChainAnalyzer("ollama:qwen3:8b", False).analisar_matricula("x")
+    LangChainAnalyzer("anthropic:claude-haiku-5-5", True).analisar_matricula("x")
+    assert chamadas[0]["reasoning"] is False
+    assert "reasoning" not in chamadas[1]
+
+
 def test_edital_externo_recebe_texto_anonimizado() -> None:
     falso = ModeloFalso({"ocupacao": None, "trecho": None})
     _analisador(falso, "anthropic:claude-haiku-5-5", True).analisar_edital(

@@ -107,7 +107,7 @@ Cada ônus vem com o trecho copiado do texto, e o radar confere, sem IA, se o tr
 Precisa de:
 
 - **Tesseract** com o idioma português: `winget install UB-Mannheim.TesseractOCR` (marque o português na instalação). Se o Windows bloquear o `tesseract.exe`, use o container: `docker build -t radar-ocr docker/ocr` (na raiz) e `RADAR_OCR_COMANDO=docker run --rm -i radar-ocr tesseract` no `.env`.
-- **Ollama**: `winget install Ollama.Ollama` e `ollama pull qwen3:8b`. O modelo local é lento (minutos por documento, só com CPU).
+- **Ollama**: `winget install Ollama.Ollama` e `ollama pull qwen3:8b`. O modelo local é lento (minutos por documento, só com CPU). O radar chama o Ollama com o raciocínio desligado (`reasoning=False`): ler a matrícula é extrair, e o "pensar" do qwen3 custava dezenas de minutos por documento.
 
 Variáveis do `.env` (modelo em `.env.example`):
 
@@ -116,9 +116,9 @@ Variáveis do `.env` (modelo em `.env.example`):
 - `RADAR_OLLAMA_URL`: endereço do Ollama (padrão `http://127.0.0.1:11434`).
 - `RADAR_OLLAMA_NUM_CTX`: janela de contexto do Ollama em tokens (padrão 16384; o padrão do próprio Ollama, 2048, cortaria a matrícula em silêncio).
 - `RADAR_IA_PERMITE_EXTERNO`: `false` (padrão). Privacidade: só o Ollama desta máquina recebe o texto completo. Um modelo de outro provedor, ou um Ollama em outra máquina, só é aceito com isto ligado, e aí o texto sai anonimizado: CPF, CNPJ, RG e os nomes que vêm logo depois de marcadores conhecidos (proprietário, adquirente, outorgante, devedor fiduciante, credor, exequente, executado, herdeiro, cônjuge, "casado com", "em favor de" e outros, no singular ou no plural) viram rótulos (`[CPF]`, `[NOME]`...). Um nome solto, sem marcador antes, não é trocado: a anonimização reduz o risco, não o elimina. Com `false`, essa configuração é recusada antes de ler qualquer documento.
-- `ANTHROPIC_API_KEY`: a chave do modelo externo da Anthropic (só vale com `RADAR_IA_PERMITE_EXTERNO=true`). O radar a passa ao provedor e nunca a mostra em saída nem em log.
+- `ANTHROPIC_API_KEY` e `OPENAI_API_KEY`: as chaves dos modelos externos (só valem com `RADAR_IA_PERMITE_EXTERNO=true`). Cada modelo recebe só a chave do seu provedor (`anthropic:...` ou `openai:...`); o Ollama não recebe nenhuma. O radar nunca as mostra em saída nem em log.
 - `RADAR_IA_TIMEOUT_S`: quanto esperar a resposta do modelo, em segundos (padrão 600). Passou disso, a análise fica registrada com o erro "o modelo não respondeu em N s" e o documento volta na próxima execução.
-- `RADAR_MODELO_IA_FORTE`: modelo mais forte, opcional (vazio = sem escalada). Ex.: `ollama:qwen3:32b` (local) ou `anthropic:claude-haiku-5-5` (externo: só com `RADAR_IA_PERMITE_EXTERNO=true` e `ANTHROPIC_API_KEY`, e o texto vai anonimizado). Forte externo sem a licença, ou sem a chave, não é usado e o `ia analisar` avisa uma vez ("modelo forte desligado: falta ANTHROPIC_API_KEY").
+- `RADAR_MODELO_IA_FORTE`: modelo mais forte, opcional (vazio = sem escalada). Ex.: `ollama:qwen3:32b` (local), `openai:gpt-5.4-mini` ou `anthropic:claude-haiku-5-5` (externos: só com `RADAR_IA_PERMITE_EXTERNO=true` e a chave do provedor, e o texto vai anonimizado). Forte externo sem a licença, ou sem a chave, não é usado e o `ia analisar` avisa uma vez ("modelo forte desligado: falta ANTHROPIC_API_KEY").
 - `RADAR_IA_CONFIANCA_MINIMA`: a nota mínima da leitura local (padrão 0,7); abaixo dela, o forte é chamado.
 - `LANGSMITH_API_KEY`: só para `ia avaliar --langsmith` (envia o dataset anonimizado e as métricas). Vazia, a avaliação roda só local.
 - `LANGSMITH_TRACING` (ou `LANGCHAIN_TRACING_V2`) ligado faz o `ia analisar` e o `ia avaliar` pararem com erro: o tracing mandaria o texto completo da matrícula para fora da máquina. Os dois sempre recusam o tracing, mesmo com `--langsmith`.
