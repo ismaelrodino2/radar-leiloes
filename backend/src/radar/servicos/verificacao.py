@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -12,7 +12,7 @@ from radar.adapters.banco.repositorio import (
 )
 from radar.core.achados import Achado
 from radar.core.estado import EstadoImovel, StatusVisita
-from radar.core.pagina import Link, interpretar_pagina
+from radar.core.pagina import NOTA_NAO_DETALHE, Link, interpretar_pagina
 from radar.servicos.avaliacao import avaliar_com_estado
 
 
@@ -43,18 +43,25 @@ def registrar_visita(
 ) -> RespostaVisita:
     """Guarda a visita e, se a página foi lida (`ok`), a interpretação dela.
 
-    Número desconhecido não grava nada. Sem configuração, o estado fica `nao_verificado`: o
-    radar ainda não sabe se o imóvel passa na etapa 1.
+    Página `ok` que não parece a de detalhe (R18) é gravada como `erro`: não tira o imóvel da
+    fila nem apaga a leitura `ok` anterior. A resposta traz os achados dela, todos
+    `nao_verificado`, para quem chamou saber o motivo. Número desconhecido não grava nada. Sem
+    configuração, o estado fica `nao_verificado`: o radar ainda não sabe se o imóvel passa na
+    etapa 1.
     """
     leitura = (
         interpretar_pagina(visita.texto, visita.links, visita.imagens)
         if visita.status is StatusVisita.OK
         else None
     )
+    guardada = leitura
+    if leitura is not None and not leitura.pagina_de_detalhe:
+        visita = replace(visita, status=StatusVisita.ERRO, erro=NOTA_NAO_DETALHE)
+        guardada = None
     with fabrica.begin() as sessao:
         if not imovel_existe(sessao, visita.numero):
             raise ImovelDesconhecido(visita.numero)
-        id_visita = gravar_visita(sessao, visita, agora, leitura)
+        id_visita = gravar_visita(sessao, visita, agora, guardada)
         configuracao = ler_configuracao(sessao)
         estado = EstadoImovel.NAO_VERIFICADO
         if configuracao is not None:

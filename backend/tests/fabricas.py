@@ -16,6 +16,7 @@ from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, aplicar_perfil
 from radar.servicos.coleta import executar_coleta
 from radar.servicos.verificacao import VisitaRecebida
+from tests.paginas import PAGINA_SEM_ONUS
 
 _IMOVEL_PADRAO = Imovel(
     numero="1000000000001",
@@ -117,7 +118,7 @@ VISITA_JSON: dict[str, Any] = {
     "numero": "1000000000001",
     "url_final": LINK_OK,
     "status": "ok",
-    "texto": "Imóvel de exemplo. RUA EXEMPLO, N. 10.",
+    "texto": PAGINA_SEM_ONUS,
     "links": [{"texto": "Matrícula", "href": "https://venda-imoveis.caixa.gov.br/m.pdf"}],
     "imagens": ["https://venda-imoveis.caixa.gov.br/foto.jpg"],
     "erro": None,
@@ -129,7 +130,7 @@ def visita(**campos: Any) -> VisitaRecebida:
         numero="1000000000001",
         url_final=LINK_OK,
         status=StatusVisita.OK,
-        texto="Imóvel de exemplo.",
+        texto=PAGINA_SEM_ONUS,  # uma página de detalhe: sem ela, a visita vale como erro
         links=(Link("Matrícula", "https://venda-imoveis.caixa.gov.br/m.pdf"),),
         imagens=(),
         erro=None,

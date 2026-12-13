@@ -9,6 +9,7 @@ from tests.paginas import (
     LINKS_VENDA_ONLINE,
     PAGINA_CONDOMINIO_SEM_LIMITE,
     PAGINA_GRAVAME_COMPRADOR,
+    PAGINA_INDISPONIVEL,
     PAGINA_LIMITE_10,
     PAGINA_SEM_ONUS,
     PAGINA_TRECHO_ESTRANHO,
@@ -25,6 +26,11 @@ def _achado(leitura: LeituraPagina, regra: Regra) -> Achado:
 
 def _resultado(texto: str, regra: Regra, links: tuple[Link, ...] = LINKS_SFI) -> ResultadoRegra:
     return _achado(interpretar_pagina(texto, links, []), regra).resultado
+
+
+def _pagina(trecho: str) -> str:
+    """O trecho dentro de uma página de detalhe: fora dela, nenhuma regra é lida (R18)."""
+    return pagina_com_despesas(trecho)
 
 
 def test_sem_mencao_a_gravame_passa_com_nota() -> None:
@@ -46,7 +52,7 @@ def test_sem_mencao_a_gravame_passa_com_nota() -> None:
 def test_negacao_nunca_e_red_flag_mas_nao_e_interpretada(frase: str) -> None:
     # Spec 8.4: "não há gravame" não é red flag. O radar não interpreta negação: vira
     # `nao_verificado`, nunca `passou`.
-    a = _achado(interpretar_pagina(frase, LINKS_SFI, []), Regra.GRAVAME)
+    a = _achado(interpretar_pagina(_pagina(frase), LINKS_SFI, []), Regra.GRAVAME)
     assert a.resultado == ResultadoRegra.NAO_VERIFICADO
     assert a.nota == "a página cita ônus; confira a matrícula"
 
@@ -65,7 +71,7 @@ def test_negacao_nunca_e_red_flag_mas_nao_e_interpretada(frase: str) -> None:
     ],
 )
 def test_mencao_a_onus_nunca_passa(texto: str) -> None:
-    assert _resultado(texto, Regra.GRAVAME) in (
+    assert _resultado(_pagina(texto), Regra.GRAVAME) in (
         ResultadoRegra.ACHOU,
         ResultadoRegra.NAO_VERIFICADO,
     )
@@ -80,7 +86,7 @@ def test_mencao_a_onus_nunca_passa(texto: str) -> None:
     ],
 )
 def test_outros_onus_tambem_ficam_nao_verificados(frase: str) -> None:
-    assert _resultado(frase, Regra.GRAVAME) == ResultadoRegra.NAO_VERIFICADO
+    assert _resultado(_pagina(frase), Regra.GRAVAME) == ResultadoRegra.NAO_VERIFICADO
 
 
 @pytest.mark.parametrize(
@@ -103,7 +109,7 @@ def test_outros_onus_tambem_ficam_nao_verificados(frase: str) -> None:
     ],
 )
 def test_plurais_flexoes_e_caracteres_invisiveis_nao_escapam(frase: str) -> None:
-    assert _resultado(frase, Regra.GRAVAME) != ResultadoRegra.PASSOU
+    assert _resultado(_pagina(frase), Regra.GRAVAME) != ResultadoRegra.PASSOU
 
 
 def test_gravame_por_conta_do_comprador() -> None:
@@ -118,12 +124,12 @@ def test_gravame_por_conta_do_comprador() -> None:
     ],
 )
 def test_gravame_com_a_marca_na_mesma_frase(frase: str) -> None:
-    assert _resultado(frase, Regra.GRAVAME) == ResultadoRegra.ACHOU
+    assert _resultado(_pagina(frase), Regra.GRAVAME) == ResultadoRegra.ACHOU
 
 
 def test_sem_nao_longe_do_termo_nao_nega() -> None:
     frase = "Vendido sem garantia, com penhora averbada, regularização por conta do comprador."
-    assert _resultado(frase, Regra.GRAVAME) == ResultadoRegra.ACHOU
+    assert _resultado(_pagina(frase), Regra.GRAVAME) == ResultadoRegra.ACHOU
 
 
 def test_trecho_que_o_parser_nao_reconhece() -> None:
@@ -132,7 +138,7 @@ def test_trecho_que_o_parser_nao_reconhece() -> None:
 
 def test_frase_de_despesas_logo_depois_do_gravame_nao_vira_marca() -> None:
     texto = "Há gravame registrado na matrícula.\nCondomínio: dívidas a cargo do comprador."
-    assert _resultado(texto, Regra.GRAVAME) == ResultadoRegra.NAO_VERIFICADO
+    assert _resultado(_pagina(texto), Regra.GRAVAME) == ResultadoRegra.NAO_VERIFICADO
 
 
 def test_condominio() -> None:
@@ -140,7 +146,7 @@ def test_condominio() -> None:
         ResultadoRegra.ACHOU
     )
     assert _resultado(PAGINA_LIMITE_10, Regra.CONDOMINIO_TRIBUTOS) == ResultadoRegra.PASSOU
-    assert _resultado("Imóvel residencial.", Regra.CONDOMINIO_TRIBUTOS) == (
+    assert _resultado(_pagina("Imóvel residencial."), Regra.CONDOMINIO_TRIBUTOS) == (
         ResultadoRegra.NAO_VERIFICADO
     )
 
@@ -151,7 +157,7 @@ def test_condominio_e_tributos_em_linhas_separadas() -> None:
 
 def test_so_um_dos_assuntos_com_limite_nao_basta() -> None:
     texto = "Condomínio: dívidas a cargo do comprador só até o limite de 10% da avaliação."
-    assert _resultado(texto, Regra.CONDOMINIO_TRIBUTOS) == ResultadoRegra.NAO_VERIFICADO
+    assert _resultado(_pagina(texto), Regra.CONDOMINIO_TRIBUTOS) == ResultadoRegra.NAO_VERIFICADO
 
 
 def test_tributos_sem_limite_e_red_flag_mesmo_com_condominio_limitado() -> None:
@@ -159,12 +165,12 @@ def test_tributos_sem_limite_e_red_flag_mesmo_com_condominio_limitado() -> None:
         "Condomínio: dívidas a cargo do comprador só até o limite de 10% da avaliação.\n"
         "Tributos: todos os débitos a cargo do comprador."
     )
-    assert _resultado(texto, Regra.CONDOMINIO_TRIBUTOS) == ResultadoRegra.ACHOU
+    assert _resultado(_pagina(texto), Regra.CONDOMINIO_TRIBUTOS) == ResultadoRegra.ACHOU
 
 
 def test_despesa_citada_sem_padrao_conhecido() -> None:
     texto = "Condomínio: consulte a administradora.\nTributos: consulte a prefeitura."
-    assert _resultado(texto, Regra.CONDOMINIO_TRIBUTOS) == ResultadoRegra.NAO_VERIFICADO
+    assert _resultado(_pagina(texto), Regra.CONDOMINIO_TRIBUTOS) == ResultadoRegra.NAO_VERIFICADO
 
 
 @pytest.mark.parametrize(
@@ -180,7 +186,7 @@ def test_despesa_citada_sem_padrao_conhecido() -> None:
     ],
 )
 def test_limite_ambiguo_ou_invertido_nao_passa(texto: str) -> None:
-    assert _resultado(texto, Regra.CONDOMINIO_TRIBUTOS) != ResultadoRegra.PASSOU
+    assert _resultado(_pagina(texto), Regra.CONDOMINIO_TRIBUTOS) != ResultadoRegra.PASSOU
 
 
 def _ambos(regra: str) -> str:
@@ -237,7 +243,7 @@ def test_so_o_modelo_conhecido_do_limite_passa(regra: str) -> None:
 
 def test_os_dois_assuntos_sem_limite_na_mesma_frase() -> None:
     texto = "Condomínio e tributos: tudo por conta do comprador."
-    assert _resultado(texto, Regra.CONDOMINIO_TRIBUTOS) == ResultadoRegra.ACHOU
+    assert _resultado(_pagina(texto), Regra.CONDOMINIO_TRIBUTOS) == ResultadoRegra.ACHOU
 
 
 def test_nome_do_predio_com_condominio_nao_e_mencao_a_despesa() -> None:
@@ -254,7 +260,7 @@ def test_nome_do_predio_com_condominio_nao_e_mencao_a_despesa() -> None:
     ],
 )
 def test_fracao_ideal(frase: str) -> None:
-    assert _resultado(frase, Regra.FRACAO_IDEAL) == ResultadoRegra.ACHOU
+    assert _resultado(_pagina(frase), Regra.FRACAO_IDEAL) == ResultadoRegra.ACHOU
 
 
 def test_imovel_inteiro_passa_na_fracao_ideal() -> None:
@@ -452,3 +458,53 @@ def test_nota_de_onus_e_regularizacao_no_fim_da_secao_passam() -> None:
     )
     assert _resultado(texto, Regra.CONDOMINIO_TRIBUTOS) == ResultadoRegra.PASSOU
     assert _resultado(texto, Regra.GRAVAME) == ResultadoRegra.ACHOU
+
+
+# R18: página que carregou mas não parece a de detalhe (aviso de "não disponível", página de
+# erro, texto vazio porque o conteúdo ainda não tinha sido desenhado) não é lida como imóvel.
+NOTA_NAO_DETALHE = "a página lida não parece a de detalhe do imóvel"
+TODAS_AS_REGRAS_DA_PAGINA = {
+    Regra.GRAVAME,
+    Regra.CONDOMINIO_TRIBUTOS,
+    Regra.FRACAO_IDEAL,
+    Regra.MATRICULA_INDISPONIVEL,
+}
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "",
+        "  \n\t \n",
+        PAGINA_INDISPONIVEL,
+        # Sem a linha do número do imóvel ou sem o título da seção de despesas.
+        PAGINA_SEM_ONUS.replace("Número do imóvel: 100000000001-0\n", ""),
+        PAGINA_SEM_ONUS.replace("COMO FICAM AS DESPESAS:\n", ""),
+    ],
+)
+@pytest.mark.parametrize("links", [(), LINKS_SFI])
+def test_pagina_que_nao_e_de_detalhe_fica_toda_nao_verificada(
+    texto: str, links: tuple[Link, ...]
+) -> None:
+    leitura = interpretar_pagina(texto, links, [])
+    assert not leitura.pagina_de_detalhe
+    assert {a.regra for a in leitura.achados} == TODAS_AS_REGRAS_DA_PAGINA
+    assert all(a.resultado is ResultadoRegra.NAO_VERIFICADO for a in leitura.achados)
+    assert all(a.nota == NOTA_NAO_DETALHE for a in leitura.achados)
+    assert all(a.fonte is Fonte.PAGINA for a in leitura.achados)
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        PAGINA_SEM_ONUS,
+        PAGINA_LIMITE_10,
+        PAGINA_GRAVAME_COMPRADOR,
+        PAGINA_CONDOMINIO_SEM_LIMITE,
+        PAGINA_TRECHO_ESTRANHO,
+    ],
+)
+def test_paginas_de_detalhe_escritas_a_mao_sao_reconhecidas(texto: str) -> None:
+    leitura = interpretar_pagina(texto, LINKS_SFI, [])
+    assert leitura.pagina_de_detalhe
+    assert all(a.nota != NOTA_NAO_DETALHE for a in leitura.achados)

@@ -1,5 +1,14 @@
 import { pareceDesafio, urlPermitida } from "./desafio"
-import type { ApiRadar, FimRodada, ItemFila, Navegador, Progresso, VisitaEnviada } from "./tipos"
+import type {
+  ApiRadar,
+  FimRodada,
+  ItemFila,
+  LeituraAba,
+  Navegador,
+  Progresso,
+  StatusVisita,
+  VisitaEnviada,
+} from "./tipos"
 
 export interface DependenciasRodada {
   api: ApiRadar
@@ -34,6 +43,16 @@ export function limitarVisita(v: VisitaEnviada): VisitaEnviada {
   }
 }
 
+/**
+ * Só rótulo, sem regra de negócio: desafio, página sem texto (conteúdo ainda não desenhado)
+ * ou ok. Se a página é mesmo a de detalhe, quem decide é o servidor.
+ */
+export function classificarLeitura(leitura: LeituraAba): { status: StatusVisita; erro: string | null } {
+  if (pareceDesafio(leitura.urlFinal, leitura.texto)) return { status: "desafio", erro: null }
+  if (leitura.texto.trim() === "") return { status: "erro", erro: "a página carregou sem texto" }
+  return { status: "ok", erro: null }
+}
+
 function visitaComErro(item: ItemFila, mensagem: string): VisitaEnviada {
   return { numero: item.numero, url_final: item.link, status: "erro", texto: "", links: [], imagens: [], erro: mensagem }
 }
@@ -46,15 +65,13 @@ async function visitar(item: ItemFila, navegador: Navegador, timeoutMs: number):
   if (!urlPermitida(item.link)) return visitaComErro(item, "link fora do site da Caixa: não aberto")
   try {
     const leitura = await navegador.lerPagina(item.link, timeoutMs)
-    const desafio = pareceDesafio(leitura.urlFinal, leitura.texto)
     return {
       numero: item.numero,
       url_final: leitura.urlFinal,
-      status: desafio ? "desafio" : "ok",
+      ...classificarLeitura(leitura),
       texto: leitura.texto,
       links: leitura.links,
       imagens: leitura.imagens,
-      erro: null,
     }
   } catch (e) {
     return visitaComErro(item, mensagemDe(e))

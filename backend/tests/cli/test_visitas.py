@@ -13,7 +13,8 @@ from tests.cli import _env, runner
 from tests.fabricas import AGORA, LINHA_OK, _preparar, visita
 from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR, PAGINA_SEM_ONUS
 
-TEXTO = "Imóvel de exemplo.\n" + "RUA EXEMPLO. " * 100  # 1319 caracteres
+TEXTO = PAGINA_SEM_ONUS + "RUA EXEMPLO. " * 100
+TAMANHO = str(len(TEXTO))
 
 
 def _gravar(fabrica: sessionmaker[Session], tmp_path: Path) -> tuple[int, int]:
@@ -35,7 +36,7 @@ def test_visitas_lista_da_mais_recente_para_a_mais_antiga(
     assert r.exit_code == 0, r.output
     assert "1000000000001" in r.output
     assert r.output.index("erro") < r.output.index("ok")
-    assert "1319" in r.output  # tamanho do texto da primeira visita
+    assert TAMANHO in r.output  # tamanho do texto da primeira visita
     assert "Estudo e triagem" in r.output
 
 
@@ -45,7 +46,7 @@ def test_visitas_respeita_o_limite(
     _gravar(fabrica, tmp_path)
     r = runner.invoke(app, ["visitas", "--limite", "1"], env=_env(url_teste))
     assert r.exit_code == 0, r.output
-    assert "erro" in r.output and "1319" not in r.output
+    assert "erro" in r.output and TAMANHO not in r.output
 
 
 def test_visitas_sem_nenhuma(fabrica: sessionmaker[Session], url_teste: str) -> None:
