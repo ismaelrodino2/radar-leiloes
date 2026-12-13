@@ -30,6 +30,11 @@ class Ambiente(BaseSettings):
     # Comando do Tesseract; pode ser "docker run --rm -i radar-ocr tesseract".
     # Divida com shlex.split(..., posix=False).
     ocr_comando: str = "tesseract"
+    # IA: "provedor:modelo". Só o Ollama local recebe o texto completo da matrícula.
+    modelo_ia: str = "ollama:qwen3:8b"
+    # Com false, configurar um modelo de outro provedor é erro; ligado, o texto sai anonimizado.
+    ia_permite_externo: bool = False
+    ollama_url: str = "http://127.0.0.1:11434"
 
     @field_validator(
         "dados_dir",
