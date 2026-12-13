@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -9,7 +10,7 @@ import typer
 from sqlalchemy.exc import SQLAlchemyError
 
 from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
-from radar.adapters.banco.conexao import criar_engine
+from radar.adapters.banco.conexao import criar_engine, criar_fabrica
 from radar.adapters.mapas.consultas import versao_mapas
 from radar.adapters.mapas.referencias import ReferenciasInvalidas, ler_referencias
 from radar.core.localizacao import (
@@ -17,11 +18,12 @@ from radar.core.localizacao import (
     TEXTO_PRECISAO,
     AvaliacaoLocalizacao,
     Opiniao,
+    PrecisaoEndereco,
     avaliar_localizacao,
     conferir_calibracao,
 )
 from radar.core.resumo import AVISO_TRIAGEM
-from radar.servicos.localizacao import medir_endereco
+from radar.servicos.localizacao import ResumoLocalizacao, localizar, medir_endereco
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[3]
 DADOS_PADRAO = RAIZ_BACKEND.parent / "dados"
@@ -105,3 +107,44 @@ def calibrar(
         typer.echo("Calibração ok: todo bom ficou acima de todo ruim, e nenhum bom ficou fraco.")
     typer.echo(ATRIBUICAO_MAPAS)
     typer.echo(AVISO_TRIAGEM)
+
+
+_POR_PRECISAO = {
+    PrecisaoEndereco.NUMERO: ("pelo número", "pelo número"),
+    PrecisaoEndereco.NUMERO_VIZINHO: ("pelo número vizinho", "pelo número vizinho"),
+    PrecisaoEndereco.RUA: ("pela rua", "pela rua"),
+    PrecisaoEndereco.NAO_ACHADO: ("não achado", "não achados"),
+}
+
+
+def _quantos(n: int, singular: str, plural: str) -> str:
+    return f"{n:,}".replace(",", ".") + f" {singular if n == 1 else plural}"
+
+
+def texto_resumo_localizacao(resumo: ResumoLocalizacao) -> str:
+    if resumo.faltam_fontes:
+        return (
+            f"Localização: faltam os mapas ({', '.join(resumo.faltam_fontes)}): "
+            "rode `radar mapas baixar` e `radar mapas carregar`."
+        )
+    partes = [
+        _quantos(resumo.por_precisao[p], *_POR_PRECISAO[p])
+        for p in PrecisaoEndereco
+        if resumo.por_precisao.get(p)
+    ]
+    medidos = _quantos(resumo.medidos, "medido", "medidos")
+    detalhe = f" ({', '.join(partes)})" if partes else ""
+    ja = _quantos(resumo.ja_medidos, "já medido", "já medidos")
+    return f"Localização: {medidos}{detalhe}; {ja}."
+
+
+def localizar_comando(
+    todos: Annotated[
+        bool, typer.Option("--todos", help="Mede de novo até quem já foi medido.")
+    ] = False,
+) -> None:
+    """Mede nos mapas a localização dos imóveis da lista (só os novos ou que mudaram)."""
+    with _erros():
+        fabrica = criar_fabrica(criar_engine(carregar_ambiente().database_url))
+        resumo = localizar(fabrica, datetime.now(UTC), todos=todos)
+    typer.echo(texto_resumo_localizacao(resumo))

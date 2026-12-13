@@ -1,8 +1,10 @@
 from pathlib import Path
 
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
 
-from tests.cli import AVISO, _invocar_banco
+from tests.cli import AVISO, _arquivos, _invocar_banco
+from tests.fabricas import LINHA_OK, montar_csv
 from tests.mapas_exemplo import CIDADE, carregar_exemplo
 
 ATRIBUICAO = "Mapas: © colaboradores do OpenStreetMap (ODbL); IBGE, Censo 2022; IPH/UFRGS"
@@ -63,3 +65,37 @@ def test_calibrar_com_arquivo_invalido(
     r = _invocar_banco(url_teste, "mapas", "calibrar", "--arquivo", tmp_path / "nada.toml")
     assert r.exit_code == 1
     assert "não achei" in r.output
+
+
+LINHA_FLORES = (
+    LINHA_OK.replace("PORTO ALEGRE", CIDADE)
+    .replace("SÃO JOÃO", "CENTRO")
+    .replace("RUA EXEMPLO, N. 10", "RUA DAS FLORES, N. 10")
+)
+
+
+def test_localizar(
+    fabrica: sessionmaker[Session], mapas_vazios: Engine, url_teste: str, tmp_path: Path
+) -> None:
+    carregar_exemplo(mapas_vazios, tmp_path)
+    arquivo, _ = _arquivos(tmp_path, montar_csv(LINHA_FLORES))
+    r = _invocar_banco(url_teste, "coletar", "--arquivo", arquivo, "--dados-dir", tmp_path)
+    assert r.exit_code == 0, r.output
+    assert "Localização: 1 medido (1 pelo número); 0 já medidos." in r.output
+    r = _invocar_banco(url_teste, "localizar")
+    assert r.exit_code == 0, r.output
+    assert "Localização: 0 medidos; 1 já medido." in r.output
+    r = _invocar_banco(url_teste, "localizar", "--todos")
+    assert "Localização: 1 medido (1 pelo número); 0 já medidos." in r.output
+
+
+def test_localizar_sem_mapas(
+    fabrica: sessionmaker[Session], mapas_vazios: Engine, url_teste: str, tmp_path: Path
+) -> None:
+    arquivo, _ = _arquivos(tmp_path, montar_csv(LINHA_FLORES))
+    r = _invocar_banco(url_teste, "coletar", "--arquivo", arquivo, "--dados-dir", tmp_path)
+    assert r.exit_code == 0, r.output
+    assert (
+        "Localização: faltam os mapas (enderecos, municipios): rode `radar mapas baixar` "
+        "e `radar mapas carregar`."
+    ) in r.output
