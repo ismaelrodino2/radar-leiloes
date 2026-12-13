@@ -125,6 +125,7 @@ git commit -m "feat(core): deterministic confidence score for AI registry analys
   - `FluxoAnaliseMatricula(local: DocumentAnalyzer, forte: DocumentAnalyzer | None, limiar: Decimal, confianca_ocr: Callable[[], float | None], hoje: Callable[[], date])` implementa `DocumentAnalyzer`. O grafo `StateGraph` tem os nós `extrair_local` → `checar` → (`extrair_forte` → `checar_forte`)? → `escolher`. A aresta condicional vai para `extrair_forte` só com nota menor que `limiar` e `forte` presente. `escolher` fica com a de maior nota (no empate, a local), marca `escalou` e soma os `usos`. Falha no local com `forte` presente → tenta o forte; falha nos dois → `AnaliseFalhou` com as duas mensagens. `analisar_edital` repassa para o local.
   - `analises` ganha `confianca` Numeric nula, `escalou` Boolean (padrão `false`) e `motivos_confianca` JSON nula. O detalhe da API ganha `matricula.confianca` e `matricula.motivos_confianca`, e a tela mostra "confiança baixa: confira no PDF" abaixo do limiar.
   - `servicos/analise.py` monta o fluxo a partir do ambiente (`criar_analisador(ambiente) -> DocumentAnalyzer`, em `adapters/ia/fluxo.py`)
+  - Da revisão final do plano 9: hoje um documento com análise `ok` sai da fila mesmo quando os achados dela ficaram "não verificado"; a escalada deve poder reler esses documentos (e o texto do documento é carregado de novo a cada avaliação: vale carregar uma vez só)
 
 - [ ] **Step 1: Escrever os testes que falham**
 

@@ -471,4 +471,4 @@ def test_penhora_lida_por_ia_vira_red_flag_nova(
         )
     enviar_resumo_diario(fabrica, n, AGORA + 2 * HORA, None)
     assert n.enviadas[1].assunto == "Radar: 1 red flag nova"
-    assert "red flag nova: gravame" in n.enviadas[1].texto
+    assert "red flag nova: gravame (matrícula, lida por IA — confira no PDF)" in n.enviadas[1].texto

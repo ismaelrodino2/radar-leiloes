@@ -1,4 +1,5 @@
 import re
+from collections.abc import Sequence
 from datetime import date
 
 from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra
@@ -298,3 +299,22 @@ def achados_do_edital(analise: AnaliseEdital, texto: str, numero: str) -> tuple[
         )
         return (Achado(Regra.OCUPADO, resultado, Fonte.EDITAL_IA, _NOTA_CONFIRA_EDITAL),)
     return (Achado(Regra.OCUPADO, ResultadoRegra.NAO_VERIFICADO, Fonte.EDITAL_IA, nota),)
+
+
+def achados_ia_que_contam(
+    achados_ia: Sequence[Achado], anotacao_ocupacao: Achado | None
+) -> tuple[Achado, ...]:
+    """O que a leitura por IA põe na decisão do estado (o detalhe mostra tudo, por fonte).
+
+    Na ocupação, a anotação do usuário decide contra qualquer leitura por IA (ele leu o edital ou
+    foi ver); sem anotação, um "não verificado" da IA não rebaixa o estado: vira só a nota no
+    detalhe e a pendência "ocupação: confira". Os outros achados da IA contam todos (um ônus
+    que não deu para verificar não pode passar).
+    """
+
+    def conta(achado: Achado) -> bool:
+        if achado.regra is not Regra.OCUPADO or achado.fonte is not Fonte.EDITAL_IA:
+            return True
+        return anotacao_ocupacao is None and achado.resultado is not ResultadoRegra.NAO_VERIFICADO
+
+    return tuple(a for a in achados_ia if conta(a))

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -6,6 +7,7 @@ from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra
 from radar.core.achados_ia import (
     achados_da_matricula,
     achados_do_edital,
+    achados_ia_que_contam,
     data_certidao_conferida,
     data_confere,
     trecho_confere,
@@ -13,6 +15,7 @@ from radar.core.achados_ia import (
 from radar.core.analise import AnaliseEdital, AnaliseMatricula, Onus, TipoOnus
 from radar.core.anotacoes import Ocupacao
 from radar.core.regras import Regra
+from tests.fabricas import avaliado
 from tests.ia_exemplos import (
     EDITAL_DOIS_LOTES,
     EDITAL_OCUPADO,
@@ -428,3 +431,40 @@ def test_edital_anonimizado_confere_contra_o_texto_anonimizado() -> None:
     assert achados_do_edital(externa, texto, NUMERO)[0].resultado == ResultadoRegra.ACHOU
     local = AnaliseEdital(Ocupacao.OCUPADO, trecho, "ollama:x")
     assert achados_do_edital(local, texto, NUMERO)[0].resultado == ResultadoRegra.NAO_VERIFICADO
+
+
+# R16: o que a leitura por IA põe na decisão do estado.
+EDITAL_NAO_VERIFICADO = Achado(
+    Regra.OCUPADO, ResultadoRegra.NAO_VERIFICADO, Fonte.EDITAL_IA, NOTA_SEM_LIGACAO
+)
+EDITAL_OCUPADO_IA = Achado(Regra.OCUPADO, ResultadoRegra.ACHOU, Fonte.EDITAL_IA, "confira")
+EDITAL_DESOCUPADO_IA = Achado(Regra.OCUPADO, ResultadoRegra.PASSOU, Fonte.EDITAL_IA, "confira")
+GRAVAME_NAO_VERIFICADO = Achado(Regra.GRAVAME, ResultadoRegra.NAO_VERIFICADO, Fonte.MATRICULA_IA)
+NOTA_DESOCUPADO = Achado(Regra.OCUPADO, ResultadoRegra.PASSOU, Fonte.ANOTACAO, "anotação")
+NOTA_OCUPADO = Achado(Regra.OCUPADO, ResultadoRegra.ACHOU, Fonte.ANOTACAO, "anotação")
+
+
+def test_ocupacao_nao_verificada_pela_ia_nao_entra_na_decisao() -> None:
+    lidos = (GRAVAME_NAO_VERIFICADO, EDITAL_NAO_VERIFICADO)
+    assert achados_ia_que_contam(lidos, None) == (GRAVAME_NAO_VERIFICADO,)
+
+
+def test_ocupacao_lida_pela_ia_conta_sem_anotacao() -> None:
+    for achado in (EDITAL_OCUPADO_IA, EDITAL_DESOCUPADO_IA):
+        assert achados_ia_que_contam((achado,), None) == (achado,)
+
+
+def test_anotacao_de_ocupacao_decide_contra_a_ia() -> None:
+    lidos = (GRAVAME_NAO_VERIFICADO, EDITAL_OCUPADO_IA)
+    for nota in (NOTA_DESOCUPADO, NOTA_OCUPADO):
+        assert achados_ia_que_contam(lidos, nota) == (GRAVAME_NAO_VERIFICADO,)
+
+
+def test_imovel_avaliado_combina_so_o_que_conta_e_mostra_tudo_por_fonte() -> None:
+    av = replace(avaliado(), achados_ia=(EDITAL_OCUPADO_IA,), achado_ocupacao=NOTA_DESOCUPADO)
+    assert av.achados[Regra.OCUPADO] == NOTA_DESOCUPADO
+    assert av.red_flags(frozenset(Regra)) == ()
+    assert EDITAL_OCUPADO_IA in av.achados_por_fonte
+    sem_nota = replace(avaliado(), achados_ia=(EDITAL_NAO_VERIFICADO,))
+    assert Regra.OCUPADO not in sem_nota.achados
+    assert EDITAL_NAO_VERIFICADO in sem_nota.achados_por_fonte

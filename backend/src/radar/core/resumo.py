@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from html import escape
 
+from radar.core.achados import Fonte
 from radar.core.avaliado import ImovelAvaliado
 from radar.core.coleta import RegistroColeta, ResultadoColeta
 from radar.core.edital import FUSO
@@ -65,18 +66,30 @@ def _horario(momento: datetime) -> str:
     return momento.astimezone(FUSO).strftime("%d/%m/%Y %H:%M")
 
 
-def _red_flag_nova(numero: str, novas: AbstractSet[tuple[str, Regra]]) -> str:
+_CONFIRA_NA_FONTE = {Fonte.MATRICULA_IA: "confira no PDF", Fonte.EDITAL_IA: "confira no edital"}
+
+
+def _red_flag(avaliado: ImovelAvaliado, regra: Regra) -> str:
+    """O nome da regra; com a fonte e o lembrete, quando só a leitura por IA achou o problema."""
+    fonte = avaliado.fonte_so_da_ia(regra)
+    if fonte is None:
+        return ROTULO_REGRA[regra]
+    return f"{ROTULO_REGRA[regra]} ({fonte.value} — {_CONFIRA_NA_FONTE[fonte]})"
+
+
+def _red_flag_nova(avaliado: ImovelAvaliado, novas: AbstractSet[tuple[str, Regra]]) -> str:
     """A primeira regra (na ordem das regras) que virou red flag desde o último envio."""
+    numero = avaliado.resultado.imovel.numero
     regras = {regra for n, regra in novas if n == numero}
     primeira = next(regra for regra in Regra if regra in regras)
-    return f"red flag nova: {ROTULO_REGRA[primeira]}"
+    return f"red flag nova: {_red_flag(avaliado, primeira)}"
 
 
 def _motivo(avaliado: ImovelAvaliado, ligadas: AbstractSet[Regra]) -> str:
     """Pelo estado do imóvel: red flag, senão o primeiro interesse, senão o primeiro alerta."""
     flags = avaliado.red_flags(ligadas)
     if flags:
-        return f"red flag: {ROTULO_REGRA[flags[0].regra]}"
+        return f"red flag: {_red_flag(avaliado, flags[0].regra)}"
     resultado = avaliado.resultado
     if resultado.passou:
         return motivos_de_interesse(resultado)[0]
@@ -189,7 +202,7 @@ def montar_resumo(
     itens_flags: list[ItemResumo] = []
     for numero in sorted(com_flag_nova):
         av = por_numero[numero]
-        flag = _red_flag_nova(numero, red_flags_novas)
+        flag = _red_flag_nova(av, red_flags_novas)
         if av.acompanhado:
             mudancas.setdefault(numero, []).append(flag)
         else:

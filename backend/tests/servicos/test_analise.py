@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import (
     analises_do_imovel,
+    criar_anotacao,
     gravar_documento,
     ler_configuracao,
     ultimas_analises,
@@ -28,7 +29,7 @@ from radar.core.estado import EstadoImovel
 from radar.core.pagina import Link
 from radar.core.regras import Regra
 from radar.servicos.analise import analisar_pendentes
-from radar.servicos.avaliacao import avaliar_com_estado
+from radar.servicos.avaliacao import DetalheImovel, avaliar_com_estado, detalhar_imovel
 from radar.servicos.verificacao import registrar_visita
 from tests.fabricas import AGORA, HORA, LINHA_OK, _coletar_arquivo, _preparar, visita
 from tests.ia_exemplos import (
@@ -419,3 +420,97 @@ def test_imovel_inteiro_com_trecho_passa_depois_do_banco(
         fabrica, tmp_path, MATRICULA_COM_PENHORA, False, TRECHO_IMOVEL_INTEIRO
     )
     assert resultado == ResultadoRegra.PASSOU
+
+
+# R16: a leitura da ocupação pela IA e a anotação do usuário.
+DESOCUPADO_IA = AnaliseEdital(
+    Ocupacao.DESOCUPADO, "O imóvel do lote encontra-se desocupado", "dublê"
+)
+OCUPACAO_INVENTADA = AnaliseEdital(Ocupacao.OCUPADO, "o imóvel segue ocupado pelo antigo", "dublê")
+
+
+def _leilao_visitado_e_lido(
+    fabrica: sessionmaker[Session], tmp_path: Path, edital: AnaliseEdital, texto: str
+) -> None:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_LEILAO], caixa_disponivel=Decimal("80000"))
+    _gravar_doc(
+        fabrica,
+        tipo=TipoDocumento.EDITAL,
+        codigo=CODIGO,
+        arquivo=f"caixa/editais/{CODIGO}.pdf",
+        texto=texto,
+        dados=DADOS_EDITAL,
+    )
+    registrar_visita(fabrica, visita(texto=PAGINA_SEM_ONUS, links=LINKS_SFI), AGORA)
+    analisar_pendentes(
+        fabrica,
+        OcrFalso(MATRICULA_COM_PENHORA),
+        # Matrícula sem ônus nem fração: só a ocupação decide entre verificado e o resto.
+        AnalisadorFalso(AnaliseMatricula((), None, None, "dublê"), edital=edital),
+        tmp_path,
+        AGORA,
+    )
+
+
+def _anotar(fabrica: sessionmaker[Session], ocupacao: Ocupacao) -> None:
+    with fabrica.begin() as s:
+        criar_anotacao(s, NUMERO, date(2026, 12, 12), "liguei para conferir", ocupacao, AGORA)
+
+
+def _detalhe(fabrica: sessionmaker[Session]) -> DetalheImovel:
+    with fabrica() as s:
+        configuracao = ler_configuracao(s)
+        assert configuracao is not None
+        detalhe = detalhar_imovel(s, configuracao, NUMERO, AGORA)
+    assert detalhe is not None
+    return detalhe
+
+
+EDITAL_DESOCUPADO_LONGO = EDITAL_OCUPADO_LONGO.replace(
+    EDITAL_OCUPADO, "O imóvel do lote encontra-se desocupado, segundo a vistoria."
+)
+
+
+def test_ocupacao_nao_verificada_pela_ia_nao_rebaixa_o_estado(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _leilao_visitado_e_lido(fabrica, tmp_path, OCUPACAO_INVENTADA, EDITAL_OCUPADO_LONGO)
+    detalhe = _detalhe(fabrica)
+    assert detalhe.avaliado.estado == EstadoImovel.VERIFICADO
+    # O detalhe mostra a leitura, com a nota, e a pendência continua.
+    [lido] = [a for a in detalhe.avaliado.achados_por_fonte if a.fonte == Fonte.EDITAL_IA]
+    assert lido.resultado == ResultadoRegra.NAO_VERIFICADO
+    assert "ocupação: confira" in detalhe.pendencias
+
+
+def test_anotacao_desocupado_decide_contra_a_ia_que_leu_ocupado(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _leilao_visitado_e_lido(fabrica, tmp_path, OCUPADO, EDITAL_OCUPADO_LONGO)
+    assert _avaliado(fabrica).estado == EstadoImovel.RED_FLAG
+    _anotar(fabrica, Ocupacao.DESOCUPADO)
+    detalhe = _detalhe(fabrica)
+    assert detalhe.avaliado.estado == EstadoImovel.VERIFICADO
+    assert detalhe.achados[Regra.OCUPADO].fonte == Fonte.ANOTACAO
+    assert "ocupação: confira" not in detalhe.pendencias
+    # A leitura da IA continua à vista, ao lado da anotação.
+    fontes = {a.fonte for a in detalhe.avaliado.achados_por_fonte if a.regra == Regra.OCUPADO}
+    assert fontes == {Fonte.EDITAL_IA, Fonte.ANOTACAO}
+
+
+def test_anotacao_ocupado_decide_contra_a_ia_que_leu_desocupado(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _leilao_visitado_e_lido(fabrica, tmp_path, DESOCUPADO_IA, EDITAL_DESOCUPADO_LONGO)
+    _anotar(fabrica, Ocupacao.OCUPADO)
+    assert _avaliado(fabrica).estado == EstadoImovel.RED_FLAG
+
+
+def test_desocupado_lido_pela_ia_nao_tira_a_pendencia_de_ocupacao(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _leilao_visitado_e_lido(fabrica, tmp_path, DESOCUPADO_IA, EDITAL_DESOCUPADO_LONGO)
+    detalhe = _detalhe(fabrica)
+    assert detalhe.achados[Regra.OCUPADO].resultado == ResultadoRegra.PASSOU
+    assert detalhe.avaliado.estado == EstadoImovel.VERIFICADO
+    assert "ocupação: confira" in detalhe.pendencias
