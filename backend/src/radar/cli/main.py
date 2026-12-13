@@ -1304,7 +1304,8 @@ def ia_avaliar(
     from radar.adapters.ia import langsmith as ls
 
     analisadores: dict[str, langchain_analyzer.LangChainAnalyzer] = {}
-    externos: list[str] = []
+    externos: list[str] = []  # o texto sai da máquina (vai anonimizado)
+    pagos: list[str] = []  # cobram por token: precisam de preço (o Ollama, mesmo remoto, não)
     for nome in nomes:
         try:
             provedor, _ = langchain_analyzer.separar_modelo(nome)
@@ -1324,12 +1325,14 @@ def ia_avaliar(
             raise _falhar(f"modelo {nome}: {erro}") from erro
         if provedor != "ollama" or not langchain_analyzer.ollama_e_local(ambiente.ollama_url):
             externos.append(nome)
+        if provedor != "ollama":
+            pagos.append(nome)
         analisadores[nome] = analisador
     try:
-        precos = carregar_precos(PRECOS_PADRAO) if externos else {}
+        precos = carregar_precos(PRECOS_PADRAO) if pagos else {}
     except ErroPreco as erro:
         raise _falhar(str(erro)) from erro
-    for nome in externos:
+    for nome in pagos:
         if nome not in precos:
             raise _falhar(f"sem preço para {nome} em precos_modelos.toml")
     pasta = _pasta_de_dados(dados_dir, ambiente) / "avaliacao"
@@ -1377,7 +1380,7 @@ def ia_avaliar(
         tabela.add_row(escape(modelo), *(valor or "—" for valor in demais))
     console.print(tabela)
     agora = datetime.now()
-    carimbo = agora.strftime("%Y%m%d-%H%M")
+    carimbo = agora.strftime("%Y%m%d-%H%M%S")
     destino = pasta / "relatorios" / f"{carimbo}.csv"
     try:
         destino.parent.mkdir(parents=True, exist_ok=True)

@@ -184,7 +184,7 @@ git commit -m "feat(adapters): LangGraph registry analysis with confidence check
 
 **Interfaces:**
 - Produces:
-  - `@dataclass(frozen=True) class Rotulo`: `arquivo: str` (PDF relativo a `dados/avaliacao/`), `onus: frozenset[tuple[TipoOnus, bool]]` (tipo e cancelado), `fracao_ideal: bool | None`, `data_certidao: date | None`
+  - `@dataclass(frozen=True) class Rotulo`: `arquivo: str` (PDF relativo a `dados/avaliacao/`), `onus: tuple[tuple[TipoOnus, bool], ...]` (tipo e cancelado, em ordem; repetidos ficam: duas penhoras iguais são dois ônus, e a métrica usa `Counter(r.rotulo.onus)`), `fracao_ideal: bool | None`, `data_certidao: date | None`
   - `@dataclass(frozen=True) class ResultadoDocumento`: `rotulo: Rotulo`, `analise: AnaliseMatricula | None`, `erro: str | None`, `duracao_s: float`, `custo_usd: Decimal`
   - `@dataclass(frozen=True) class MetricasModelo`: `modelo`, `documentos`, `erros`, `precisao_onus: Decimal | None`, `revocacao_onus: Decimal | None`, `acerto_fracao: Decimal | None`, `acerto_data: Decimal | None`, `tempo_medio_s: Decimal`, `custo_total_usd: Decimal`, `escaladas: int`
   - `resumir(modelo: str, resultados: Sequence[ResultadoDocumento]) -> MetricasModelo` — precisão e revocação somando os pares de todos os documentos; campos com rótulo `None` fora do denominador; métrica sem nenhum documento válido (ou com denominador zero) → `None`. Os pares `(tipo, cancelado)` contam com multiplicidade por documento; documentos com `erro` ficam fora de precisão, revocação e acertos, mas entram em `erros`, tempo e custo; `escaladas` conta análises com `escalou`; métricas arredondadas a 2 casas
@@ -209,7 +209,7 @@ saida = 5.00
 - [ ] **Step 1: Escrever os testes que falham**
 
 ```python
-def _r(onus, fracao=None, data=None): return Rotulo("a.pdf", frozenset(onus), fracao, data)
+def _r(onus, fracao=None, data=None): return Rotulo("a.pdf", tuple(sorted(onus)), fracao, data)
 def _a(onus, fracao=None, data=None): return AnaliseMatricula(tuple(Onus(t, None, c, "x" * 20) for t, c in onus), fracao, data, "m")
 
 def test_precisao_e_revocacao():
@@ -262,14 +262,14 @@ git commit -m "feat: hand-labeled registry evaluation metrics, labels and price 
   - `contem_dado_pessoal(texto: str, manter: str | None = None) -> bool` — independente das regras de `anonimizar` e mais folgada: uma sequência de 11 a 14 dígitos com até 3 separadores soltos entre eles (`(?<!\d)\d(?:[\s.,/\-]{0,3}\d){10,13}(?!\d)`), menos o número do imóvel `manter`, ou dígitos logo depois da palavra CPF ou CNPJ (`(?i)\b(c\.?p\.?f|c\.?n\.?p\.?j)\b\W{0,5}\d`). Da revisão final: `anonimizar(texto, manter=None)` ganhou uma última passada que troca por `[NUMERO]` toda sequência de 11 ou mais dígitos com esses separadores (inteira, para não deixar pedaços) e os dígitos logo depois de CPF/CNPJ, então o texto anonimizado passa na checagem por construção (datas, atos como R-4 e números curtos ficam; número longo de processo vira `[NUMERO]`). `manter` é o número do imóvel: o edital anonimizado o mantém, e a conferência do edital (`texto_conferido(..., numero)`) também. O `LangChainAnalyzer` recusa o envio externo ("texto anonimizado ainda parece ter CPF/CNPJ: documento não enviado") se a checagem ainda acusar algo.
   - `avaliar_modelos(rotulos: Sequence[Rotulo], pasta: Path, ocr: Ocr, analisadores: Mapping[str, DocumentAnalyzer], precos: Mapping[str, tuple[Decimal, Decimal]], anonimizar_tudo: bool) -> list[MetricasModelo]` — faz o OCR de cada PDF uma vez, roda cada analisador em cada documento e resume por modelo; com `anonimizar_tudo`, todo analisador recebe o texto anonimizado, e um documento cujo texto anonimizado ainda tem dado pessoal sai da avaliação, com o aviso (que nomeia só o `arquivo`). `avaliar(...)` faz o mesmo e devolve também as entradas (texto anonimizado + rótulo) e os avisos; `avaliar_modelos` devolve só as métricas. Erro de OCR ou arquivo fora da pasta tira o documento, com aviso
   - `enviar_avaliacao(nome: str, entradas: Sequence[tuple[str, Rotulo]], metricas: Sequence[MetricasModelo], cliente: Any | None = None, api_key: SecretStr | None = None, avisar: Callable[[str], None] | None = None) -> str | None` — cria o dataset (texto anonimizado + rótulo, via `create_examples(dataset_id=..., examples=[{inputs, reference_outputs}])`, API do langsmith 0.16) e guarda as métricas nos metadados dele; a chave (`LANGSMITH_API_KEY`, lida pelo `Ambiente`) vai explícita ao `Client`; devolve a URL ou `None` se o LangSmith estiver indisponível. Antes de enviar, `contem_dado_pessoal` em cada entrada; se der verdadeiro, aquela entrada não vai.
-  - Comando `ia avaliar --modelos "ollama:qwen3:8b,anthropic:claude-haiku-5-5" [--rotulos dados/avaliacao/rotulos.json] [--langsmith]` — imprime uma tabela (modelo, documentos, erros, precisão, revocação, acerto da fração, acerto da data, tempo médio, custo, escaladas), grava `dados/avaliacao/relatorios/<AAAAMMDD-HHMM>.csv` e, com `--langsmith`, a URL ou o aviso "LangSmith indisponível; resultados só locais". Sem `--langsmith`, `LANGSMITH_TRACING` ligado é erro (como no plano 9). Modelo externo na lista sem `RADAR_IA_PERMITE_EXTERNO=true` → erro antes de começar.
+  - Comando `ia avaliar --modelos "ollama:qwen3:8b,anthropic:claude-haiku-5-5" [--rotulos dados/avaliacao/rotulos.json] [--langsmith]` — imprime uma tabela (modelo, documentos, erros, precisão, revocação, acerto da fração, acerto da data, tempo médio, custo, escaladas), grava `dados/avaliacao/relatorios/<AAAAMMDD-HHMMSS>.csv` (o mesmo carimbo, com segundos, dá o nome do dataset `radar-matriculas-<AAAAMMDD-HHMMSS>`) e, com `--langsmith`, a URL ou o aviso "LangSmith indisponível; resultados só locais". Sem `--langsmith`, `LANGSMITH_TRACING` ligado é erro (como no plano 9). Modelo externo na lista sem `RADAR_IA_PERMITE_EXTERNO=true` → erro antes de começar. Preço em `precos_modelos.toml` só é exigido para modelo que não é `ollama:` (o Ollama, mesmo remoto, custa zero). Entrada recusada pelo `contem_dado_pessoal` gera um aviso local com o `rotulo.arquivo`.
 
 - [ ] **Step 1: Escrever os testes que falham**
 
 ```python
 def test_compara_dois_modelos_com_um_ocr_por_documento(tmp_path):
     ocr = OcrFalso(MATRICULA_COM_PENHORA)
-    rotulo = Rotulo("m.pdf", frozenset({(TipoOnus.PENHORA, False)}), False, None)
+    rotulo = Rotulo("m.pdf", ((TipoOnus.PENHORA, False),), False, None)
     analisadores = {"local": Fixo(replace(BOA, modelo="local")), "forte": Fixo(BOA)}
     ms = avaliar_modelos([rotulo], tmp_path, ocr, analisadores, {}, anonimizar_tudo=False)
     assert [m.modelo for m in ms] == ["local", "forte"] and ocr.chamadas == 1
@@ -277,7 +277,7 @@ def test_compara_dois_modelos_com_um_ocr_por_documento(tmp_path):
 
 def test_anonimizar_tudo_tira_documento_que_ainda_tem_cpf(tmp_path, monkeypatch):
     monkeypatch.setattr("radar.servicos.avaliacao_ia.anonimizar", lambda t: TextoAnonimo(t, 0))  # anonimização falhando
-    ms = avaliar_modelos([Rotulo("m.pdf", frozenset(), None, None)], tmp_path, OcrFalso(MATRICULA_COM_PENHORA),
+    ms = avaliar_modelos([Rotulo("m.pdf", (), None, None)], tmp_path, OcrFalso(MATRICULA_COM_PENHORA),
                          {"local": Fixo(BOA)}, {}, anonimizar_tudo=True)
     assert ms[0].documentos == 0
 
@@ -291,7 +291,7 @@ def test_langsmith_nao_envia_entrada_com_cpf():
     class Cliente:
         def create_dataset(self, nome, **k): return type("D", (), {"id": "1", "url": "https://smith/x"})()
         def create_examples(self, **k): enviados.extend(k["examples"])
-    enviar_avaliacao("radar", [("CPF 000.000.000-00", Rotulo("a", frozenset(), None, None))], [], cliente=Cliente())
+    enviar_avaliacao("radar", [("CPF 000.000.000-00", Rotulo("a", (), None, None))], [], cliente=Cliente())
     assert enviados == []
 
 def test_contem_dado_pessoal():

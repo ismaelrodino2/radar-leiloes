@@ -9,7 +9,7 @@ from radar.adapters.ia.langsmith import enviar_avaliacao
 from radar.core.analise import TipoOnus
 from radar.core.avaliacao_ia import MetricasModelo, Rotulo
 
-ROTULO = Rotulo("a.pdf", frozenset({(TipoOnus.PENHORA, False)}), False, date(2026, 8, 28))
+ROTULO = Rotulo("a.pdf", ((TipoOnus.PENHORA, False),), False, date(2026, 8, 28))
 METRICAS = MetricasModelo(
     "ollama:qwen3:8b",
     2,
@@ -56,7 +56,8 @@ def test_langsmith_nao_envia_entrada_com_cpf() -> None:
         avisar=avisos.append,
     )
     assert cliente.exemplos == []
-    assert avisos and "000.000" not in avisos[0]
+    # O aviso é só local: nomeia o arquivo do rótulo, nunca o número.
+    assert avisos and "a.pdf" in avisos[0] and "000.000" not in avisos[0]
 
 
 def test_envia_texto_rotulo_e_metricas_e_devolve_a_url() -> None:
@@ -104,3 +105,13 @@ def test_erro_ao_criar_o_cliente_nao_vaza_a_chave(monkeypatch: Any) -> None:
 
     monkeypatch.setattr(langsmith, "Client", quebra)
     assert enviar_avaliacao("radar", [], [], api_key=SecretStr("chave-ls")) is None
+
+
+def test_onus_repetidos_vao_repetidos_no_exemplo() -> None:
+    cliente = Cliente()
+    duas = Rotulo("a.pdf", ((TipoOnus.PENHORA, False), (TipoOnus.PENHORA, False)), None, None)
+    enviar_avaliacao("radar", [("R-4 PENHORA", duas)], [], cliente=cliente)
+    assert cliente.exemplos[0]["reference_outputs"]["onus"] == [
+        {"tipo": "penhora", "cancelado": False},
+        {"tipo": "penhora", "cancelado": False},
+    ]

@@ -35,10 +35,7 @@ def _exemplo(texto: str, rotulo: Rotulo) -> dict[str, Any]:
     return {
         "inputs": {"texto": texto},
         "reference_outputs": {
-            "onus": [
-                {"tipo": tipo.value, "cancelado": cancelado}
-                for tipo, cancelado in sorted(rotulo.onus, key=lambda o: (o[0].value, o[1]))
-            ],
+            "onus": [{"tipo": tipo.value, "cancelado": c} for tipo, c in rotulo.onus],
             "fracao_ideal": rotulo.fracao_ideal,
             "data_certidao": rotulo.data_certidao.isoformat() if rotulo.data_certidao else None,
         },
@@ -66,9 +63,10 @@ def enviar_avaliacao(
                 return None
             cliente = Client(api_key=api_key.get_secret_value())
         exemplos = []
-        for numero, (texto, rotulo) in enumerate(entradas, start=1):
+        for texto, rotulo in entradas:
             if contem_dado_pessoal(texto):
-                aviso(f"documento {numero} não foi enviado ao LangSmith: ainda tem dado pessoal")
+                # Aviso só local: o nome do arquivo nunca sai da máquina.
+                aviso(f"{rotulo.arquivo}: não foi enviado ao LangSmith: ainda tem dado pessoal")
                 continue
             exemplos.append(_exemplo(texto, rotulo))
         dataset = cliente.create_dataset(
