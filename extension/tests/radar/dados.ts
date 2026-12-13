@@ -1,4 +1,4 @@
-import type { Configuracao, DetalheImovel, ItemImovel } from "../../src/radar/api"
+import type { AchadoDetalhe, Configuracao, DetalheImovel, ItemImovel } from "../../src/radar/api"
 
 // Dados fictícios escritos à mão, no formato que a API devolve.
 
@@ -32,6 +32,22 @@ export const ITEM_FOLGA: ItemImovel = {
   so_pela_folga: true,
 }
 
+const ACHADO_GRAVAME: AchadoDetalhe = {
+  regra: "gravame",
+  resultado: "passou",
+  fonte: "página da Caixa",
+  nota: null,
+  ligada: true,
+}
+
+const ACHADO_OCUPADO: AchadoDetalhe = {
+  regra: "ocupado",
+  resultado: "nao_verificado",
+  fonte: "descrição do CSV",
+  nota: "nota de exemplo",
+  ligada: false,
+}
+
 export const DETALHE: DetalheImovel = {
   ...ITEM,
   estado: "verificado",
@@ -47,16 +63,8 @@ export const DETALHE: DetalheImovel = {
     { evento: "entrou", registrado_em: "2026-12-01T13:00:00+00:00", preco: "160000.00", desconto: "15.00" },
     { evento: "mudou", registrado_em: "2026-12-10T13:00:00+00:00", preco: "150000.00", desconto: "20.00" },
   ],
-  achados: [
-    { regra: "gravame", resultado: "passou", fonte: "página da Caixa", nota: null, ligada: true },
-    {
-      regra: "ocupado",
-      resultado: "nao_verificado",
-      fonte: "descrição do CSV",
-      nota: "nota de exemplo",
-      ligada: false,
-    },
-  ],
+  achados: [ACHADO_GRAVAME, ACHADO_OCUPADO],
+  achados_por_fonte: [ACHADO_GRAVAME, ACHADO_OCUPADO],
   pendencias: ["matrícula atualizada no cartório", "ocupação: confira", "valor de mercado"],
   motivos_de_interesse: ["cabe no seu caixa com sobra de R$ 700,00", "aceita financiamento"],
   fotos: ["https://venda-imoveis.caixa.gov.br/fotos/EXEMPLO1.jpg"],
@@ -72,6 +80,8 @@ export const DETALHE: DetalheImovel = {
     status: "baixado",
     url_caixa: "https://venda-imoveis.caixa.gov.br/editais/matricula/RS/1000000000001.pdf",
     disponivel_local: true,
+    data_certidao: null,
+    analisada_por: null,
   },
   anotacoes: [
     {
@@ -84,6 +94,23 @@ export const DETALHE: DetalheImovel = {
   ],
   valor_mercado: null,
   pode_verificar: true,
+}
+
+/** A matrícula lida por IA não achou o trecho no texto: fica "não verificado", ao lado da página. */
+export const DETALHE_COM_IA: DetalheImovel = {
+  ...DETALHE,
+  estado: "nao_verificado",
+  achados_por_fonte: [
+    ACHADO_GRAVAME,
+    {
+      regra: "gravame",
+      resultado: "nao_verificado",
+      fonte: "matrícula, lida por IA",
+      nota: "trecho não encontrado no texto da matrícula",
+      ligada: true,
+    },
+  ],
+  matricula: { ...DETALHE.matricula, data_certidao: "2026-08-28", analisada_por: "ollama:qwen3:8b" },
 }
 
 export const CONFIG: Configuracao = {

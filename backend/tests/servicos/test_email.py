@@ -11,6 +11,9 @@ from radar.adapters.ambiente import Ambiente, AmbienteInvalido
 from radar.adapters.banco.repositorio import (
     criar_anotacao,
     entraram_desde,
+    gravar_analise,
+    gravar_documento,
+    gravar_texto_ocr,
     horarios_das_visitas,
     maior_id_do_historico,
     registrar_coleta,
@@ -20,8 +23,10 @@ from radar.adapters.banco.repositorio import (
 )
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.adapters.notificacao.smtp import NotificadorSmtp
+from radar.core.analise import AnaliseMatricula, Onus, RegistroAnalise, TipoOnus
 from radar.core.anotacoes import Ocupacao
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta
+from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.estado import StatusVisita
 from radar.core.notificacao import ErroEnvio, Mensagem, RegistroEnvio
 from radar.core.regras import Regra
@@ -35,6 +40,7 @@ from tests.fabricas import (
     _preparar,
     visita,
 )
+from tests.ia_exemplos import MATRICULA_COM_PENHORA, TRECHO_PENHORA
 from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR, PAGINA_SEM_ONUS
 
 LINHA_B = LINHA_OK.replace("1000000000001", "1000000000002")
@@ -427,3 +433,42 @@ def test_criar_notificador_smtp_nomeia_as_variaveis_faltando(tmp_path: Path) -> 
     ):
         assert variavel in msg
     assert "RADAR_SMTP_HOST" not in msg
+
+
+def test_penhora_lida_por_ia_vira_red_flag_nova(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + HORA, None)
+    with fabrica.begin() as s:
+        doc = gravar_documento(
+            s,
+            RegistroDocumento(
+                numero="1000000000001",
+                tipo=TipoDocumento.MATRICULA,
+                url="https://exemplo.test/m.pdf",
+                status=StatusDocumento.BAIXADO,
+                tentado_em=AGORA,
+            ),
+        )
+        gravar_texto_ocr(s, doc, MATRICULA_COM_PENHORA, 85.0)
+        penhora = Onus(TipoOnus.PENHORA, "R-4", False, TRECHO_PENHORA)
+        gravar_analise(
+            s,
+            RegistroAnalise(
+                documento_id=doc,
+                numero="1000000000001",
+                tipo=TipoDocumento.MATRICULA,
+                modelo="dublê",
+                criada_em=AGORA + HORA,
+                ok=True,
+                analise=AnaliseMatricula((penhora,), None, None, "dublê"),
+                texto=None,
+                erro=None,
+                duracao_ms=1000,
+            ),
+        )
+    enviar_resumo_diario(fabrica, n, AGORA + 2 * HORA, None)
+    assert n.enviadas[1].assunto == "Radar: 1 red flag nova"
+    assert "red flag nova: gravame" in n.enviadas[1].texto

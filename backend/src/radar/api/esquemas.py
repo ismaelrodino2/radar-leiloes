@@ -123,6 +123,9 @@ class MatriculaSaida(BaseModel):
     status: str | None
     url_caixa: str
     disponivel_local: bool
+    # Da última leitura por IA (ISO, ou null sem leitura) e o modelo que leu.
+    data_certidao: str | None
+    analisada_por: str | None
 
 
 class AnotacaoSaida(BaseModel):
@@ -136,7 +139,10 @@ class AnotacaoSaida(BaseModel):
 class DetalheImovelSaida(ImovelSaida):
     caixa: list[ParcelaSaida]
     historico: list[HistoricoSaida]
+    # Por regra, o achado mais grave (o que decide o estado).
     achados: list[AchadoDetalheSaida]
+    # Cada achado com a sua fonte, lado a lado: a IA e as anotações nunca escondem a página.
+    achados_por_fonte: list[AchadoDetalheSaida]
     pendencias: list[str]
     motivos_de_interesse: list[str]
     fotos: list[str]

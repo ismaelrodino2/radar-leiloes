@@ -98,6 +98,10 @@ export interface Matricula {
   status: string | null
   url_caixa: string
   disponivel_local: boolean
+  /** Data da certidão, da última leitura por IA (ISO, "2026-08-28"); `null` sem leitura ou sem data. */
+  data_certidao: string | null
+  /** Modelo que leu a matrícula ("ollama:qwen3:8b"); `null` se ainda não foi lida por IA. */
+  analisada_por: string | null
 }
 
 export interface Anotacao {
@@ -111,7 +115,10 @@ export interface Anotacao {
 export interface DetalheImovel extends ItemImovel {
   caixa: Parcela[]
   historico: RegistroHistorico[]
+  /** Por regra, o achado mais grave (o que decide o estado). */
   achados: AchadoDetalhe[]
+  /** Cada achado com a sua fonte, lado a lado (página, IA, anotações): é o que a tela mostra. */
+  achados_por_fonte: AchadoDetalhe[]
   pendencias: string[]
   motivos_de_interesse: string[]
   fotos: string[]

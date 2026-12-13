@@ -53,8 +53,9 @@ def decidir_estado(
     """Quando as regras discordam, vale a mais grave: red flag > não verificado > verificado.
 
     Só conta regra ligada. Visita que não leu a página (desafio ou erro) é não verificado.
-    `achados_extra` (as anotações do usuário) entram junto: um `ACHOU` de regra ligada dá red
-    flag mesmo sem visita ou com visita que não leu a página; sem visita, o resto segue a etapa 1.
+    `achados_extra` (as anotações do usuário e o que a IA leu nos documentos) entram junto: um
+    `ACHOU` de regra ligada dá red flag mesmo sem visita ou com visita que não leu a página; sem
+    visita, o resto segue a etapa 1.
     """
     if saiu_da_lista or not etapa1.passou:
         return estado_etapa1(etapa1, saiu_da_lista)

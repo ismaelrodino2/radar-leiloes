@@ -18,13 +18,17 @@ from radar.adapters.banco.repositorio import (
     marcas_do_usuario,
     status_matriculas,
     ultima_versao,
+    ultimas_analises,
     ultimas_mudancas,
     ultimas_verificacoes,
 )
 from radar.core.achados import Achado, Informativo
+from radar.core.achados_ia import achados_da_matricula, achados_do_edital
+from radar.core.analise import AnaliseEdital, AnaliseMatricula, RegistroAnalise
 from radar.core.anotacoes import Anotacao, achado_ocupacao, desconto_real
 from radar.core.avaliado import ImovelAvaliado as ImovelAvaliado
 from radar.core.configuracao import Configuracao
+from radar.core.documentos import TipoDocumento
 from radar.core.edital import DadosEdital, leilao_encerrado
 from radar.core.estado import EstadoImovel, StatusVisita, decidir_estado
 from radar.core.fila import verificacao_antiga
@@ -80,6 +84,29 @@ def _dados_do_edital_vigente(
     return codigo_visitado, por_codigo[codigo_visitado]
 
 
+@dataclass(frozen=True)
+class _LidoPorIa:
+    achados: tuple[Achado, ...] = ()
+    informativos: tuple[Informativo, ...] = ()
+    analise_matricula: AnaliseMatricula | None = None
+
+
+def _lido_por_ia(por_tipo: dict[TipoDocumento, RegistroAnalise]) -> _LidoPorIa:
+    """Os achados das últimas análises `ok`, já conferidos contra o texto do documento."""
+    achados: list[Achado] = []
+    informativos: tuple[Informativo, ...] = ()
+    matricula = por_tipo.get(TipoDocumento.MATRICULA)
+    analise_matricula = None
+    if matricula is not None and isinstance(matricula.analise, AnaliseMatricula):
+        analise_matricula = matricula.analise
+        da_matricula, informativos = achados_da_matricula(analise_matricula, matricula.texto or "")
+        achados.extend(da_matricula)
+    edital = por_tipo.get(TipoDocumento.EDITAL)
+    if edital is not None and isinstance(edital.analise, AnaliseEdital):
+        achados.extend(achados_do_edital(edital.analise, edital.texto or ""))
+    return _LidoPorIa(tuple(achados), informativos, analise_matricula)
+
+
 def avaliar_com_estado(
     sessao: Session,
     configuracao: Configuracao,
@@ -110,17 +137,21 @@ def avaliar_com_estado(
     mudancas = ultimas_mudancas(sessao)
     anotacoes = anotacoes_de_todos(sessao)
     marcas = marcas_do_usuario(sessao)
+    analises = ultimas_analises(sessao)
     avaliados: list[ImovelAvaliado] = []
     for resultado in resultados:
         numero = resultado.imovel.numero
         verificacao = verificacoes.get(numero)
         ocupacao = achado_ocupacao(anotacoes.get(numero, []))
+        ia = _lido_por_ia(analises.get(numero, {}))
+        if ia.informativos:
+            resultado = replace(resultado, informativos=(*resultado.informativos, *ia.informativos))
         estado = decidir_estado(
             resultado,
             numero in fora,
             verificacao,
             configuracao.regras,
-            achados_extra=(ocupacao,) if ocupacao is not None else (),
+            achados_extra=(*ia.achados, *((ocupacao,) if ocupacao is not None else ())),
         )
         antiga = verificacao is not None and verificacao_antiga(verificacao.visitada_em, agora)
         mudou = numero in mudancas and (
@@ -155,6 +186,9 @@ def avaliar_com_estado(
                 valor_mercado,
                 desconto_real(resultado.imovel.preco, valor_mercado),
                 ocupacao,
+                ia.achados,
+                ia.analise_matricula.data_certidao if ia.analise_matricula else None,
+                ia.analise_matricula.modelo if ia.analise_matricula else None,
             )
         )
     return avaliados

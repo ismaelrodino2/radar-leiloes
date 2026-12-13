@@ -109,7 +109,16 @@ class LangChainAnalyzer:
         resposta = self._invocar(PROMPT_EDITAL, texto, _EsquemaEdital)
         return AnaliseEdital(resposta.ocupacao, resposta.trecho, self._modelo)
 
-    def _invocar[T: BaseModel](self, prompt: str, texto: str, esquema: type[T]) -> T:
+    @property
+    def modelo(self) -> str:
+        return self._modelo
+
+    def conferir(self) -> None:
+        """Recusa, sem chamar o modelo, a configuração que mandaria texto para fora sem licença."""
+        self._destino()
+
+    def _destino(self) -> tuple[str, str, bool]:
+        """Provedor, nome do modelo e se o texto sai da máquina (só com licença)."""
         provedor, nome = separar_modelo(self._modelo)
         if provedor == "ollama" and not ollama_e_local(self._ollama_url):
             externo = True
@@ -117,11 +126,15 @@ class LangChainAnalyzer:
         else:
             externo = provedor != "ollama"
             aviso = "modelo externo"
+        if externo and not self._permite_externo:
+            raise AnaliseFalhou(
+                f"{aviso} bloqueado: ligue RADAR_IA_PERMITE_EXTERNO e o texto será anonimizado"
+            )
+        return provedor, nome, externo
+
+    def _invocar[T: BaseModel](self, prompt: str, texto: str, esquema: type[T]) -> T:
+        provedor, nome, externo = self._destino()
         if externo:
-            if not self._permite_externo:
-                raise AnaliseFalhou(
-                    f"{aviso} bloqueado: ligue RADAR_IA_PERMITE_EXTERNO e o texto será anonimizado"
-                )
             texto = anonimizar(texto).texto
         try:
             modelo = self._criar_modelo(provedor, nome).with_structured_output(esquema)

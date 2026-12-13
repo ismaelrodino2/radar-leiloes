@@ -1,5 +1,6 @@
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from radar.core.achados import Achado, ResultadoRegra, combinar
@@ -31,6 +32,11 @@ class ImovelAvaliado:
     valor_mercado: Decimal | None = None
     desconto_real: Decimal | None = None
     achado_ocupacao: Achado | None = None
+    # O que a IA leu na matrícula e no edital (já conferido contra o texto), a data da certidão
+    # da matrícula e o modelo que a leu.
+    achados_ia: tuple[Achado, ...] = ()
+    data_certidao: date | None = None
+    analisada_por: str | None = None
 
     @property
     def achados_da_visita(self) -> tuple[Achado, ...]:
@@ -41,10 +47,31 @@ class ImovelAvaliado:
         return (self.achado_ocupacao,) if self.achado_ocupacao is not None else ()
 
     @property
+    def achados_por_fonte(self) -> tuple[Achado, ...]:
+        """Cada achado com a sua fonte (etapa 1, visita, IA e anotações), na ordem das regras.
+
+        Nada é escondido: a página que diz "não há gravame" fica ao lado da matrícula lida por IA
+        que achou penhora.
+        """
+        todos = (
+            *self.resultado.achados,
+            *self.achados_da_visita,
+            *self.achados_ia,
+            *self.achados_do_usuario,
+        )
+        ordem = list(Regra)
+        return tuple(sorted(todos, key=lambda a: ordem.index(a.regra)))
+
+    @property
     def achados(self) -> dict[Regra, Achado]:
-        """Etapa 1, visita e anotações, combinados: por regra, o achado mais grave."""
+        """Etapa 1, visita, IA e anotações, combinados: por regra, o achado mais grave."""
         return combinar(
-            (*self.resultado.achados, *self.achados_da_visita, *self.achados_do_usuario)
+            (
+                *self.resultado.achados,
+                *self.achados_da_visita,
+                *self.achados_ia,
+                *self.achados_do_usuario,
+            )
         )
 
     @property

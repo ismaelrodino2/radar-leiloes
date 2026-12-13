@@ -151,7 +151,7 @@ git commit -m "feat(adapters): Tesseract OCR for scanned registry PDFs"
   - `@dataclass(frozen=True) class Onus`: `tipo: TipoOnus`, `ato: str | None` (ex.: `"R-5"`, `"AV-7"`), `cancelado: bool`, `trecho: str`, `trecho_cancelamento: str | None = None` (trecho da averbação que cancelou o ônus; só vale com `cancelado=True`)
   - `@dataclass(frozen=True) class AnaliseMatricula`: `onus: tuple[Onus, ...]`, `fracao_ideal: bool | None`, `data_certidao: date | None`, `modelo: str`
   - `@dataclass(frozen=True) class AnaliseEdital`: `ocupacao: Ocupacao | None`, `trecho: str | None`, `modelo: str`
-  - `class DocumentAnalyzer(Protocol)`: `def analisar_matricula(self, texto: str) -> AnaliseMatricula` e `def analisar_edital(self, texto: str) -> AnaliseEdital`; falha → `AnaliseFalhou` (exceção do `core`)
+  - `class DocumentAnalyzer(Protocol)`: `modelo: str` (propriedade, para registrar quem leu; acrescentada na Tarefa 4), `def analisar_matricula(self, texto: str) -> AnaliseMatricula` e `def analisar_edital(self, texto: str) -> AnaliseEdital`; falha → `AnaliseFalhou` (exceção do `core`)
 - Produces (`core/achados_ia.py`):
   - `ONUS_RED_FLAG: frozenset[TipoOnus]` = penhora, indisponibilidade, arrolamento, ação judicial, hipoteca, usufruto
   - `trecho_confere(trecho: str, texto: str) -> bool` — compara com `normalizar_texto`, espaços colapsados e hifenização do OCR (`exe-\ncução`) reunida nos dois lados; trecho com menos de 10 caracteres não confere
@@ -296,20 +296,21 @@ git commit -m "feat(adapters): LangChain DocumentAnalyzer with local-first model
 
 **Files:**
 - Create: `backend/migrations/versions/0009_analises.py`, `backend/src/radar/servicos/analise.py`
-- Modify: `backend/src/radar/adapters/banco/{modelos.py, repositorio.py}`, `backend/src/radar/servicos/avaliacao.py`, `backend/src/radar/api/app.py` (detalhe com `data_certidao` e achados da IA), `backend/src/radar/cli/main.py`, `extension/src/radar/telas/Detalhe.tsx`
-- Test: `backend/tests/servicos/test_analise.py`, `backend/tests/api/test_imoveis.py`, `backend/tests/cli/test_ia_cli.py`, `extension/tests/radar/Detalhe.test.tsx`
+- Modify: `backend/src/radar/adapters/banco/{modelos.py, repositorio.py}`, `backend/src/radar/core/avaliado.py`, `backend/src/radar/servicos/avaliacao.py`, `backend/src/radar/api/{esquemas.py, montagem.py}` (detalhe com `data_certidao`, `analisada_por` e `achados_por_fonte`), `backend/src/radar/cli/main.py`, `backend/src/radar/adapters/ia/langchain_analyzer.py` (`modelo` e `conferir()`), `extension/src/radar/{api.ts, formato.ts, telas/Detalhe.tsx}`
+- Test: `backend/tests/servicos/test_analise.py`, `backend/tests/adapters/banco/test_analises_banco.py`, `backend/tests/api/test_imoveis.py`, `backend/tests/cli/test_ia_cli.py`, `backend/tests/servicos/test_email.py`, `extension/tests/radar/Detalhe.test.tsx`
 
 **Interfaces:**
 - Consumes: Tasks 1 a 3; `ultimos_documentos`, `avaliar_ativos`, `avaliar_com_estado`
 - Produces:
-  - Tabela `analises`: `id` PK; `documento_id` FK `documentos.id`; `numero` FK com índice; `tipo` String(10); `modelo` String(80); `criada_em` timestamptz; `ok` Boolean; `resultado` JSON nula; `erro` Text nula; `duracao_ms` Integer; `confianca_ocr` Float nula
-  - Repositório: `gravar_texto_ocr(sessao, documento_id, texto, confianca)`, `gravar_analise(sessao, RegistroAnalise) -> int`, `ultimas_analises(sessao) -> dict[str, dict[TipoDocumento, RegistroAnalise]]` (só as `ok`)
-  - `RegistroAnalise` no `core/analise.py`: `documento_id`, `numero`, `tipo`, `modelo`, `criada_em`, `ok`, `analise: AnaliseMatricula | AnaliseEdital | None`, `texto: str | None`, `erro`, `duracao_ms`
+  - Tabela `analises`: `id` PK; `documento_id` FK `documentos.id`; `numero` FK com índice; `tipo` String(10); `modelo` String(80); `criada_em` timestamptz; `ok` Boolean; `resultado` JSON nula; `erro` Text nula; `duracao_ms` Integer; `confianca_ocr` Float nula. A migração também põe `confianca_ocr` Float nula em `documentos` (a confiança do OCR guardado)
+  - Repositório: `gravar_texto_ocr(sessao, documento_id, texto, confianca)`, `gravar_analise(sessao, RegistroAnalise) -> int`, `ultimas_analises(sessao) -> dict[str, dict[TipoDocumento, RegistroAnalise]]` (só as `ok`, com o texto do documento), `analises_do_imovel(sessao, numero)` (todas, da mais nova), `documentos_para_analise(sessao, numeros)` e `tentativas_de_analise(sessao)`
+  - `RegistroAnalise` no `core/analise.py`: `documento_id`, `numero`, `tipo`, `modelo`, `criada_em`, `ok`, `analise: AnaliseMatricula | AnaliseEdital | None`, `texto: str | None`, `erro`, `duracao_ms`, `confianca_ocr: float | None = None`
   - `@dataclass(frozen=True) class ResumoAnalise`: `analisadas: int`, `erros: int`, `pendentes: int`
-  - `analisar_pendentes(fabrica, ocr: Ocr, analisador: DocumentAnalyzer, dados_dir: Path, agora: datetime, limite: int = 5, relogio: Callable[[], float] = time.monotonic) -> ResumoAnalise` — pendentes = passam na etapa 1 e têm matrícula `baixada` sem análise `ok` do mesmo documento; também os editais `baixados` sem análise. O OCR é guardado em `documentos.texto` e não é refeito. Texto com menos de 500 caracteres → análise com erro `"OCR sem texto suficiente"`, sem chamar o modelo. `OcrFalhou` ou `AnaliseFalhou` → análise com erro, e a leva segue.
+  - `analisar_pendentes(fabrica, ocr: Ocr, analisador: DocumentAnalyzer, dados_dir: Path, agora: datetime, limite: int = 5, relogio: Callable[[], float] = time.monotonic) -> ResumoAnalise` — pendentes = passam na etapa 1 e têm matrícula `baixada` sem análise `ok` do mesmo documento; também os editais `baixados` sem análise. O OCR é guardado em `documentos.texto` e não é refeito. Texto com menos de 500 caracteres → análise com erro `"OCR sem texto suficiente"` (no edital, `"edital sem texto suficiente"`), sem chamar o modelo; esse documento sai da fila, porque o texto guardado não muda. `OcrFalhou`, `AnaliseFalhou` ou PDF sumido da pasta → análise com erro, a leva segue e o documento volta na próxima execução (depois dos nunca tentados). O edital usa o texto já extraído do PDF e só faz OCR se ele vier vazio. Parâmetro extra `ao_registrar: Callable[[RegistroAnalise], None] | None = None`: a CLI mostra o número de cada imóvel lido.
   - `avaliar_com_estado` junta `achados_da_matricula` e `achados_do_edital` das últimas análises em `achados_extra`, e os informativos da matrícula em `resultado.informativos`
-  - Detalhe da API ganha `matricula.data_certidao` (ISO ou `null`) e `matricula.analisada_por` (nome do modelo)
-  - Comandos `ia analisar [--limite 5]` (recusa com `LANGSMITH_TRACING` ligado) → `"IA: 3 analisadas, 1 com erro; 4 pendentes."`; `ia ver NUMERO` → ônus com ato, tipo, cancelado e trecho, fração ideal, data da certidão e modelo
+  - `ImovelAvaliado` ganha `achados_ia`, `data_certidao`, `analisada_por` e `achados_por_fonte` (cada achado com a sua fonte, na ordem das regras); `achados` (o combinado por regra) passa a incluir a IA
+  - Detalhe da API ganha `matricula.data_certidao` (ISO ou `null`), `matricula.analisada_por` (nome do modelo) e `achados_por_fonte` (cada achado com a fonte, lado a lado; `achados` segue o combinado por regra). A página do Radar mostra `achados_por_fonte`, com "confira no PDF" ao lado de "matrícula, lida por IA"
+  - Comandos `ia analisar [--limite 5] [--dados-dir PASTA]` (recusa com `LANGSMITH_TRACING` ligado; recusa antes de ler qualquer documento um modelo externo ou Ollama remoto sem `RADAR_IA_PERMITE_EXTERNO`, via `LangChainAnalyzer.conferir()`; usa `RADAR_OLLAMA_URL`) → `"IA: 3 analisadas, 1 com erro; 4 pendentes."`; `ia ver NUMERO` → ônus com ato, tipo, cancelado e trecho, fração ideal, data da certidão e modelo
 
 - [ ] **Step 1: Escrever os testes que falham**
 
