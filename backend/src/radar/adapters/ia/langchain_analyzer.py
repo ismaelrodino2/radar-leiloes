@@ -1,3 +1,4 @@
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
@@ -16,6 +17,7 @@ from radar.core.analise import (
     AnaliseMatricula,
     Onus,
     TipoOnus,
+    UsoModelo,
 )
 from radar.core.anonimizar import anonimizar
 from radar.core.anotacoes import Ocupacao
@@ -96,6 +98,20 @@ def _demorou(erro: BaseException) -> bool:
     return False
 
 
+def _uso_da_resposta(modelo: str, bruto: Any, duracao_s: float) -> UsoModelo:
+    """Os tokens que o provedor contou (`usage_metadata`); sem a contagem, zeros."""
+    uso = getattr(bruto, "usage_metadata", None)
+    if not isinstance(uso, dict):
+        uso = {}
+    entrada, saida = uso.get("input_tokens"), uso.get("output_tokens")
+    return UsoModelo(
+        modelo,
+        entrada if isinstance(entrada, int) else 0,
+        saida if isinstance(saida, int) else 0,
+        duracao_s,
+    )
+
+
 def _criar_modelo_padrao(
     ollama_url: str, num_ctx: int, api_key: SecretStr | None, timeout_s: int
 ) -> Callable[[str, str], Any]:
@@ -127,7 +143,9 @@ class LangChainAnalyzer:
         ollama_num_ctx: int = OLLAMA_NUM_CTX_PADRAO,
         api_key: SecretStr | None = None,
         timeout_s: int = TIMEOUT_PADRAO_S,
+        relogio: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._relogio = relogio
         self._modelo = modelo
         self._permite_externo = permite_externo
         self._ollama_url = ollama_url
@@ -137,8 +155,11 @@ class LangChainAnalyzer:
             ollama_url, ollama_num_ctx, api_key, timeout_s
         )
 
-    def analisar_matricula(self, texto: str) -> AnaliseMatricula:
-        resposta, enviado = self._invocar(PROMPT_MATRICULA, texto, _EsquemaMatricula)
+    def analisar_matricula(
+        self, texto: str, confianca_ocr: float | None = None
+    ) -> AnaliseMatricula:
+        # A nota de confiança é do fluxo (que sabe o OCR); aqui só se lê o documento.
+        resposta, enviado, uso = self._invocar(PROMPT_MATRICULA, texto, _EsquemaMatricula)
         return AnaliseMatricula(
             onus=tuple(
                 Onus(o.tipo, o.ato, o.cancelado, o.trecho, o.trecho_cancelamento)
@@ -151,11 +172,12 @@ class LangChainAnalyzer:
             anonimizado=enviado.anonimizado,
             versao_prompt=VERSAO_PROMPT,
             tamanho_texto=enviado.tamanho,
+            usos=(uso,),
         )
 
     def analisar_edital(self, texto: str, numero: str, endereco: str) -> AnaliseEdital:
         prompt = PROMPT_EDITAL.format(numero=numero, endereco=endereco)
-        resposta, enviado = self._invocar(prompt, texto, _EsquemaEdital)
+        resposta, enviado, _ = self._invocar(prompt, texto, _EsquemaEdital)
         return AnaliseEdital(
             resposta.ocupacao,
             resposta.trecho,
@@ -190,28 +212,35 @@ class LangChainAnalyzer:
 
     def _invocar[T: BaseModel](
         self, prompt: str, texto: str, esquema: type[T]
-    ) -> tuple[T, _TextoEnviado]:
+    ) -> tuple[T, _TextoEnviado, UsoModelo]:
         provedor, nome, externo = self._destino()
         if externo:
             texto = anonimizar(texto).texto
         enviado = _TextoEnviado(anonimizado=externo, tamanho=len(texto))
         # Montar o modelo é configuração (provedor, chave): o erro dela não é "fora do formato".
         try:
-            modelo = self._criar_modelo(provedor, nome).with_structured_output(esquema)
+            modelo = self._criar_modelo(provedor, nome).with_structured_output(
+                esquema, include_raw=True
+            )
         except Exception as erro:
             raise AnaliseFalhou(
                 f"não deu para configurar o modelo {self._modelo}: "
                 f"{_resumo_do_erro(erro, self._api_key)}"
             ) from erro
+        inicio = self._relogio()
         try:
             resposta = modelo.invoke([("system", prompt), ("human", texto)])
         except (ValidationError, OutputParserException) as erro:
             raise AnaliseFalhou("resposta do modelo fora do formato esperado") from erro
         except Exception as erro:
             raise self._falha_ao_consultar(provedor, erro) from erro
-        if not isinstance(resposta, esquema):
+        duracao = self._relogio() - inicio
+        # Com include_raw, formato inválido não levanta: `parsed` vem vazio.
+        analisado = resposta.get("parsed") if isinstance(resposta, dict) else None
+        if not isinstance(analisado, esquema):
             raise AnaliseFalhou("resposta do modelo fora do formato esperado")
-        return resposta, enviado
+        uso = _uso_da_resposta(self._modelo, resposta.get("raw"), duracao)
+        return analisado, enviado, uso
 
     def _falha_ao_consultar(self, provedor: str, erro: Exception) -> AnaliseFalhou:
         if _demorou(erro):

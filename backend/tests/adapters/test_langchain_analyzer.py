@@ -4,13 +4,14 @@ from typing import Any
 import httpx
 import pytest
 from langchain_core.exceptions import OutputParserException
-from pydantic import BaseModel, SecretStr
+from langchain_core.messages import AIMessage
+from pydantic import BaseModel, SecretStr, ValidationError
 
 from radar.adapters.ambiente import Ambiente
 from radar.adapters.ia import langchain_analyzer
 from radar.adapters.ia.langchain_analyzer import LangChainAnalyzer, separar_modelo
 from radar.adapters.ia.prompts import VERSAO_PROMPT
-from radar.core.analise import AnaliseFalhou, AnaliseMatricula, Onus, TipoOnus
+from radar.core.analise import AnaliseFalhou, AnaliseMatricula, Onus, TipoOnus, UsoModelo
 from radar.core.anonimizar import anonimizar
 from radar.core.anotacoes import Ocupacao
 from tests.ia_exemplos import EDITAL_OCUPADO, MATRICULA_COM_PENHORA
@@ -20,21 +21,38 @@ ENDERECO = "RUA EXEMPLO, N. 10"
 
 
 class ModeloFalso:
-    def __init__(self, resposta: Any = None, erro: Exception | None = None) -> None:
+    """Imita `with_structured_output(..., include_raw=True)`: raw, parsed e parsing_error."""
+
+    def __init__(
+        self,
+        resposta: Any = None,
+        erro: Exception | None = None,
+        uso: dict[str, int] | None = None,
+    ) -> None:
         self.resposta = resposta
         self.erro = erro
+        self.uso = uso
         self.recebido: list[Any] = []
         self.esquema: Any = None
+        self.include_raw: bool | None = None
 
-    def with_structured_output(self, esquema: Any) -> "ModeloFalso":
-        self.esquema = esquema
+    def with_structured_output(self, esquema: Any, include_raw: bool = False) -> "ModeloFalso":
+        self.esquema, self.include_raw = esquema, include_raw
         return self
 
     def invoke(self, mensagens: Any) -> Any:
         self.recebido.append(mensagens)
         if self.erro:
             raise self.erro
-        return self.esquema.model_validate(self.resposta)
+        bruto = AIMessage(content="", usage_metadata=self.uso) if self.uso else AIMessage("")
+        try:
+            return {
+                "raw": bruto,
+                "parsed": self.esquema.model_validate(self.resposta),
+                "parsing_error": None,
+            }
+        except ValidationError as erro:
+            return {"raw": bruto, "parsed": None, "parsing_error": erro}
 
 
 RESPOSTA = {
@@ -72,7 +90,9 @@ def test_converte_para_o_core() -> None:
         anonimizado=False,
         versao_prompt=VERSAO_PROMPT,
         tamanho_texto=len(MATRICULA_COM_PENHORA),
+        usos=a.usos,
     )
+    assert len(a.usos) == 1
 
 
 def test_externo_registra_que_anonimizou_e_o_tamanho_enviado() -> None:
@@ -418,3 +438,34 @@ def test_resumo_do_erro_troca_a_chave_antes_de_truncar() -> None:
     resumo = langchain_analyzer._resumo_do_erro(erro, SecretStr(chave))
     for i in range(len(chave) - 5):
         assert chave[i : i + 6] not in resumo
+
+
+def test_usos_traz_os_tokens_e_a_duracao_da_chamada() -> None:
+    uso = {"input_tokens": 1200, "output_tokens": 80, "total_tokens": 1280}
+    relogio = iter([10.0, 12.5])
+    analisador = LangChainAnalyzer(
+        "ollama:qwen3:8b",
+        False,
+        criar_modelo=lambda p, n: ModeloFalso(RESPOSTA, uso=uso),
+        relogio=lambda: next(relogio),
+    )
+    a = analisador.analisar_matricula(MATRICULA_COM_PENHORA)
+    assert a.usos == (UsoModelo("ollama:qwen3:8b", 1200, 80, 2.5),)
+
+
+def test_sem_usage_metadata_registra_zeros_sem_quebrar() -> None:
+    falso = ModeloFalso(RESPOSTA)
+    a = _analisador(falso).analisar_matricula(MATRICULA_COM_PENHORA)
+    assert falso.include_raw is True
+    [uso] = a.usos
+    assert (uso.modelo, uso.tokens_entrada, uso.tokens_saida) == ("ollama:qwen3:8b", 0, 0)
+    assert uso.duracao_s >= 0
+
+
+def test_resposta_sem_o_bruto_tambem_nao_quebra() -> None:
+    class SemBruto(ModeloFalso):
+        def invoke(self, mensagens: Any) -> Any:
+            return {"parsed": self.esquema.model_validate(self.resposta), "parsing_error": None}
+
+    a = _analisador(SemBruto(RESPOSTA)).analisar_matricula(MATRICULA_COM_PENHORA)
+    assert a.usos[0].tokens_entrada == 0

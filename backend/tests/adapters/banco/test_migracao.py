@@ -67,3 +67,20 @@ def test_migracao_0009_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None
         command.upgrade(configuracao, "head")
     with engine.connect() as conexao:
         assert compare_metadata(MigrationContext.configure(conexao), Base.metadata) == []
+
+
+def test_migracao_0010_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    novas = {"confianca", "escalou", "motivos_confianca"}
+    try:
+        command.downgrade(configuracao, "0009")
+        colunas = {c["name"] for c in inspect(engine).get_columns("analises")}
+        assert not novas & colunas and "resultado" in colunas
+        command.upgrade(configuracao, "head")
+        colunas = {c["name"] for c in inspect(engine).get_columns("analises")}
+        assert novas <= colunas
+    finally:
+        command.upgrade(configuracao, "head")
+    with engine.connect() as conexao:
+        assert compare_metadata(MigrationContext.configure(conexao), Base.metadata) == []

@@ -163,7 +163,10 @@ def _edital(detalhe: DetalheImovel) -> EditalSaida | None:
 
 
 def montar_detalhe(
-    detalhe: DetalheImovel, regras: ConfiguracaoRegras, matricula_local: Path | None
+    detalhe: DetalheImovel,
+    regras: ConfiguracaoRegras,
+    matricula_local: Path | None,
+    confianca_minima: Decimal = Decimal("0.7"),
 ) -> DetalheImovelSaida:
     item = detalhe.avaliado
     imovel = item.resultado.imovel
@@ -184,6 +187,9 @@ def montar_detalhe(
             disponivel_local=matricula_local is not None,
             data_certidao=item.data_certidao.isoformat() if item.data_certidao else None,
             analisada_por=item.analisada_por,
+            confianca=str(item.confianca) if item.confianca is not None else None,
+            confianca_baixa=item.confianca is not None and item.confianca < confianca_minima,
+            motivos_confianca=list(item.motivos_confianca),
         ),
         anotacoes=[_anotacao(a) for a in detalhe.anotacoes],
         valor_mercado=_texto_ou_none(item.valor_mercado),

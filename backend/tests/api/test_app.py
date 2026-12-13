@@ -302,7 +302,7 @@ def test_comando_api_usa_a_pasta_de_dados_do_env(
     monkeypatch.setattr("uvicorn.run", lambda *a, **k: None)
 
     def falso_criar_app(
-        fabrica: Any, token: str, dados_dir: Path, notificador: Any, link_radar: Any
+        fabrica: Any, token: str, dados_dir: Path, notificador: Any, link_radar: Any, **_: Any
     ) -> object:
         pastas.append(dados_dir)
         return object()

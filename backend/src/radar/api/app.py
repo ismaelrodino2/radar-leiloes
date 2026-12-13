@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -169,11 +170,13 @@ def criar_app(
     dados_dir: Path,
     notificador: Notificador,
     link_radar: str | None,
+    confianca_minima: Decimal = Decimal("0.7"),
 ) -> FastAPI:
     """App local da extensão. Sem CORS de propósito: páginas comuns não leem as respostas.
 
     `dados_dir` é a pasta onde os editais baixados em segundo plano são guardados;
-    `notificador` e `link_radar` servem ao e-mail sob demanda (sem link: `None`).
+    `notificador` e `link_radar` servem ao e-mail sob demanda (sem link: `None`);
+    `confianca_minima` é o limiar abaixo do qual a leitura por IA tem confiança baixa.
     """
     if not token:
         raise ValueError("token vazio")
@@ -227,7 +230,7 @@ def criar_app(
         if detalhe is None:
             raise HTTPException(status_code=404, detail="imóvel desconhecido")
         local = caminho_da_matricula(sessao, dados_dir, numero)
-        return montar_detalhe(detalhe, configuracao.regras, local)
+        return montar_detalhe(detalhe, configuracao.regras, local, confianca_minima)
 
     @app.get("/imoveis/{numero}", dependencies=[exigir_token])
     def imovel(numero: str) -> DetalheImovelSaida:

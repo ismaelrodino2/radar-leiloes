@@ -127,6 +127,11 @@ class MatriculaSaida(BaseModel):
     # e o modelo que leu.
     data_certidao: str | None
     analisada_por: str | None
+    # A nota (0 a 1, texto) que o código deu à leitura, os motivos dela e se ficou abaixo do
+    # limiar (RADAR_IA_CONFIANCA_MINIMA). Sem nota (leitura antiga ou sem leitura): null, false.
+    confianca: str | None
+    confianca_baixa: bool
+    motivos_confianca: list[str]
 
 
 class AnotacaoSaida(BaseModel):

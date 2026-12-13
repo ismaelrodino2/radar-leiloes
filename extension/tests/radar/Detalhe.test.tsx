@@ -5,7 +5,7 @@ import { ErroApi } from "../../src/api"
 import { MENSAGEM_DINHEIRO } from "../../src/radar/dinheiro"
 import { Detalhe } from "../../src/radar/telas/Detalhe"
 import { apiFalsa } from "./apiFalsa"
-import { DETALHE, DETALHE_COM_IA } from "./dados"
+import { DETALHE, DETALHE_COM_IA, DETALHE_COM_IA_CONFIANCA_BAIXA } from "./dados"
 
 const NUMERO = "1000000000001"
 
@@ -66,6 +66,20 @@ describe("Detalhe", () => {
     expect(await screen.findByText(/matrícula, lida por IA/)).toBeInTheDocument()
     expect(screen.getByText(/certidão de 28\/08\/2026 — confira no PDF/)).toBeInTheDocument()
     expect(screen.getByText(/ollama:qwen3:8b/)).toBeInTheDocument()
+  })
+
+  it("confiança baixa da IA manda conferir no PDF, com os motivos; confiança boa não avisa", async () => {
+    const { unmount } = render(
+      <Detalhe numero="1" api={apiFalsa({ detalhe: DETALHE_COM_IA_CONFIANCA_BAIXA })} />,
+    )
+    expect(
+      await screen.findByText(/confiança baixa: confira no PDF \(trecho do R-9 não encontrado\)/),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/^verificado$/i)).not.toBeInTheDocument()
+    unmount()
+    render(<Detalhe numero="1" api={apiFalsa({ detalhe: DETALHE_COM_IA })} />)
+    await screen.findByText(/matrícula, lida por IA/)
+    expect(screen.queryByText(/confiança baixa/)).not.toBeInTheDocument()
   })
 
   it("sem data conferida no texto, a página não mostra data da certidão", async () => {

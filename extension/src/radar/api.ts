@@ -103,6 +103,12 @@ export interface Matricula {
   data_certidao: string | null
   /** Modelo que leu a matrícula ("ollama:qwen3:8b"); `null` se ainda não foi lida por IA. */
   analisada_por: string | null
+  /** Nota de 0 a 1 que o código deu à leitura (texto, "0.60"); `null` sem nota (leitura antiga). */
+  confianca: string | null
+  /** A nota ficou abaixo do limiar do backend (RADAR_IA_CONFIANCA_MINIMA). */
+  confianca_baixa: boolean
+  /** Por que a nota perdeu pontos (vazio se não perdeu). */
+  motivos_confianca: string[]
 }
 
 export interface Anotacao {

@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -6,7 +7,7 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import gravar_analise, gravar_documento, gravar_texto_ocr
-from radar.cli.main import app
+from radar.cli.main import _detalhes_da_leitura, _linha_do_andamento, app
 from radar.core.analise import (
     AnaliseEdital,
     AnaliseMatricula,
@@ -88,6 +89,82 @@ def test_ia_analisar_resume(
     assert "confira no PDF" in r.output and AVISO in " ".join(r.output.split())
     [chamada] = chamadas
     assert chamada["limite"] == 2 and chamada["args"][3] == tmp_path
+
+
+def test_ia_analisar_forte_externo_sem_licenca_avisa_uma_vez_e_nao_reanalisa(
+    fabrica: sessionmaker[Session],
+    url_teste: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    chamadas = _resumo_falso(monkeypatch)
+    env = _env_ia(url_teste, RADAR_MODELO_IA_FORTE="anthropic:claude-haiku-5-5")
+    r = runner.invoke(app, ["ia", "analisar", "--dados-dir", str(tmp_path)], env=env)
+    assert r.exit_code == 0, r.output
+    aviso = "modelo forte externo desligado: RADAR_IA_PERMITE_EXTERNO=false"
+    assert r.output.count(aviso) == 1
+    assert chamadas[0]["reler_abaixo_de"] is None
+
+
+def test_ia_analisar_com_forte_libera_reler_e_diz_o_modelo(
+    fabrica: sessionmaker[Session],
+    url_teste: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    chamadas = _resumo_falso(monkeypatch)
+    env = _env_ia(
+        url_teste,
+        RADAR_MODELO_IA_FORTE="anthropic:claude-haiku-5-5",
+        RADAR_IA_PERMITE_EXTERNO="true",
+        RADAR_IA_CONFIANCA_MINIMA="0.8",
+    )
+    r = runner.invoke(app, ["ia", "analisar", "--dados-dir", str(tmp_path)], env=env)
+    assert r.exit_code == 0, r.output
+    assert "modelo forte externo desligado" not in r.output
+    assert "anthropic:claude-haiku-5-5" in r.output
+    assert chamadas[0]["reler_abaixo_de"] == Decimal("0.8")
+
+
+def test_andamento_mostra_a_confianca_e_a_escalada() -> None:
+    analise = AnaliseMatricula((), False, None, "m", confianca=Decimal("0.60"), escalou=True)
+    registro = RegistroAnalise(
+        1, NUMERO, TipoDocumento.MATRICULA, "m", AGORA, True, analise, None, None, 2000
+    )
+    assert "confiança 0,60 (escalou para o modelo forte)" in _linha_do_andamento(registro)
+    sem_nota = RegistroAnalise(
+        1,
+        NUMERO,
+        TipoDocumento.MATRICULA,
+        "m",
+        AGORA,
+        True,
+        AnaliseMatricula((), False, None, "m"),
+        None,
+        None,
+        2000,
+    )
+    assert "confiança" not in _linha_do_andamento(sem_nota)
+
+
+def test_ia_ver_detalhes_trazem_a_nota_os_motivos_e_a_escalada() -> None:
+    analise = AnaliseMatricula(
+        (),
+        False,
+        None,
+        "m",
+        confianca=Decimal("0.60"),
+        escalou=True,
+        motivos_confianca=("trecho do R-9 não encontrado",),
+    )
+    registro = RegistroAnalise(
+        1, NUMERO, TipoDocumento.MATRICULA, "m", AGORA, True, analise, None, None, 2000
+    )
+    detalhes = _detalhes_da_leitura(registro)
+    assert "confiança da leitura 0,60" in detalhes and "escalou para o modelo forte" in detalhes
+    assert "trecho do R-9 não encontrado" in detalhes
 
 
 def test_ia_analisar_sem_configuracao_falha(
@@ -319,7 +396,9 @@ class _AnalisadorFalso:
     def conferir(self) -> None:
         pass
 
-    def analisar_matricula(self, texto: str) -> AnaliseMatricula:
+    def analisar_matricula(
+        self, texto: str, confianca_ocr: float | None = None
+    ) -> AnaliseMatricula:
         penhora = Onus(TipoOnus.PENHORA, "R-4", False, TRECHO_PENHORA)
         return AnaliseMatricula((penhora,), False, date(2026, 8, 28), self.modelo)
 

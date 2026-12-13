@@ -173,6 +173,11 @@ class AnaliseModelo(Base):
     erro: Mapped[str | None] = mapped_column(Text)
     duracao_ms: Mapped[int] = mapped_column(Integer)
     confianca_ocr: Mapped[float | None] = mapped_column(Float)
+    # Da matrícula: a nota (0 a 1) que o código deu à análise, os motivos dela e se o modelo forte
+    # foi chamado. Nulos/falso no edital e nas análises anteriores ao plano 10.
+    confianca: Mapped[Decimal | None] = mapped_column(Numeric(3, 2))
+    escalou: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    motivos_confianca: Mapped[list[str] | None] = mapped_column(JSON)
 
 
 class AnotacaoModelo(Base):

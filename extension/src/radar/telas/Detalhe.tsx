@@ -468,6 +468,13 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
                   : `certidão de ${formatarData(d.matricula.data_certidao)} — confira no PDF`}
               </p>
             )}
+            {d.matricula.analisada_por !== null && d.matricula.confianca_baixa && (
+              <p className="text-sm text-destructive">
+                confiança baixa: confira no PDF
+                {d.matricula.motivos_confianca.length > 0 &&
+                  ` (${d.matricula.motivos_confianca.join("; ")})`}
+              </p>
+            )}
             {d.matricula.disponivel_local && (
               <Button variant="outline" onClick={() => void abrirMatricula()}>
                 abrir a matrícula guardada

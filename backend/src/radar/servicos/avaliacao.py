@@ -241,6 +241,8 @@ def avaliar_com_estado(
                 ia.achados,
                 ia.data_certidao,
                 ia.analise_matricula.modelo if ia.analise_matricula else None,
+                ia.analise_matricula.confianca if ia.analise_matricula else None,
+                ia.analise_matricula.motivos_confianca if ia.analise_matricula else (),
             )
         )
     return avaliados

@@ -1,3 +1,4 @@
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
@@ -34,6 +35,10 @@ class Ambiente(BaseSettings):
     modelo_ia: str = "ollama:qwen3:8b"
     # Com false, configurar um modelo de outro provedor é erro; ligado, o texto sai anonimizado.
     ia_permite_externo: bool = False
+    # Modelo mais forte, chamado uma vez quando a confiança da leitura local fica abaixo do limiar.
+    # Vazio: sem escalada. Externo, só com `ia_permite_externo` (e o texto sai anonimizado).
+    modelo_ia_forte: str | None = None
+    ia_confianca_minima: Decimal = Field(default=Decimal("0.7"), ge=0, le=1)
     ollama_url: str = "http://127.0.0.1:11434"
     # Janela de contexto do Ollama (tokens): o padrão dele, 2048, cortaria a matrícula em silêncio.
     ollama_num_ctx: int = Field(default=16384, ge=2048)
@@ -50,6 +55,7 @@ class Ambiente(BaseSettings):
         "email_remetente",
         "email_destinatario",
         "anthropic_api_key",
+        "modelo_ia_forte",
         mode="before",
     )
     @classmethod
