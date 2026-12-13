@@ -1,13 +1,17 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from radar.core.analise import AnaliseMatricula, Onus, TipoOnus
 from radar.core.confianca import Confianca, avaliar_confianca
 from tests.ia_exemplos import (
     MATRICULA_COM_CERTIDAO,
     MATRICULA_COM_PENHORA,
+    MATRICULA_FRACAO_IDEAL,
     MATRICULA_PENHORA_CANCELADA,
     MATRICULA_PENHORA_COM_CNPJ,
+    TRECHO_FRACAO,
     TRECHO_PENHORA,
     TRECHO_PENHORA_ANONIMIZADO,
 )
@@ -21,7 +25,7 @@ def _analise(
     data: date | None = DATA_NO_TEXTO,
     anonimizado: bool = False,
 ) -> AnaliseMatricula:
-    return AnaliseMatricula(onus, False, data, "x", anonimizado=anonimizado)
+    return AnaliseMatricula(onus, None, data, "x", anonimizado=anonimizado)
 
 
 def _penhora(trecho: str = TRECHO_PENHORA, ato: str = "R-4") -> Onus:
@@ -142,3 +146,47 @@ def test_ato_ausente_usa_o_tipo_no_motivo() -> None:
     onus = Onus(TipoOnus.PENHORA, None, False, "TRECHO INVENTADO SEM ATO")
     c = avaliar_confianca(_analise((onus,)), MATRICULA_COM_PENHORA, 90.0, HOJE)
     assert c.motivos[0] == "trecho do ônus penhora não encontrado"
+
+
+def test_ocr_logo_abaixo_de_60_nao_aparece_arredondado_para_60() -> None:
+    c = avaliar_confianca(_analise(), MATRICULA_COM_CERTIDAO, 59.5, HOJE)
+    assert c.valor == Decimal("0.70")
+    assert c.motivos == ("OCR com confiança 59,5",)
+
+
+def test_ocr_inteiro_aparece_sem_casa_decimal() -> None:
+    assert avaliar_confianca(_analise(), MATRICULA_COM_CERTIDAO, 52.0, HOJE).motivos == (
+        "OCR com confiança 52",
+    )
+
+
+def test_data_de_hoje_nao_perde_pontos() -> None:
+    texto = MATRICULA_COM_PENHORA + "\nCERTIDÃO emitida em 12/12/2026, num cartório fictício.\n"
+    assert avaliar_confianca(_analise(data=HOJE), texto, 90.0, HOJE).valor == Decimal("1.00")
+
+
+def test_texto_de_exatamente_500_caracteres_nao_e_curto() -> None:
+    texto = (MATRICULA_COM_CERTIDAO * 2)[:500]
+    assert len(texto) == 500
+    c = avaliar_confianca(_analise(data=None), texto, 90.0, HOJE)
+    assert c == Confianca(Decimal("1.00"), ())
+    assert avaliar_confianca(_analise(data=None), texto[:499], 90.0, HOJE).valor == Decimal("0.00")
+
+
+def _fracao(fracao: bool, trecho: str | None) -> AnaliseMatricula:
+    return AnaliseMatricula((), fracao, None, "x", trecho_fracao=trecho)
+
+
+def test_fracao_ideal_com_trecho_que_confere_nao_perde_pontos() -> None:
+    texto = MATRICULA_FRACAO_IDEAL + "\nCERTIDÃO emitida em 28/08/2026.\n"
+    assert avaliar_confianca(_fracao(True, TRECHO_FRACAO), texto, 90.0, HOJE) == Confianca(
+        Decimal("1.00"), ()
+    )
+
+
+@pytest.mark.parametrize("trecho", [None, "detém a fração ideal de 99% inventada aqui"])
+@pytest.mark.parametrize("fracao", [True, False])
+def test_fracao_ideal_sem_trecho_que_confere_perde_pontos(fracao: bool, trecho: str | None) -> None:
+    texto = MATRICULA_FRACAO_IDEAL + "\nCERTIDÃO emitida em 28/08/2026.\n"
+    c = avaliar_confianca(_fracao(fracao, trecho), texto, 90.0, HOJE)
+    assert c == Confianca(Decimal("0.60"), ("trecho da fração ideal não encontrado",))

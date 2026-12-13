@@ -45,9 +45,8 @@ class Fixo:
         return AnaliseEdital(None, None, self.modelo)
 
 
-BOA = AnaliseMatricula(
-    (Onus(TipoOnus.PENHORA, "R-4", False, TRECHO_PENHORA),), False, None, "forte"
-)
+# Sem nada sobre a fração ideal (fração sem trecho que confira tiraria pontos).
+BOA = AnaliseMatricula((Onus(TipoOnus.PENHORA, "R-4", False, TRECHO_PENHORA),), None, None, "forte")
 RUIM = AnaliseMatricula(
     (Onus(TipoOnus.PENHORA, "R-9", False, "TRECHO INVENTADO NO R-9"),), None, None, "local"
 )
