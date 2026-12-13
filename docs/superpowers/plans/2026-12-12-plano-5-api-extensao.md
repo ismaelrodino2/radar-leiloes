@@ -41,7 +41,7 @@
 
 1. **Página que demora ou não carrega** (Caixa lenta, aba presa): depois de 30 s, a visita vai como `erro`, a aba fecha e a rodada segue para o próximo imóvel. Teste na Tarefa 3.
 2. **Servidor do radar desligado ou token errado no meio da rodada:** a rodada para com a mensagem "servidor do radar fora do ar" ou "token recusado: confira nas opções", e nenhuma aba fica aberta. Testes na Tarefa 3.
-3. **"Não há gravame" e "sem penhora averbada":** negação vira `passou`, nunca red flag. Teste na Tarefa 4.
+3. **"Não há gravame" e "sem penhora averbada":** nunca red flag; viram "não verificado" (o radar não interpreta negação). Teste na Tarefa 4.
 4. **Imóvel visitado que muda de preço no CSV:** volta para a fila na coleta seguinte; o que não mudou não volta, mesmo com a verificação antiga (só ganha o rótulo "verificação antiga" depois de 30 dias). Testes na Tarefa 2.
 5. **Corpo enorme ou malformado no `POST /visitas`** (texto de vários MB, 10 mil links, número de imóvel desconhecido): `422` ou `404` com mensagem, nada gravado. Teste na Tarefa 2.
 
@@ -362,15 +362,35 @@ Se aparecer desafio, a rodada para: anote no resumo e não repita.
   - `interpretar_pagina(texto: str, links: Sequence[Link], imagens: Sequence[str]) -> LeituraPagina`
   - Comando `visitas [--limite 20]` (lista id, horário, número, status e tamanho do texto) e `visitas texto ID` (imprime o texto bruto, para estudar o formato)
 
-Regras do parser (fonte `PAGINA` em todos os achados):
-- O texto é normalizado (`normalizar_texto`) e dividido em frases (por ponto final e por quebra de linha); cada regra olha frase a frase.
-- `gravame`: frase com `gravame`, `penhora` ou `indisponibilidade` e uma marca de responsabilidade do comprador (ex.: `por conta do comprador`, `regularizacao ... comprador`) → `achou`; frase com negação antes do termo (`nao ha`, `nao consta`, `inexiste`, `sem`) → `passou`; nenhuma frase cita os termos → `passou` com a nota `"a página não menciona; confira a matrícula"`; cita, mas não casa nenhum padrão → `nao_verificado`.
-- `condominio_tributos`: frase com `condominio` e `tributos` (ou `iptu`) e `por conta do comprador` sem limite → `achou`; frase com o limite de 10% da avaliação → `passou`; não cita → `nao_verificado`; cita sem casar → `nao_verificado`.
+Regras do parser (fonte `PAGINA` em todos os achados; ajustadas na execução a partir das 10 páginas reais capturadas):
+- O texto é normalizado (`normalizar_texto`) e dividido em frases (por ponto final e por quebra de linha, sem frases vazias); cada regra olha frase a frase. Quando uma regra tem várias frases, vale a mais grave.
+- `gravame` (o radar **não interpreta negação**; o pior erro aceitável é um `nao_verificado` a mais, nunca um `passou` falso):
+  - nenhuma frase cita um termo de ônus (radicais, que pegam plurais e flexões: `gravame`, `gravad`, `penhor`, `indisponib`, `hipotec`, `usufrut`, `onus`, `onerad`, `aliena... fiduciari`, `arrest`, `sequestr`, `constric`; antes, o texto perde o hífen invisível e os caracteres de largura zero) → `passou` com a nota `"a página não menciona; confira a matrícula"`;
+  - alguma frase cita um termo **e** traz a marca do comprador (`por conta do`, `sob responsabilidade do`, `a cargo do` + `comprador`/`adquirente`/`arrematante`, ou `regularizacao ... comprador/adquirente/arrematante`) na própria frase, ou `regularizacao ...` (só essa forma, para uma linha de condomínio logo abaixo não virar marca) na frase seguinte, como na página real → `achou`;
+  - qualquer outra citação, negada ou não ("não há gravame", "sem penhora averbada") → `nao_verificado` com a nota `"a página cita ônus; confira a matrícula"`. Negação nunca é red flag (spec 8.4), mas também não vira `passou`.
+- `condominio_tributos` (**lista de permissão da seção inteira**, regras R11, R14 e R15: o pior erro aceitável é um `nao_verificado` a mais; toda folga é um modelo inteiro, nenhuma é lista de palavras proibidas). Cada assunto (condomínio; tributos ou IPTU) é avaliado por si, e as frases são cortadas também em cláusulas (`;` e ` - `):
+  - menção ao assunto: cláusula com o radical `condomini` (ou `tribut`/`iptu`), em qualquer lugar da página. A única exceção é o título da página (a primeira linha toda em maiúsculas, sem `:`), que traz o nome do prédio ("CONDOMINIO RESIDENCIAL ...");
+  - **seção de despesas**: começa numa linha de título que termina em `:` e cita `despesa(s)`, e precisa fechar numa linha igual ao texto de um link da página que seja o link conhecido `corretor... credenciad...`. Se fechar em outro título (linha que termina em `:`), em outro link ou no fim do texto, a seção é desconhecida. Nas 10 páginas reais há um título desses por página, e a seção fecha nesse link nas 10;
+  - a seção só é conhecida se as frases dela forem, nesta ordem: (a) uma ou mais frases de assunto ou da CAIXA, onde a frase de assunto é inteira o modelo afirmativo do limite, com um prefixo opcional antes de ` - ` que seja inteiro o modelo de campanha (`imovel participante da campanha` + um nome de uma a quatro palavras que começam com maiúscula), e a frase da CAIXA é inteira o modelo "a CAIXA paga o que exceder o limite"; depois, opcional, (b) uma nota de ônus que seja inteira o modelo `imovel com <ônus> averbado(a)(s)/registrado(a)(s) na matricula`, onde `<ônus>` é uma lista de termos de ônus (gravame, penhora, indisponibilidade, hipoteca, usufruto, ônus, arresto, sequestro, constrição, alienação fiduciária) separados por `/`, `,`, `e` ou `ou`; e, logo depois dela, opcional, (c) a regularização, inteira o modelo `regularizacao` + `por conta`/`a cargo`/`sob responsabilidade` + `do(a)(s)` + comprador/adquirente/arrematante. Qualquer outra frase, em qualquer posição, deixa a seção desconhecida;
+  - modelo afirmativo do limite: a cláusula inteira (sem pontuação) é rótulo do assunto + encargo do comprador (`sob/de responsabilidade`, `por conta`, `a cargo` + `do comprador/adquirente/arrematante`, com `debitos/dividas/despesas` opcional antes e `apenas/somente/so` opcional depois) + limite (`ate o limite de`, `ate`, `limitado(s)/(as) a`, `quando o debito for inferior a`, `se forem inferiores a`) + `10%` + `da/do/em relacao ao (valor de) avaliacao (do imovel)`. Nenhuma palavra a mais pode entrar;
+  - `passou` só quando a cláusula do assunto casa o modelo **e** está numa seção conhecida. Sem título de seção, com o assunto citado fora dela ou com a seção desconhecida → `nao_verificado`;
+  - marca do comprador sem nenhum `10%` na cláusula → `achou`, dentro ou fora da seção; qualquer outra coisa → `nao_verificado`;
+  - um assunto que a página não cita → `nao_verificado`. O resultado é o mais grave dos dois: só passa se condomínio **e** tributos casarem o modelo.
 - `fracao_ideal`: `fracao ideal`, `nua propriedade` ou `venda de direitos` → `achou`; senão `passou`.
-- `matricula_indisponivel`: algum link com `/editais/matricula/` → `passou`; senão `achou`.
+- `matricula_indisponivel`: algum link com `/editais/matricula/` → `passou`; senão, um link cujo texto normalizado começa com `baixar matricula` → `passou` com a nota `"a página oferece o botão; o PDF é conferido no download"`; senão `achou`. Na Venda Online real, o botão "Baixar matrícula do imóvel" abre por JavaScript e o `href` é a própria página com `#`. `tem_link_matricula` segue a mesma regra.
 - `ocupado`: o parser não avalia.
 - `codigo_edital`: `href` que casa `/editais/([A-Za-z0-9]+)\.pdf` (sem diferenciar maiúsculas), fora de `/editais/matricula/`; o código sai em maiúsculas.
-- `site_leiloeiro`: `href` do link cujo texto normalizado é `de seu lance`. `fotos`: imagens com `/fotos/` no caminho.
+- `site_leiloeiro`: `href` do link cujo texto normalizado é `de seu lance`. `fotos`: imagens com `/fotos/` no caminho, sem repetição (a página real traz a mesma foto duas vezes), na ordem em que aparecem.
+- Teste do banco de uso (`tests/core/test_pagina_real.py`): é pulado sem `.env`, com o banco fora do ar, sem visitas `ok` ou quando `RADAR_DATABASE_URL` aponta para um banco `*_teste` (caso do CI). Nunca mostra texto real, só contagens: os textos ficam dentro de um helper que devolve só um `Counter` (nada aparece nem com `pytest -l`). Os textos de `tests/paginas.py` são escritos com palavras próprias; só o vocabulário que o parser procura imita a página real.
+
+Limitações conhecidas do parser (riscos teóricos, nunca vistos nas páginas reais):
+- palavra quebrada entre linhas ou com letras espaçadas ("p e n h o r a") escapa dos radicais;
+- "ação judicial", "execução fiscal", "inalienabilidade" e "servidão" não são termos de ônus: uma página que só cite esses termos dá `passou` no gravame;
+- páginas de Leilão SFI e de Licitação Aberta tendem a dar `nao_verificado` em condomínio e tributos até existirem capturas reais delas e os modelos correspondentes;
+- a seção de despesas fecha no link conhecido: uma frase que desmente o limite e venha **depois** desse link não é vista pela regra (nas 10 páginas reais, palavras como "pagamento" e "regras" aparecem logo depois do link, então estender a seção quebraria todas elas). Pelo mesmo motivo, o próprio texto do link de fecho não é lido como frase da seção;
+- o nome da campanha do prefixo é livre (uma a quatro palavras com maiúscula inicial), e a primeira linha toda em maiúsculas é tratada como título da página, sem contar como menção a condomínio ou tributos;
+- `matricula_indisponivel` com `passou` e a nota do botão quer dizer só que a página mostra o botão da matrícula; o PDF é conferido no download (plano 6).
+- Toda saída de análise já traz o aviso de estudo e triagem (`AVISO_ESTUDO`: não é assessoria jurídica nem financeira), e as notas de gravame mandam conferir a matrícula.
 
 - [ ] **Step 1: Estudar as capturas reais**
 
@@ -388,8 +408,8 @@ def test_sem_mencao_a_gravame_passa_com_nota():
     assert a.resultado == ResultadoRegra.PASSOU and a.nota == "a página não menciona; confira a matrícula"
 
 @pytest.mark.parametrize("frase", ["Não há gravame averbado.", "Sem penhora averbada na matrícula."])
-def test_negacao_nao_e_red_flag(frase):
-    assert _achado(interpretar_pagina(frase, LINKS_SFI, []), Regra.GRAVAME).resultado == ResultadoRegra.PASSOU
+def test_negacao_nao_e_red_flag(frase):  # o radar não interpreta negação: nunca achou, nunca passou
+    assert _achado(interpretar_pagina(frase, LINKS_SFI, []), Regra.GRAVAME).resultado == ResultadoRegra.NAO_VERIFICADO
 
 def test_gravame_por_conta_do_comprador():
     assert _achado(interpretar_pagina(PAGINA_GRAVAME_COMPRADOR, LINKS_SFI, []), Regra.GRAVAME).resultado == ResultadoRegra.ACHOU

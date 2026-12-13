@@ -22,6 +22,8 @@ from radar.adapters.banco.repositorio import (
     gravar_configuracao,
     historico_do_imovel,
     ler_configuracao,
+    listar_visitas,
+    texto_da_visita,
     ultimas_coletas,
 )
 from radar.adapters.configuracao import ConfiguracaoInvalida, carregar_configuracao
@@ -272,6 +274,58 @@ def historico(numero: Annotated[str, typer.Argument(help="Número do imóvel.")]
     console.print(tabela)
     console.print(AVISO_DESCONTO)
     console.print(AVISO_ESTUDO)
+
+
+visitas_app = typer.Typer()
+app.add_typer(visitas_app, name="visitas")
+
+
+@visitas_app.callback(invoke_without_command=True)
+def visitas(
+    ctx: typer.Context,
+    limite: Annotated[int, typer.Option(min=1, help="Quantas visitas mostrar.")] = 20,
+) -> None:
+    """Lista as últimas visitas da extensão (use `visitas texto ID` para ler uma)."""
+    if ctx.invoked_subcommand is not None:
+        return
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica() as sessao:
+            resumos = listar_visitas(sessao, limite)
+    console = Console()
+    if not resumos:
+        console.print("Nenhuma visita no banco ainda.")
+        return
+    tabela = Table(title="Últimas visitas")
+    tabela.add_column("ID", justify="right")
+    tabela.add_column("Horário")
+    tabela.add_column("Nº", no_wrap=True, min_width=13)
+    tabela.add_column("Status")
+    tabela.add_column("Caracteres", justify="right")
+    for v in resumos:
+        tabela.add_row(
+            str(v.id),
+            formatar_horario(v.visitada_em),
+            escape(v.numero),
+            v.status.value,
+            str(v.tamanho_texto),
+        )
+    console.print(tabela)
+    console.print(AVISO_ESTUDO)
+
+
+@visitas_app.command("texto")
+def visitas_texto(
+    id_visita: Annotated[int, typer.Argument(metavar="ID", help="ID da visita.")],
+) -> None:
+    """Imprime o texto bruto de uma visita, como a extensão leu, para estudar o formato."""
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica() as sessao:
+            texto = texto_da_visita(sessao, id_visita)
+    if texto is None:
+        raise _falhar(f"Visita {id_visita} não encontrada no banco.")
+    typer.echo(texto)
 
 
 def _imprimir_funil(

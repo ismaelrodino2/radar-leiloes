@@ -1,5 +1,6 @@
 """Consultas e gravações no banco. Nada aqui dá commit: quem chama controla a transação."""
 
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
@@ -17,6 +18,7 @@ from radar.adapters.banco.modelos import (
 )
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, VersaoCsv
 from radar.core.configuracao import Configuracao
+from radar.core.estado import StatusVisita
 from radar.core.historico import Diferencas, EventoHistorico, QuedaPreco, RegistroHistorico
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.preferencias import ParametrosCusto, Preferencias
@@ -349,6 +351,38 @@ def pedidos_de_reverificacao(sessao: Session) -> dict[str, datetime]:
         )
     )
     return {numero: quando for numero, quando in linhas if quando is not None}
+
+
+@dataclass(frozen=True)
+class ResumoVisita:
+    id: int
+    numero: str
+    visitada_em: datetime
+    status: StatusVisita
+    tamanho_texto: int
+
+
+def listar_visitas(sessao: Session, limite: int = 20) -> list[ResumoVisita]:
+    """As últimas visitas, da mais recente para a mais antiga, sem carregar o texto."""
+    linhas = sessao.execute(
+        select(
+            VisitaModelo.id,
+            VisitaModelo.numero,
+            VisitaModelo.visitada_em,
+            VisitaModelo.status,
+            func.length(VisitaModelo.texto),
+        )
+        .order_by(VisitaModelo.visitada_em.desc(), VisitaModelo.id.desc())
+        .limit(limite)
+    )
+    return [
+        ResumoVisita(id_, numero, quando, StatusVisita(status), tamanho)
+        for id_, numero, quando, status, tamanho in linhas
+    ]
+
+
+def texto_da_visita(sessao: Session, id_visita: int) -> str | None:
+    return sessao.scalar(select(VisitaModelo.texto).where(VisitaModelo.id == id_visita))
 
 
 def gravar_visita(sessao: Session, visita: "VisitaRecebida", agora: datetime) -> int:
