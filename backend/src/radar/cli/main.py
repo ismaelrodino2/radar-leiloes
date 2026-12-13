@@ -1,7 +1,9 @@
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
 
@@ -16,9 +18,9 @@ from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
 from radar.adapters.banco.repositorio import (
     contar_downloads,
+    gravar_configuracao,
     historico_do_imovel,
-    imoveis_ativos,
-    ultima_versao,
+    ler_configuracao,
     ultimas_coletas,
 )
 from radar.adapters.configuracao import ConfiguracaoInvalida, carregar_configuracao
@@ -30,11 +32,14 @@ from radar.cli.formato import (
     formatar_percentual,
     formatar_reais,
 )
+from radar.core.achados import ResultadoRegra
 from radar.core.coleta import OrigemColeta, ResultadoColeta
+from radar.core.configuracao import Configuracao
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, aplicar_etapa1
-from radar.core.imovel import Imovel, Modalidade
+from radar.core.imovel import Modalidade
 from radar.core.preferencias import ParametrosCusto, Preferencias
-from radar.core.regras import Perfil, aplicar_perfil
+from radar.core.regras import Perfil, Regra, aplicar_perfil
+from radar.servicos.avaliacao import avaliar_ativos
 from radar.servicos.coleta import ColetaAdiada, executar_coleta
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[3]
@@ -54,7 +59,9 @@ def _falhar(mensagem: str) -> typer.Exit:
     return typer.Exit(code=1)
 
 
-def _montar_tabela(aprovados: list[ResultadoEtapa1], data_geracao: str) -> Table:
+def _montar_tabela(
+    aprovados: list[ResultadoEtapa1], data_geracao: str, ligadas: frozenset[Regra]
+) -> Table:
     tabela = Table(title=f"Imóveis que cabem no caixa (lista gerada em {data_geracao})")
     tabela.add_column("Nº")
     tabela.add_column("Cidade")
@@ -62,11 +69,21 @@ def _montar_tabela(aprovados: list[ResultadoEtapa1], data_geracao: str) -> Table
     tabela.add_column("Modalidade")
     for titulo in ("Preço", "Desconto", "Caixa necessário", "Sobra"):
         tabela.add_column(titulo, justify="right", no_wrap=True)
+    tabela.add_column("Alertas")
+    tabela.add_column("Informativos")
     for r in sorted(aprovados, key=lambda r: r.caixa.total):
         im = r.imovel
         preco = formatar_reais(im.preco)
         if im.modalidade == Modalidade.LEILAO_SFI:
-            preco += " *"
+            preco += " (lance mínimo)"
+        sobra = formatar_reais(r.sobra)
+        if r.so_pela_folga:
+            sobra = f"[red]{sobra} (cabe só pela folga)[/red]"
+        alertas = ", ".join(
+            a.regra.value
+            for a in r.achados
+            if a.resultado is ResultadoRegra.ACHOU and a.regra not in ligadas
+        )
         tabela.add_row(
             f"[link={im.link}]{escape(im.numero)}[/link]",
             escape(im.cidade),
@@ -75,7 +92,9 @@ def _montar_tabela(aprovados: list[ResultadoEtapa1], data_geracao: str) -> Table
             preco,
             formatar_percentual(im.desconto),
             formatar_reais(r.caixa.total),
-            formatar_reais(r.sobra),
+            sobra,
+            f"[red]{escape(alertas)}[/red]" if alertas else "",
+            escape("; ".join(i.value for i in r.informativos)),
         )
     return tabela
 
@@ -244,18 +263,16 @@ def historico(numero: Annotated[str, typer.Argument(help="Número do imóvel.")]
 
 def _imprimir_funil(
     console: Console,
-    imoveis: list[Imovel],
+    resultados: list[ResultadoEtapa1],
+    ligadas: frozenset[Regra],
     data_geracao: str | None,
     ignoradas: int,
-    preferencias: Preferencias,
-    custos: ParametrosCusto,
-    config: Path,
+    origem_custos: str,
 ) -> None:
-    resultados = aplicar_etapa1(imoveis, preferencias, custos, aplicar_perfil(Perfil.CONSERVADOR))
     aprovados = [r for r in resultados if r.passou]
 
     if aprovados:
-        console.print(_montar_tabela(aprovados, data_geracao or "data desconhecida"))
+        console.print(_montar_tabela(aprovados, data_geracao or "data desconhecida", ligadas))
     else:
         console.print("Nenhum imóvel passa com as preferências atuais.")
     console.print(f"{len(aprovados)} de {len(resultados)} imóveis passam na etapa 1.")
@@ -263,20 +280,27 @@ def _imprimir_funil(
         console.print(f"{ignoradas} linhas do CSV ignoradas (formato inesperado).")
 
     contagem = Counter(m for r in resultados for m in r.motivos)
-    partes = " · ".join(f"{m.value} {contagem[m]}" for m in MotivoReprovacao)
+    partes = " · ".join(f"{m.value} {contagem[m]}" for m in (*MotivoReprovacao, *Regra))
     console.print(f"Reprovados por motivo: {partes}")
 
     if any(r.imovel.modalidade == Modalidade.LEILAO_SFI for r in aprovados):
         console.print(
-            "* Leilão SFI: o preço é o lance mínimo do 2º leilão; o lance final pode ser maior."
+            "Leilão SFI: o preço é o lance mínimo do 2º leilão; o lance final pode ser maior."
         )
     console.print(
         "Caixa necessário = entrada + ITBI + registro + comissão + reserva de 10% da avaliação "
         "para dívidas + 12 meses de manutenção. ITBI, registro, comissão e manutenção são "
-        f"parâmetros seus, em {escape(str(config))}."
+        f"parâmetros seus, em {escape(origem_custos)}."
     )
     console.print(AVISO_DESCONTO)
     console.print(AVISO_ESTUDO)
+
+
+def _carregar_toml(caminho: Path) -> tuple[Preferencias, ParametrosCusto]:
+    try:
+        return carregar_configuracao(caminho)
+    except ConfiguracaoInvalida as erro:
+        raise _falhar(str(erro)) from erro
 
 
 @app.command()
@@ -284,15 +308,16 @@ def funil(
     arquivo: Annotated[
         Path | None, typer.Option(help="CSV salvo; com ele, não usa o banco nem a rede.")
     ] = None,
-    config: Annotated[Path, typer.Option(help="TOML com preferências e custos.")] = CONFIG_PADRAO,
+    config: Annotated[
+        Path | None,
+        typer.Option(help="TOML que troca preferências e custos (padrão com --arquivo)."),
+    ] = None,
 ) -> None:
     """Aplica a etapa 1 do funil e lista quem passa (lê do banco, ou de --arquivo)."""
-    try:
-        preferencias, custos = carregar_configuracao(config)
-    except ConfiguracaoInvalida as erro:
-        raise _falhar(str(erro)) from erro
-
+    console = Console()
     if arquivo is not None:
+        caminho = config or CONFIG_PADRAO
+        preferencias, custos = _carregar_toml(caminho)
         try:
             leitura = ler_csv_caixa(arquivo.read_bytes())
         except CsvInvalido as erro:
@@ -300,17 +325,146 @@ def funil(
         except OSError as erro:
             motivo = erro.strerror or type(erro).__name__
             raise _falhar(f"{arquivo}: não foi possível ler o arquivo ({motivo})") from erro
-        imoveis, data_geracao, ignoradas = leitura.imoveis, leitura.data_geracao, leitura.ignoradas
-    else:
-        with _erros_de_banco():
-            fabrica = _abrir_banco()
-            with fabrica() as sessao:
-                versao = ultima_versao(sessao)
-                imoveis = list(imoveis_ativos(sessao).values())
-        if versao is None:
-            raise _falhar(
-                "Nenhuma coleta no banco ainda. Rode `uv run python -m radar coletar` primeiro."
-            )
-        data_geracao, ignoradas = versao.data_geracao, 0
+        regras = aplicar_perfil(Perfil.CONSERVADOR)
+        resultados = aplicar_etapa1(leitura.imoveis, preferencias, custos, regras)
+        _imprimir_funil(
+            console,
+            resultados,
+            regras.ligadas,
+            leitura.data_geracao,
+            leitura.ignoradas,
+            str(caminho),
+        )
+        return
 
-    _imprimir_funil(Console(), imoveis, data_geracao, ignoradas, preferencias, custos, config)
+    toml = _carregar_toml(config) if config is not None else None
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica() as sessao:
+            salva = ler_configuracao(sessao)
+            if toml is None and salva is None:
+                raise _falhar(MENSAGEM_SEM_CONFIGURACAO)
+            regras = salva.regras if salva is not None else aplicar_perfil(Perfil.CONSERVADOR)
+            if toml is not None:
+                configuracao = Configuracao(toml[0], toml[1], regras)
+            else:
+                assert salva is not None
+                configuracao = salva
+            avaliacao = avaliar_ativos(sessao, configuracao)
+    if avaliacao is None:
+        raise _falhar(
+            "Nenhuma coleta no banco ainda. Rode `uv run python -m radar coletar` primeiro."
+        )
+    origem = str(config) if config is not None else "a configuração do banco"
+    _imprimir_funil(
+        console,
+        avaliacao.resultados,
+        configuracao.regras.ligadas,
+        avaliacao.data_geracao,
+        0,
+        origem,
+    )
+
+
+MENSAGEM_SEM_CONFIGURACAO = (
+    "O banco ainda não tem configuração. Rode "
+    "`uv run python -m radar configurar --arquivo backend/preferencias.toml` primeiro."
+)
+
+
+def _exigir_configuracao(sessao: Session) -> Configuracao:
+    configuracao = ler_configuracao(sessao)
+    if configuracao is None:
+        raise _falhar(MENSAGEM_SEM_CONFIGURACAO)
+    return configuracao
+
+
+def _numero(valor: Decimal) -> str:
+    return f"{valor.normalize():f}"
+
+
+@app.command()
+def configurar(
+    arquivo: Annotated[Path, typer.Option(help="TOML com preferências e custos.")],
+) -> None:
+    """Grava preferências e custos do TOML no banco (as regras ficam como estão)."""
+    preferencias, custos = _carregar_toml(arquivo)
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica.begin() as sessao:
+            atual = ler_configuracao(sessao)
+            regras = atual.regras if atual is not None else aplicar_perfil(Perfil.CONSERVADOR)
+            gravar_configuracao(
+                sessao, Configuracao(preferencias, custos, regras), datetime.now(UTC)
+            )
+    typer.echo("Preferências e custos gravados no banco.")
+
+
+@app.command()
+def perfil(nome: Annotated[Perfil, typer.Argument(help="Perfil de investidor.")]) -> None:
+    """Aplica um perfil: regras ligadas e folga de caixa (mantém a área mínima)."""
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica.begin() as sessao:
+            atual = _exigir_configuracao(sessao)
+            regras = aplicar_perfil(nome, atual.regras.area_minima_m2)
+            gravar_configuracao(sessao, replace(atual, regras=regras), datetime.now(UTC))
+    typer.echo(
+        f"Perfil {nome.value} aplicado: {len(regras.ligadas)} regras ligadas, "
+        f"folga de {_numero(regras.folga_caixa_percentual)}%."
+    )
+
+
+@app.command()
+def regra(
+    nome: Annotated[Regra, typer.Argument(help="Regra a mudar.")],
+    ligar: Annotated[bool, typer.Option("--ligar", help="Liga a regra.")] = False,
+    desligar: Annotated[bool, typer.Option("--desligar", help="Desliga a regra.")] = False,
+) -> None:
+    """Liga ou desliga uma regra (use --ligar ou --desligar)."""
+    if ligar == desligar:
+        raise _falhar("Use exatamente uma opção: --ligar ou --desligar.")
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica.begin() as sessao:
+            atual = _exigir_configuracao(sessao)
+            ligadas = atual.regras.ligadas | {nome} if ligar else atual.regras.ligadas - {nome}
+            regras = replace(atual.regras, ligadas=frozenset(ligadas))
+            gravar_configuracao(sessao, replace(atual, regras=regras), datetime.now(UTC))
+    estado = "ligada" if ligar else "desligada"
+    alterado = ", alterado" if regras.alterado else ""
+    typer.echo(f"Regra {nome.value} {estado} (perfil {regras.perfil.value}{alterado}).")
+
+
+@app.command()
+def configuracao() -> None:
+    """Mostra preferências, custos, perfil e regras gravados no banco."""
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica() as sessao:
+            atual = _exigir_configuracao(sessao)
+    p, c, r = atual.preferencias, atual.custos, atual.regras
+    console = Console(soft_wrap=True)
+    console.print("Preferências")
+    console.print(f"  caixa disponível: {formatar_reais(p.caixa_disponivel)}")
+    console.print(f"  cidades: {escape(', '.join(sorted(p.cidades)) or 'todas')}")
+    console.print(f"  preço: {formatar_reais(p.preco_minimo)} a {formatar_reais(p.preco_maximo)}")
+    console.print(f"  desconto mínimo: {formatar_percentual(p.desconto_minimo)}")
+    console.print(
+        f"  financiar: {'sim' if p.financiar else 'não'}"
+        f" ({_numero(p.percentual_financiado)}% financiado)"
+    )
+    console.print("Custos (parâmetro seu)")
+    console.print(f"  ITBI padrão: {_numero(c.itbi_percentual_padrao)}%")
+    for cidade, valor in sorted(c.itbi_por_cidade.items()):
+        console.print(f"  ITBI em {escape(cidade)}: {_numero(valor)}%")
+    console.print(f"  registro: {_numero(c.registro_percentual)}%")
+    console.print(f"  comissão do leiloeiro: {_numero(c.comissao_leiloeiro_percentual)}%")
+    console.print(f"  manutenção mensal: {formatar_reais(c.manutencao_mensal)}")
+    console.print("Regras")
+    console.print(f"  perfil: {r.perfil.value}{' (alterado)' if r.alterado else ''}")
+    for regra_ in Regra:
+        console.print(f"  {regra_.value}: {'ligada' if regra_ in r.ligadas else 'desligada'}")
+    console.print(f"  folga do caixa: {_numero(r.folga_caixa_percentual)}%")
+    console.print(f"  área mínima: {_numero(r.area_minima_m2)} m²")
+    console.print(AVISO_ESTUDO)

@@ -16,7 +16,11 @@ O driver do banco é o pg8000 (Python puro), porque o Windows Application Contro
 Sempre `uv run python -m radar ...`:
 
 - `coletar [--arquivo CAMINHO]`: baixa o CSV da Caixa (no máximo uma tentativa por hora) e grava a versão nova. Com `--arquivo`, importa um CSV já salvo, sem rede e sem contar no limite.
-- `funil [--arquivo CAMINHO]`: lista quem passa na etapa 1. Sem `--arquivo`, lê os imóveis ativos do banco.
+- `configurar --arquivo CAMINHO`: importa preferências e custos do TOML (`preferencias.toml` serve só para isso) e grava no banco. Na primeira vez, as regras ficam no perfil Conservador; depois, ficam como estão.
+- `perfil NOME`: aplica `conservador`, `equilibrado` ou `agressivo` (regras ligadas e folga do caixa).
+- `regra NOME --ligar` ou `--desligar`: muda uma regra; o nome do perfil fica e a tela mostra "(alterado)".
+- `configuracao`: mostra preferências, custos, perfil e regras gravados.
+- `funil [--arquivo CAMINHO] [--config CAMINHO]`: lista quem passa na etapa 1, com alertas e informativos. Sem `--arquivo`, lê imóveis e configuração do banco; `--config` troca só preferências e custos pelo TOML. Com `--arquivo`, não usa o banco (TOML e perfil Conservador).
 - `coletas [--limite N]`: mostra as últimas tentativas e quantos downloads dos últimos 7 dias foram bloqueados.
 - `historico NUMERO`: mostra o histórico de um imóvel (entrou, mudou, saiu, voltou).
 
