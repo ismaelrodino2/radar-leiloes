@@ -46,7 +46,7 @@
 ```
 docker/ocr/Dockerfile                   # alternativa: tesseract-ocr + tesseract-ocr-por
 backend/
-  migrations/versions/0008_analises.py
+  migrations/versions/0009_analises.py
   src/radar/
     core/analise.py                     # TipoOnus, Onus, AnaliseMatricula, AnaliseEdital, DocumentAnalyzer, TextoOcr, Ocr
     core/achados_ia.py                  # achados_da_matricula, achados_do_edital, ONUS_RED_FLAG
@@ -295,7 +295,7 @@ git commit -m "feat(adapters): LangChain DocumentAnalyzer with local-first model
 ### Task 4: Análises no banco, nas regras e na CLI
 
 **Files:**
-- Create: `backend/migrations/versions/0008_analises.py`, `backend/src/radar/servicos/analise.py`
+- Create: `backend/migrations/versions/0009_analises.py`, `backend/src/radar/servicos/analise.py`
 - Modify: `backend/src/radar/adapters/banco/{modelos.py, repositorio.py}`, `backend/src/radar/servicos/avaliacao.py`, `backend/src/radar/api/app.py` (detalhe com `data_certidao` e achados da IA), `backend/src/radar/cli/main.py`, `extension/src/radar/telas/Detalhe.tsx`
 - Test: `backend/tests/servicos/test_analise.py`, `backend/tests/api/test_imoveis.py`, `backend/tests/cli/test_ia_cli.py`, `extension/tests/radar/Detalhe.test.tsx`
 
@@ -364,7 +364,7 @@ it("mostra a fonte da IA e a data da certidão", async () => {
 ```
 
 - [ ] **Step 2: Rodar e ver falhar** — `uv run python -m pytest tests/servicos/test_analise.py tests/cli/test_ia_cli.py -v` e `npm test` → FAIL
-- [ ] **Step 3: Implementar (migração `0008`, revisada)**
+- [ ] **Step 3: Implementar (migração `0009`, revisada)**
 - [ ] **Step 4: Rodar tudo e ver passar** — backend e extensão, com lint e tipos
 - [ ] **Step 5: Verificação real (com o usuário)**
 

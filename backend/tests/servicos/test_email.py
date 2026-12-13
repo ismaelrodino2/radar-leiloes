@@ -1,5 +1,5 @@
 import smtplib
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -9,8 +9,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.ambiente import Ambiente, AmbienteInvalido
 from radar.adapters.banco.repositorio import (
+    criar_anotacao,
     entraram_desde,
     horarios_das_visitas,
+    maior_id_do_historico,
     registrar_coleta,
     registrar_envio,
     ultimo_envio_ok,
@@ -18,9 +20,11 @@ from radar.adapters.banco.repositorio import (
 )
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.adapters.notificacao.smtp import NotificadorSmtp
+from radar.core.anotacoes import Ocupacao
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta
 from radar.core.estado import StatusVisita
 from radar.core.notificacao import ErroEnvio, Mensagem, RegistroEnvio
+from radar.core.regras import Regra
 from radar.servicos.email import criar_notificador, enviar_resumo_diario, enviar_verificacao
 from radar.servicos.verificacao import registrar_visita
 from tests.fabricas import (
@@ -31,7 +35,7 @@ from tests.fabricas import (
     _preparar,
     visita,
 )
-from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR
+from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR, PAGINA_SEM_ONUS
 
 LINHA_B = LINHA_OK.replace("1000000000001", "1000000000002")
 
@@ -41,9 +45,10 @@ def _mudar_preco(preco: str) -> str:
 
 
 class NotificadorFalso:
-    def __init__(self, falhar: bool = False) -> None:
+    def __init__(self, falhar: bool = False, canal: str = "arquivo") -> None:
         self.enviadas: list[Mensagem] = []
         self.falhar = falhar
+        self.canal = canal
 
     def enviar(self, mensagem: Mensagem) -> None:
         if self.falhar:
@@ -64,8 +69,9 @@ def test_falha_nao_avanca_o_marco(fabrica: sessionmaker[Session], tmp_path: Path
     assert "Novos que cabem no caixa" in ok.enviadas[0].texto  # o novo da coleta ainda aparece
     with fabrica() as s:
         assert [(e.ok, e.tipo) for e in ultimos_envios(s)] == [(True, "diario"), (False, "diario")]
-        assert ultimo_envio_ok(s, "diario") == AGORA + HORA
-        assert ultimo_envio_ok(s, "verificacao") is None
+        marco = ultimo_envio_ok(s, "diario", "arquivo")
+        assert marco is not None and marco.enviado_em == AGORA + HORA
+        assert ultimo_envio_ok(s, "verificacao", "arquivo") is None
 
 
 def test_segundo_envio_do_dia_cobre_so_o_que_mudou_depois(
@@ -154,6 +160,82 @@ def test_red_flag_nova_so_conta_depois_do_marco(
     assert "Red flags novas" in n.enviadas[0].texto
     enviar_resumo_diario(fabrica, n, AGORA + 3 * HORA, None)
     assert n.enviadas[1].assunto == "Radar: nada mudou"
+
+
+def _visitar_com_gravame(fabrica: sessionmaker[Session], quando: datetime) -> None:
+    registrar_visita(fabrica, visita(texto=PAGINA_GRAVAME_COMPRADOR, links=LINKS_SFI), quando)
+
+
+def test_nova_visita_nao_anuncia_a_red_flag_de_novo(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    _visitar_com_gravame(fabrica, AGORA + HORA)
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + 2 * HORA, None)
+    _visitar_com_gravame(fabrica, AGORA + 3 * HORA)
+    enviar_resumo_diario(fabrica, n, AGORA + 4 * HORA, None)
+    assert n.enviadas[0].assunto == "Radar: 1 red flag nova"
+    assert n.enviadas[1].assunto == "Radar: nada mudou"
+
+
+def test_anotacao_ocupado_vira_red_flag_nova(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + HORA, None)
+    with fabrica.begin() as s:
+        criar_anotacao(
+            s, "1000000000001", date(2026, 12, 12), "vizinho disse", Ocupacao.OCUPADO, AGORA
+        )
+    enviar_resumo_diario(fabrica, n, AGORA + 2 * HORA, None)
+    assert n.enviadas[1].assunto == "Radar: 1 red flag nova"
+    assert "red flag nova: ocupado" in n.enviadas[1].texto
+
+
+def test_red_flag_que_some_e_volta_e_anunciada_de_novo(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    _visitar_com_gravame(fabrica, AGORA + HORA)
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + 2 * HORA, None)
+    registrar_visita(fabrica, visita(texto=PAGINA_SEM_ONUS, links=LINKS_SFI), AGORA + 3 * HORA)
+    enviar_resumo_diario(fabrica, n, AGORA + 4 * HORA, None)
+    _visitar_com_gravame(fabrica, AGORA + 5 * HORA)
+    enviar_resumo_diario(fabrica, n, AGORA + 6 * HORA, None)
+    assert [m.assunto for m in n.enviadas] == [
+        "Radar: 1 red flag nova",
+        "Radar: nada mudou",
+        "Radar: 1 red flag nova",
+    ]
+
+
+def test_historico_gravado_depois_do_marco_com_horario_antigo_entra(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    """A coleta carimba o horário do início e grava depois: vale o id, não o horário."""
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + 2 * HORA, None)
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_OK, LINHA_B], AGORA + HORA)
+    enviar_resumo_diario(fabrica, n, AGORA + 3 * HORA, None)
+    assert n.enviadas[1].assunto == "Radar: 1 novo"
+    assert "1000000000002" in n.enviadas[1].texto
+    assert "Nada mudou" not in n.enviadas[1].texto
+
+
+def test_marco_e_por_canal(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    arquivo, smtp = NotificadorFalso(canal="arquivo"), NotificadorFalso(canal="smtp")
+    enviar_resumo_diario(fabrica, arquivo, AGORA + HORA, None)
+    enviar_resumo_diario(fabrica, smtp, AGORA + 2 * HORA, None)
+    enviar_resumo_diario(fabrica, smtp, AGORA + 3 * HORA, None)
+    assert arquivo.enviadas[0].assunto == "Radar: 1 novo"
+    assert [m.assunto for m in smtp.enviadas] == ["Radar: 1 novo", "Radar: nada mudou"]
+    with fabrica() as s:
+        assert [e.canal for e in ultimos_envios(s)] == ["smtp", "smtp", "arquivo"]
 
 
 def test_imovel_novo_com_red_flag_conta_uma_vez(
@@ -254,18 +336,25 @@ def test_verificacao_com_falha_registra_o_erro(
     r = enviar_verificacao(fabrica, NotificadorFalso(falhar=True), AGORA + HORA, None)
     assert not r.ok and r.erro == "SMTPServerDisconnected"
     with fabrica() as s:
-        assert ultimo_envio_ok(s, "verificacao") is None
+        assert ultimo_envio_ok(s, "verificacao", "arquivo") is None
 
 
 def test_repositorio_de_envios_e_consultas(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK])
     registrar_visita(fabrica, visita(), AGORA + HORA)
+    flags = frozenset({("1000000000001", Regra.GRAVAME), ("1000000000001", Regra.OCUPADO)})
+    certo = RegistroEnvio("diario", AGORA, True, "a", None, "smtp", 7, flags)
     with fabrica.begin() as s:
-        registrar_envio(s, RegistroEnvio("diario", AGORA, True, "a"))
-        registrar_envio(s, RegistroEnvio("diario", AGORA + HORA, False, "b", "erro"))
+        registrar_envio(s, certo)
+        registrar_envio(s, RegistroEnvio("diario", AGORA + HORA, False, "b", "erro", "smtp"))
+        registrar_envio(s, RegistroEnvio("diario", AGORA + HORA, True, "c", None, "arquivo", 9))
     with fabrica() as s:
-        assert ultimo_envio_ok(s, "diario") == AGORA
-        assert ultimos_envios(s, 1) == [RegistroEnvio("diario", AGORA + HORA, False, "b", "erro")]
+        assert ultimo_envio_ok(s, "diario", "smtp") == certo
+        assert ultimo_envio_ok(s, "verificacao", "smtp") is None
+        assert ultimos_envios(s, 2)[1] == RegistroEnvio(
+            "diario", AGORA + HORA, False, "b", "erro", "smtp"
+        )
+        assert maior_id_do_historico(s) == 1
         assert entraram_desde(s, AGORA) == {"1000000000001"}
         assert entraram_desde(s, AGORA + HORA) == set()
         assert horarios_das_visitas(s, AGORA) == [AGORA + HORA]

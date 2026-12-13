@@ -6,7 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from radar.adapters.banco.modelos import (
@@ -300,8 +300,32 @@ def gravar_configuracao(sessao: Session, configuracao: Configuracao, agora: date
     sessao.flush()
 
 
-def quedas_de_preco(sessao: Session, desde: datetime) -> list[QuedaPreco]:
-    """Mudanças e voltas desde `desde` em que o preço ficou menor que o registro anterior."""
+def _janela(
+    desde: datetime | None, apos_id: int | None, ate_id: int | None
+) -> list[ColumnElement[bool]]:
+    """Filtro de `historico_imoveis`: desde um horário e/ou entre dois ids (marcos do e-mail).
+
+    O id vale mais que o horário: a coleta carimba o horário do início e grava no fim.
+    """
+    h = HistoricoImovelModelo
+    filtros: list[ColumnElement[bool]] = []
+    if desde is not None:
+        filtros.append(h.registrado_em >= desde)
+    if apos_id is not None:
+        filtros.append(h.id > apos_id)
+    if ate_id is not None:
+        filtros.append(h.id <= ate_id)
+    return filtros
+
+
+def quedas_de_preco(
+    sessao: Session,
+    desde: datetime | None = None,
+    *,
+    apos_id: int | None = None,
+    ate_id: int | None = None,
+) -> list[QuedaPreco]:
+    """Mudanças e voltas na janela em que o preço ficou menor que o registro anterior."""
     h = HistoricoImovelModelo
     anterior = func.lag(h.preco).over(partition_by=h.numero, order_by=(h.registrado_em, h.id))
     sub = select(h.id.label("id"), anterior.label("preco_antes")).subquery()
@@ -309,7 +333,7 @@ def quedas_de_preco(sessao: Session, desde: datetime) -> list[QuedaPreco]:
         select(h, sub.c.preco_antes)
         .join(sub, sub.c.id == h.id)
         .where(
-            h.registrado_em >= desde,
+            *_janela(desde, apos_id, ate_id),
             h.evento.in_([EventoHistorico.MUDOU.value, EventoHistorico.VOLTOU.value]),
             sub.c.preco_antes.is_not(None),
             h.preco < sub.c.preco_antes,
@@ -322,15 +346,21 @@ def quedas_de_preco(sessao: Session, desde: datetime) -> list[QuedaPreco]:
     ]
 
 
-def sairam_desde(sessao: Session, desde: datetime) -> list[RegistroHistorico]:
-    """Eventos `saiu` desde `desde` de imóveis que continuam fora da lista."""
+def sairam_desde(
+    sessao: Session,
+    desde: datetime | None = None,
+    *,
+    apos_id: int | None = None,
+    ate_id: int | None = None,
+) -> list[RegistroHistorico]:
+    """Eventos `saiu` na janela de imóveis que continuam fora da lista."""
     h = HistoricoImovelModelo
     modelos = sessao.scalars(
         select(h)
         .join(ImovelModelo, ImovelModelo.numero == h.numero)
         .where(
             h.evento == EventoHistorico.SAIU.value,
-            h.registrado_em >= desde,
+            *_janela(desde, apos_id, ate_id),
             ImovelModelo.saiu_em.is_not(None),
         )
         .order_by(h.registrado_em.desc(), h.id.desc())
@@ -801,6 +831,11 @@ def fotos_da_ultima_visita(sessao: Session, numero: str) -> tuple[str, ...]:
 
 
 def registrar_envio(sessao: Session, registro: RegistroEnvio) -> None:
+    flags = (
+        [[numero, regra.value] for numero, regra in sorted(registro.red_flags)]
+        if registro.red_flags is not None
+        else None
+    )
     sessao.add(
         EnvioModelo(
             tipo=registro.tipo,
@@ -808,17 +843,34 @@ def registrar_envio(sessao: Session, registro: RegistroEnvio) -> None:
             ok=registro.ok,
             assunto=registro.assunto,
             erro=registro.erro,
+            canal=registro.canal,
+            historico_ate=registro.historico_ate,
+            red_flags=flags,
         )
     )
     sessao.flush()
 
 
-def ultimo_envio_ok(sessao: Session, tipo: str) -> datetime | None:
-    return sessao.scalars(
-        select(EnvioModelo.enviado_em)
-        .where(EnvioModelo.tipo == tipo, EnvioModelo.ok.is_(True))
-        .order_by(EnvioModelo.enviado_em.desc())
+def _envio(m: EnvioModelo) -> RegistroEnvio:
+    flags = (
+        frozenset((numero, Regra(regra)) for numero, regra in m.red_flags)
+        if m.red_flags is not None
+        else None
+    )
+    return RegistroEnvio(
+        m.tipo, m.enviado_em, m.ok, m.assunto, m.erro, m.canal, m.historico_ate, flags
+    )
+
+
+def ultimo_envio_ok(sessao: Session, tipo: str, canal: str) -> RegistroEnvio | None:
+    """O último envio do tipo que deu certo no canal (os de outro canal não contam)."""
+    modelo = sessao.scalars(
+        select(EnvioModelo)
+        .where(EnvioModelo.tipo == tipo, EnvioModelo.ok.is_(True), EnvioModelo.canal == canal)
+        .order_by(EnvioModelo.enviado_em.desc(), EnvioModelo.id.desc())
+        .limit(1)
     ).first()
+    return _envio(modelo) if modelo is not None else None
 
 
 def ultimos_envios(sessao: Session, limite: int = 20) -> list[RegistroEnvio]:
@@ -827,15 +879,23 @@ def ultimos_envios(sessao: Session, limite: int = 20) -> list[RegistroEnvio]:
         .order_by(EnvioModelo.enviado_em.desc(), EnvioModelo.id.desc())
         .limit(limite)
     )
-    return [RegistroEnvio(m.tipo, m.enviado_em, m.ok, m.assunto, m.erro) for m in modelos]
+    return [_envio(m) for m in modelos]
 
 
-def entraram_desde(sessao: Session, desde: datetime) -> set[str]:
-    """Números com evento `entrou` ou `voltou` desde `desde`."""
+def entraram_desde(
+    sessao: Session,
+    desde: datetime | None = None,
+    *,
+    apos_id: int | None = None,
+    ate_id: int | None = None,
+) -> set[str]:
+    """Números com evento `entrou` ou `voltou` na janela."""
     eventos = [EventoHistorico.ENTROU.value, EventoHistorico.VOLTOU.value]
     h = HistoricoImovelModelo
     return set(
-        sessao.scalars(select(h.numero).where(h.evento.in_(eventos), h.registrado_em >= desde))
+        sessao.scalars(
+            select(h.numero).where(h.evento.in_(eventos), *_janela(desde, apos_id, ate_id))
+        )
     )
 
 
@@ -848,3 +908,8 @@ def horarios_das_visitas(sessao: Session, desde: datetime) -> list[datetime]:
             .order_by(VisitaModelo.visitada_em)
         )
     )
+
+
+def maior_id_do_historico(sessao: Session) -> int:
+    """O id mais alto já gravado em `historico_imoveis` (0 sem nenhum): o marco do diário."""
+    return sessao.scalar(select(func.coalesce(func.max(HistoricoImovelModelo.id), 0))) or 0
