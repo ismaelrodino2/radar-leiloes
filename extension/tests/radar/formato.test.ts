@@ -48,6 +48,11 @@ describe("formato", () => {
     expect(rotuloMotivo("preço")).toBe("preço")
   })
 
+  it("dá nome às regras de localização", () => {
+    expect(rotuloRegra("lugar_evitado")).toBe("lugar que você evita")
+    expect(rotuloMotivo("localizacao_fraca")).toBe("localização fraca")
+  })
+
   it("link seguro ganha https só quando não tem esquema", () => {
     expect(linkSeguro("www.leiloeiro-exemplo.test/leilao")).toBe("https://www.leiloeiro-exemplo.test/leilao")
     expect(linkSeguro("www.x.com.br")).toBe("https://www.x.com.br/")

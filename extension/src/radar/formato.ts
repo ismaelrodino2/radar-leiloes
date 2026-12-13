@@ -60,6 +60,8 @@ const REGRAS: Record<Regra, string> = {
   fracao_ideal: "fração ideal",
   matricula_indisponivel: "matrícula indisponível",
   ocupado: "ocupado",
+  lugar_evitado: "lugar que você evita",
+  localizacao_fraca: "localização fraca",
 }
 
 export const REGRAS_EM_ORDEM = Object.keys(REGRAS) as Regra[]
