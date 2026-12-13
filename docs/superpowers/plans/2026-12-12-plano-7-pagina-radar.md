@@ -59,10 +59,14 @@ backend/
 extension/
   radar.html
   components.json                     # shadcn
-  src/radar/{main.tsx, App.tsx, rotas.ts, api.ts (cliente tipado), formato.ts}
+  src/abas.ts                         # chrome.tabs/runtime embrulhados (abrir aba, página do Radar, opções)
+  src/api.ts                          # (muda) ErroApi(mensagem, status?, campos) e criarChamador
+  src/radar/{main.tsx, App.tsx, rotas.ts, api.ts (cliente tipado), formato.ts, componentes.tsx, index.css}
   src/radar/telas/{Lista.tsx, Detalhe.tsx, Configuracoes.tsx, Erro.tsx}
   src/components/ui/                  # gerados pelo shadcn
-  tests/radar/{formato.test.ts, rotas.test.ts, Lista.test.tsx, Detalhe.test.tsx, Configuracoes.test.tsx, App.test.tsx}
+  tests/radar/{formato.test.ts, rotas.test.ts, api.test.ts, Lista.test.tsx, Detalhe.test.tsx, Configuracoes.test.tsx, App.test.tsx}
+  tests/radar/{setup.ts, dados.ts, apiFalsa.ts}   # matchers do jest-dom, dados fictícios, API falsa
+  tests/{abas.test.ts, Popup.test.tsx}
 ```
 
 ---
@@ -274,20 +278,21 @@ git commit -m "feat(api): configuration, simulation, watch, market value, notes 
 
 ### Task 4: A página do Radar na extensão
 
-**Files:** os de `extension/` na estrutura acima; modifique `extension/public/manifest.json` (nada novo de permissão), `extension/vite.config.ts` (entrada `radar.html`), `extension/src/popup/Popup.tsx` (botão "abrir o Radar")
+**Files:** os de `extension/` na estrutura acima; `extension/public/manifest.json` fica como está (nenhuma permissão nova: `chrome.tabs.create` não pede permissão); modifique `extension/vite.config.ts` (entrada `radar.html`, plugin do Tailwind, alias `@` e os projetos do Vitest), `extension/tsconfig.json` (`paths` `@/*` e tipos `vite/client`), `extension/src/popup/Popup.tsx` (botão "abrir o Radar")
 
 **Interfaces:**
 - Consumes: as rotas das Tarefas 2 e 3; `criarApiRadar` e `ErroApi` (plano 5), estendidos
 - Produces (TypeScript):
-  - `src/radar/api.ts`: tipos `ItemImovel`, `DetalheImovel`, `Configuracao`, `Simulacao` espelhando o JSON; funções `listarImoveis(filtro)`, `detalhar(numero)`, `lerConfiguracao()`, `salvarConfiguracao(c)`, `aplicarPerfil(p)`, `simular(c)`, `acompanhar(n, bool)`, `gravarValorMercado(n, valor | null)`, `anotar(n, {data, texto, ocupacao})`, `reverificar(n)`, `abrirMatricula(n)` (busca o PDF, cria a URL de objeto e abre com `chrome.tabs.create`)
-  - `src/radar/formato.ts`: `formatarReais("150000.00") → "R$ 150.000,00"`, `formatarPercentual("20.00") → "20,00%"`, `formatarData("2026-12-12") → "12/12/2026"`, `rotuloEstado(estado) → "Cabe no caixa" | "Verificado pelo radar" | "Red flag" | "Não verificado" | "Fora do funil" | "Saiu da lista"`
-  - `src/radar/rotas.ts`: `type Rota = { tela: "lista" } | { tela: "imovel"; numero: string } | { tela: "configuracoes" }`; `lerRota(hash: string): Rota`; `useRota(): Rota`
-  - Telas: `Lista` (abas por estado, filtro "só acompanhados", tabela com preço/rótulo, caixa necessário, sobra em vermelho quando `so_pela_folga`, desconto com o aviso, estado e motivo; clique abre o detalhe); `Detalhe` (motivos de interesse, caixa decomposto com selos de origem, achados agrupados por regra com fonte e nota, alertas em vermelho, histórico de preço, fotos, datas do leilão, links para a página da Caixa, a matrícula e o edital, pendências, anotações com formulário, valor de mercado, "acompanhar" e "verificar de novo"); `Configuracoes` (formulário com preferências, custos, perfil e um switch por regra, contador "N de M imóveis passam" via `simular` com espera de 300 ms, "Salvar" e erros ao lado de cada campo); `Erro` (API fora do ar ou token recusado, com o que fazer e link para as opções)
+  - `src/api.ts`: `ErroApi` ganha `status` (indefinido quando o servidor nem respondeu) e `campos: ErroCampo[]` (`{campo, mensagem}` do 422); `criarChamador(baseUrl, token, buscar)` é o `fetch` com token que os dois clientes usam
+  - `src/radar/api.ts`: tipos `ItemImovel`, `DetalheImovel`, `Configuracao`, `Simulacao` espelhando o JSON; `criarApiPagina(baseUrl, token, buscar?, ambiente?)` devolve um `ApiPagina` com `listarImoveis(filtro)`, `detalhar(numero)`, `lerConfiguracao()`, `salvarConfiguracao(c)`, `aplicarPerfil(p)`, `simular(c)`, `acompanhar(n, bool)`, `gravarValorMercado(n, valor | null)`, `anotar(n, {data, texto, ocupacao})`, `reverificar(n)`, `abrirMatricula(n)` (busca o PDF, cria a URL de objeto e abre com `chrome.tabs.create`; `ambiente` troca aba e URL de objeto nos testes)
+  - `src/radar/formato.ts`: `formatarReais("150000.00") → "R$ 150.000,00"`, `formatarPercentual("20.00") → "20,00%"`, `formatarData("2026-12-12") → "12/12/2026"` (data e hora ISO, como as do edital, viram `"01/02/2027 10:00"` no horário de Brasília), `rotuloEstado(estado) → "Cabe no caixa" | "Verificado pelo radar" | "Red flag" | "Não verificado" | "Fora do funil" | "Saiu da lista"`
+  - `src/radar/rotas.ts`: `type Rota = { tela: "lista" } | { tela: "imovel"; numero: string } | { tela: "configuracoes" }`; `lerRota(hash: string): Rota`; `hashDe(rota)`; `useRota(): Rota`
+  - Telas: `Lista` (abas por estado, filtro "só acompanhados", tabela com preço/rótulo, caixa necessário, sobra em vermelho quando `so_pela_folga`, desconto com o aviso, estado e motivo; clique abre o detalhe); `Detalhe` (motivos de interesse, caixa decomposto com selos de origem, achados agrupados por regra com fonte e nota, alertas em vermelho, histórico de preço, fotos, datas do leilão, links para a página da Caixa, a matrícula (no site da Caixa e, se guardada, aberta pela API) e o site do leilão do edital (a API não devolve endereço do PDF do edital; o detalhe mostra o código), pendências, anotações com formulário, valor de mercado, "acompanhar" e "verificar de novo"); `Configuracoes` (formulário com preferências, custos, perfil e um switch por regra, contador "N de M imóveis passam" via `simular` com espera de 300 ms, "Salvar" e erros ao lado de cada campo); `Erro` (API fora do ar ou token recusado, com o que fazer e link para as opções)
   - Rodapé fixo: "Estudo e triagem, não assessoria jurídica nem financeira."
 
 - [ ] **Step 1: Instalar Tailwind, shadcn/ui e as bibliotecas de teste**
 
-Em `extension/`: `npm install -D tailwindcss @tailwindcss/vite @testing-library/react @testing-library/user-event jsdom`; `npx shadcn@latest init` (tema neutro); `npx shadcn@latest add button card table badge input label switch tabs textarea select`. Vitest com `environment: "jsdom"` para os arquivos `.tsx`.
+Em `extension/`: `npm install -D tailwindcss @tailwindcss/vite @testing-library/react @testing-library/dom @testing-library/jest-dom @testing-library/user-event jsdom`. O `npx shadcn@latest init` ficou parado numa pergunta interativa neste projeto (Vite sem template), então o `components.json` foi escrito à mão (estilo `new-york`, `baseColor` neutro, CSS em `src/radar/index.css`, alias `@/components`) e o tema neutro do shadcn para Tailwind v4 foi copiado para `src/radar/index.css`. Depois: `npx shadcn@latest add -y -o button card table badge input label switch tabs textarea` e `npm install class-variance-authority` (o `add` instala `radix-ui` e o pacote `cn`, que substitui o `src/lib/utils.ts`). Sem `select`: a ocupação da anotação usa um `<select>` nativo e o perfil usa botões. Vitest com `test.projects`: `.ts` em `node`, `.tsx` em `jsdom` com `tests/radar/setup.ts`.
 
 - [ ] **Step 2: Escrever os testes que falham**
 

@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from "vitest"
+import { ErroApi } from "../../src/api"
+import { criarApiPagina } from "../../src/radar/api"
+import { CONFIG, DETALHE, ITEM } from "./dados"
+
+function falso(resposta: () => Response) {
+  const chamadas: [string, RequestInit | undefined][] = []
+  const buscar = (async (u: string, i?: RequestInit) => {
+    chamadas.push([u, i])
+    return resposta()
+  }) as typeof fetch
+  return { chamadas, buscar }
+}
+
+const json = (v: unknown, status = 200) => () => new Response(JSON.stringify(v), { status })
+const corpo = (i: RequestInit | undefined): unknown => JSON.parse(String(i?.body))
+
+describe("criarApiPagina", () => {
+  it("lista com filtro e token", async () => {
+    const { chamadas, buscar } = falso(json([ITEM]))
+    const api = criarApiPagina("http://x:1/", "abc", buscar)
+    expect(await api.listarImoveis({ estado: "red_flag", acompanhados: true })).toEqual([ITEM])
+    expect(chamadas[0]?.[0]).toBe("http://x:1/imoveis?estado=red_flag&acompanhados=true")
+    expect(new Headers(chamadas[0]?.[1]?.headers).get("Authorization")).toBe("Bearer abc")
+    await api.listarImoveis()
+    expect(chamadas[1]?.[0]).toBe("http://x:1/imoveis")
+  })
+
+  it("detalha com o número na rota", async () => {
+    const { chamadas, buscar } = falso(json(DETALHE))
+    expect(await criarApiPagina("http://x", "t", buscar).detalhar("1000000000001")).toEqual(DETALHE)
+    expect(chamadas[0]?.[0]).toBe("http://x/imoveis/1000000000001")
+  })
+
+  it("lê, salva, simula e troca o perfil da configuração", async () => {
+    const { chamadas, buscar } = falso(json(CONFIG))
+    const api = criarApiPagina("http://x", "t", buscar)
+    await api.lerConfiguracao()
+    await api.salvarConfiguracao(CONFIG)
+    await api.simular(CONFIG)
+    await api.aplicarPerfil("agressivo")
+    expect(chamadas.map(([u, i]) => [i?.method ?? "GET", u])).toEqual([
+      ["GET", "http://x/configuracao"],
+      ["PUT", "http://x/configuracao"],
+      ["POST", "http://x/configuracao/simular"],
+      ["POST", "http://x/configuracao/perfil"],
+    ])
+    expect(corpo(chamadas[1]?.[1])).toEqual(CONFIG)
+    expect(corpo(chamadas[3]?.[1])).toEqual({ perfil: "agressivo" })
+    expect(new Headers(chamadas[1]?.[1]?.headers).get("Content-Type")).toBe("application/json")
+  })
+
+  it("escreve acompanhar, valor de mercado, anotação e reverificação", async () => {
+    const { chamadas, buscar } = falso(json(DETALHE))
+    const api = criarApiPagina("http://x", "t", buscar)
+    await api.acompanhar("1", true)
+    await api.gravarValorMercado("1", "200000")
+    await api.gravarValorMercado("1", null)
+    await api.anotar("1", { data: "2026-12-12", texto: "oi", ocupacao: null })
+    await api.reverificar("1")
+    expect(chamadas.map(([u, i]) => [i?.method, u, i?.body ? corpo(i) : null])).toEqual([
+      ["POST", "http://x/imoveis/1/acompanhar", { acompanhado: true }],
+      ["PUT", "http://x/imoveis/1/valor-mercado", { valor: "200000" }],
+      ["PUT", "http://x/imoveis/1/valor-mercado", { valor: null }],
+      ["POST", "http://x/imoveis/1/anotacoes", { data: "2026-12-12", texto: "oi", ocupacao: null }],
+      ["POST", "http://x/imoveis/1/reverificar", null],
+    ])
+  })
+
+  it("422 da configuração traz os campos", async () => {
+    const detail = [{ campo: "preferencias.percentual_financiado", mensagem: "Input should be less than or equal to 100" }]
+    const { buscar } = falso(json({ detail }, 422))
+    const erro = (await criarApiPagina("http://x", "t", buscar)
+      .salvarConfiguracao(CONFIG)
+      .catch((e: unknown) => e)) as ErroApi
+    expect(erro).toBeInstanceOf(ErroApi)
+    expect(erro.campos).toEqual(detail)
+  })
+
+  it("409 sem configuração usa a mensagem do servidor", async () => {
+    const { buscar } = falso(json({ detail: "rode `radar configurar` primeiro" }, 409))
+    await expect(criarApiPagina("http://x", "t", buscar).listarImoveis()).rejects.toThrow(
+      "rode `radar configurar` primeiro",
+    )
+  })
+
+  it("abre a matrícula guardada numa aba nova, com o token", async () => {
+    const { chamadas, buscar } = falso(() => new Response("%PDF-1.4 exemplo", { headers: { "Content-Type": "application/pdf" } }))
+    const abrirAba = vi.fn(async () => undefined)
+    const criarUrl = vi.fn(() => "blob:exemplo")
+    const api = criarApiPagina("http://x", "t", buscar, { abrirAba, criarUrl, revogarUrl: vi.fn() })
+    await api.abrirMatricula("1000000000001")
+    expect(chamadas[0]?.[0]).toBe("http://x/documentos/1000000000001/matricula")
+    expect(new Headers(chamadas[0]?.[1]?.headers).get("Authorization")).toBe("Bearer t")
+    expect(criarUrl).toHaveBeenCalledWith(expect.any(Blob))
+    expect(abrirAba).toHaveBeenCalledWith("blob:exemplo")
+  })
+
+  it("matrícula que não está guardada vira erro e não abre aba", async () => {
+    const { buscar } = falso(json({ detail: "matrícula não disponível" }, 404))
+    const abrirAba = vi.fn(async () => undefined)
+    const api = criarApiPagina("http://x", "t", buscar, { abrirAba, criarUrl: () => "blob:x", revogarUrl: vi.fn() })
+    await expect(api.abrirMatricula("1")).rejects.toThrow("matrícula não disponível")
+    expect(abrirAba).not.toHaveBeenCalled()
+  })
+})

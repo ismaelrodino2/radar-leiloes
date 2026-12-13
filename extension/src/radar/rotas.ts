@@ -1,0 +1,31 @@
+import { useEffect, useState } from "react"
+
+export type Rota = { tela: "lista" } | { tela: "imovel"; numero: string } | { tela: "configuracoes" }
+
+export function lerRota(hash: string): Rota {
+  const caminho = hash.replace(/^#/, "")
+  const imovel = /^\/imovel\/([^/]+)$/.exec(caminho)
+  if (imovel?.[1]) return { tela: "imovel", numero: decodeURIComponent(imovel[1]) }
+  if (caminho === "/configuracoes") return { tela: "configuracoes" }
+  return { tela: "lista" }
+}
+
+export function hashDe(rota: Rota): string {
+  if (rota.tela === "imovel") return `#/imovel/${encodeURIComponent(rota.numero)}`
+  if (rota.tela === "configuracoes") return "#/configuracoes"
+  return "#/"
+}
+
+export function irPara(rota: Rota): void {
+  window.location.hash = hashDe(rota)
+}
+
+export function useRota(): Rota {
+  const [rota, setRota] = useState(() => lerRota(window.location.hash))
+  useEffect(() => {
+    const mudou = () => setRota(lerRota(window.location.hash))
+    window.addEventListener("hashchange", mudou)
+    return () => window.removeEventListener("hashchange", mudou)
+  }, [])
+  return rota
+}

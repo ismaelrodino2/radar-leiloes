@@ -1,0 +1,156 @@
+import { render, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it } from "vitest"
+import { ErroApi } from "../../src/api"
+import { Detalhe } from "../../src/radar/telas/Detalhe"
+import { apiFalsa } from "./apiFalsa"
+import { DETALHE } from "./dados"
+
+const NUMERO = "1000000000001"
+
+describe("Detalhe", () => {
+  it("mostra caixa decomposto, selos e pendências", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    expect(await screen.findByText("regra conservadora")).toBeInTheDocument()
+    expect(screen.getAllByText("parâmetro seu").length).toBeGreaterThan(0)
+    expect(screen.getByText("ocupação: confira")).toBeInTheDocument()
+    expect(screen.queryByText(/perfeito/i)).toBeNull()
+  })
+
+  it("mostra motivos de interesse, estado e desconto com o aviso", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    expect(await screen.findByText("cabe no seu caixa com sobra de R$ 700,00")).toBeInTheDocument()
+    expect(screen.getByText("Verificado pelo radar")).toBeInTheDocument()
+    expect(screen.getByText("desconto sobre a avaliação do banco; confira o valor de mercado")).toBeInTheDocument()
+  })
+
+  it("agrupa os achados por regra com fonte e nota, e marca a regra desligada", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    const linha = (await screen.findByText("nota de exemplo")).closest("tr") as HTMLElement
+    const l = within(linha)
+    expect(l.getByText("ocupado")).toBeInTheDocument()
+    expect(l.getByText("não verificado")).toBeInTheDocument()
+    expect(l.getByText("descrição do CSV")).toBeInTheDocument()
+    expect(l.getByText("regra desligada")).toBeInTheDocument()
+  })
+
+  it("alertas aparecem em vermelho", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: { ...DETALHE, estado: "red_flag", alertas: ["gravame"] } })} />)
+    expect(await screen.findByText("Red flag")).toHaveClass("text-destructive")
+    expect(screen.getByText("alerta: gravame")).toHaveClass("text-destructive")
+  })
+
+  it("edital: campo vazio diz que não achou e o site ganha https", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    expect(await screen.findByText("01/02/2027 10:00")).toBeInTheDocument()
+    expect(screen.getAllByText("não encontrado no edital")).toHaveLength(2)
+    expect(screen.getByRole("link", { name: "www.leiloeiro-exemplo.test/leilao" })).toHaveAttribute(
+      "href",
+      "https://www.leiloeiro-exemplo.test/leilao",
+    )
+  })
+
+  it("sem edital guardado diz isso", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: { ...DETALHE, edital: null } })} />)
+    expect(await screen.findByText("Nenhum edital lido para este imóvel.")).toBeInTheDocument()
+  })
+
+  it("links para a página da Caixa e a matrícula; a guardada abre pela API", async () => {
+    const api = apiFalsa({ detalhe: DETALHE })
+    render(<Detalhe numero={NUMERO} api={api} />)
+    expect(await screen.findByRole("link", { name: "página da Caixa" })).toHaveAttribute("href", DETALHE.link)
+    expect(screen.getByRole("link", { name: "matrícula no site da Caixa" })).toHaveAttribute(
+      "href",
+      DETALHE.matricula.url_caixa,
+    )
+    await userEvent.click(screen.getByRole("button", { name: "abrir a matrícula guardada" }))
+    expect(api.abrirMatricula).toHaveBeenCalledWith(NUMERO)
+  })
+
+  it("sem matrícula guardada não mostra o botão", async () => {
+    const detalhe = { ...DETALHE, matricula: { ...DETALHE.matricula, status: null, disponivel_local: false } }
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
+    await screen.findByRole("link", { name: "matrícula no site da Caixa" })
+    expect(screen.queryByRole("button", { name: "abrir a matrícula guardada" })).toBeNull()
+  })
+
+  it("leilão SFI rotula lance mínimo com o aviso", async () => {
+    const detalhe = { ...DETALHE, modalidade: "Leilão SFI", rotulo_preco: "lance mínimo" }
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
+    expect(await screen.findByText(/lance mínimo/)).toBeInTheDocument()
+    expect(screen.getByText(/o lance final pode ser maior/)).toBeInTheDocument()
+  })
+
+  it("mostra histórico, fotos e anotações", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    expect(await screen.findByText("entrou")).toBeInTheDocument()
+    expect(screen.getByText(/160\.000,00/)).toBeInTheDocument()
+    expect(screen.getByRole("img")).toHaveAttribute("src", DETALHE.fotos[0])
+    expect(screen.getByText("passei na frente, parece vazio")).toBeInTheDocument()
+    expect(screen.getByText("desocupado")).toBeInTheDocument()
+  })
+
+  it("imóvel que saiu da lista abre com histórico e anotações", async () => {
+    const detalhe = { ...DETALHE, estado: "saiu_da_lista" as const, motivos_de_interesse: [] }
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
+    expect(await screen.findByText("Saiu da lista")).toBeInTheDocument()
+    expect(screen.getByText("entrou")).toBeInTheDocument()
+    expect(screen.getByText("passei na frente, parece vazio")).toBeInTheDocument()
+  })
+
+  it("anota com data, texto e ocupação", async () => {
+    const api = apiFalsa({ detalhe: DETALHE })
+    render(<Detalhe numero={NUMERO} api={api} hoje="2026-12-12" />)
+    await userEvent.type(await screen.findByLabelText("Anotação"), "liguei para o condomínio")
+    await userEvent.selectOptions(screen.getByLabelText("Ocupação"), "ocupado")
+    await userEvent.click(screen.getByRole("button", { name: "Anotar" }))
+    expect(api.anotar).toHaveBeenCalledWith(NUMERO, {
+      data: "2026-12-12",
+      texto: "liguei para o condomínio",
+      ocupacao: "ocupado",
+    })
+  })
+
+  it("erro de validação da anotação aparece ao lado do campo", async () => {
+    const api = apiFalsa({ detalhe: DETALHE })
+    api.anotar.mockRejectedValueOnce(
+      new ErroApi("o servidor respondeu com erro 422", 422, [{ campo: "data", mensagem: "a data não pode ser futura" }]),
+    )
+    render(<Detalhe numero={NUMERO} api={api} hoje="2026-12-12" />)
+    await userEvent.type(await screen.findByLabelText("Anotação"), "x")
+    await userEvent.click(screen.getByRole("button", { name: "Anotar" }))
+    expect(await screen.findByText("a data não pode ser futura")).toBeInTheDocument()
+    expect(screen.getByLabelText("Data")).toHaveAccessibleDescription("a data não pode ser futura")
+  })
+
+  it("acompanhar, verificar de novo e valor de mercado chamam a API", async () => {
+    const api = apiFalsa({ detalhe: DETALHE })
+    render(<Detalhe numero={NUMERO} api={api} />)
+    await userEvent.click(await screen.findByRole("button", { name: "acompanhar" }))
+    expect(api.acompanhar).toHaveBeenCalledWith(NUMERO, true)
+    await userEvent.click(screen.getByRole("button", { name: "verificar de novo" }))
+    expect(api.reverificar).toHaveBeenCalledWith(NUMERO)
+    await userEvent.type(screen.getByLabelText("Valor de mercado"), "200000")
+    await userEvent.click(screen.getByRole("button", { name: "salvar valor" }))
+    expect(api.gravarValorMercado).toHaveBeenCalledWith(NUMERO, "200000")
+  })
+
+  it("valor de mercado anotado aparece ao lado e pode ser apagado", async () => {
+    const detalhe = { ...DETALHE, valor_mercado: "200000.00", desconto_real: "25.00", acompanhado: true }
+    const api = apiFalsa({ detalhe })
+    render(<Detalhe numero={NUMERO} api={api} />)
+    const preco = within(await screen.findByRole("region", { name: "Preço e desconto" }))
+    expect(preco.getByText(/desconto real: 25,00%/)).toBeInTheDocument()
+    expect(preco.getByText("20,00%")).toBeInTheDocument()
+    expect(preco.getByText(/R\$\s200\.000,00/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "deixar de acompanhar" }))
+    expect(api.acompanhar).toHaveBeenCalledWith(NUMERO, false)
+    await userEvent.click(screen.getByRole("button", { name: "apagar valor" }))
+    expect(api.gravarValorMercado).toHaveBeenCalledWith(NUMERO, null)
+  })
+
+  it("imóvel desconhecido mostra a mensagem do servidor", async () => {
+    render(<Detalhe numero="9" api={apiFalsa({ falha: new ErroApi("imóvel desconhecido", 404) })} />)
+    expect(await screen.findByText(/imóvel desconhecido/)).toBeInTheDocument()
+  })
+})
