@@ -9,21 +9,28 @@ from pathlib import Path
 from radar.api.esquemas import (
     AchadoDetalheSaida,
     AnotacaoSaida,
+    ConfiguracaoEntrada,
+    ConfiguracaoSaida,
+    CustosSaida,
     DetalheImovelSaida,
     EditalSaida,
     HistoricoSaida,
     ImovelSaida,
     MatriculaSaida,
     ParcelaSaida,
+    PreferenciasSaida,
+    RegrasSaida,
 )
 from radar.core.achados import Achado
 from radar.core.anotacoes import Anotacao
 from radar.core.caixa import CaixaNecessario
+from radar.core.configuracao import Configuracao
 from radar.core.documentos import url_matricula
 from radar.core.estado import EstadoImovel
 from radar.core.funil import alertas
 from radar.core.historico import RegistroHistorico
 from radar.core.imovel import Modalidade
+from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Regra
 from radar.servicos.avaliacao import DetalheImovel, ImovelAvaliado
 
@@ -171,4 +178,61 @@ def montar_detalhe(
         ),
         anotacoes=[_anotacao(a) for a in detalhe.anotacoes],
         valor_mercado=_texto_ou_none(item.valor_mercado),
+    )
+
+
+def montar_configuracao(configuracao: Configuracao) -> ConfiguracaoSaida:
+    pref, custos, regras = configuracao.preferencias, configuracao.custos, configuracao.regras
+    return ConfiguracaoSaida(
+        preferencias=PreferenciasSaida(
+            caixa_disponivel=texto_decimal(pref.caixa_disponivel),
+            cidades=sorted(pref.cidades),
+            preco_minimo=texto_decimal(pref.preco_minimo),
+            preco_maximo=texto_decimal(pref.preco_maximo),
+            desconto_minimo=texto_decimal(pref.desconto_minimo),
+            financiar=pref.financiar,
+            percentual_financiado=texto_decimal(pref.percentual_financiado),
+        ),
+        custos=CustosSaida(
+            itbi_percentual_padrao=texto_decimal(custos.itbi_percentual_padrao),
+            itbi_por_cidade={c: texto_decimal(v) for c, v in custos.itbi_por_cidade.items()},
+            registro_percentual=texto_decimal(custos.registro_percentual),
+            comissao_leiloeiro_percentual=texto_decimal(custos.comissao_leiloeiro_percentual),
+            manutencao_mensal=texto_decimal(custos.manutencao_mensal),
+        ),
+        regras=RegrasSaida(
+            perfil=regras.perfil,
+            alterado=regras.alterado,
+            ligadas=sorted(regras.ligadas),
+            folga_caixa_percentual=texto_decimal(regras.folga_caixa_percentual),
+            area_minima_m2=texto_decimal(regras.area_minima_m2),
+        ),
+    )
+
+
+def configuracao_de(entrada: ConfiguracaoEntrada) -> Configuracao:
+    pref, custos, regras = entrada.preferencias, entrada.custos, entrada.regras
+    return Configuracao(
+        preferencias=Preferencias(
+            caixa_disponivel=pref.caixa_disponivel,
+            cidades=frozenset(pref.cidades),
+            preco_minimo=pref.preco_minimo,
+            preco_maximo=pref.preco_maximo,
+            desconto_minimo=pref.desconto_minimo,
+            financiar=pref.financiar,
+            percentual_financiado=pref.percentual_financiado,
+        ),
+        custos=ParametrosCusto(
+            itbi_percentual_padrao=custos.itbi_percentual_padrao,
+            itbi_por_cidade=dict(custos.itbi_por_cidade),
+            registro_percentual=custos.registro_percentual,
+            comissao_leiloeiro_percentual=custos.comissao_leiloeiro_percentual,
+            manutencao_mensal=custos.manutencao_mensal,
+        ),
+        regras=ConfiguracaoRegras(
+            perfil=regras.perfil,
+            ligadas=frozenset(regras.ligadas),
+            folga_caixa_percentual=regras.folga_caixa_percentual,
+            area_minima_m2=regras.area_minima_m2,
+        ),
     )

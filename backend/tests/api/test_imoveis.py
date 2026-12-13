@@ -424,3 +424,160 @@ def test_detalhe_mostra_achado_de_regra_desligada_com_ligada_falsa(
     d = _cliente(fabrica).get(f"/imoveis/{NUMERO}", headers=AUTH).json()
     ocupado = next(a for a in d["achados"] if a["regra"] == "ocupado")
     assert ocupado["resultado"] == "achou" and ocupado["ligada"] is False
+
+
+# --- rotas de escrita ---
+
+
+def _detalhe_apos(c: TestClient, metodo: str, caminho: str, **kw: Any) -> Any:
+    return c.request(metodo, f"/imoveis/{NUMERO}{caminho}", headers=AUTH, **kw)
+
+
+def test_valor_de_mercado_e_apagar(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    c = _cliente(fabrica)
+    d = _detalhe_apos(c, "PUT", "/valor-mercado", json={"valor": "200000.00"}).json()
+    assert d["desconto_real"] == "25.00" and d["desconto"] == "20.00"
+    assert d["valor_mercado"] == "200000.00"
+    assert "valor de mercado" not in d["pendencias"]
+    d = _detalhe_apos(c, "PUT", "/valor-mercado", json={"valor": None}).json()
+    assert d["desconto_real"] is None and "valor de mercado" in d["pendencias"]
+
+
+@pytest.mark.parametrize("valor", ["0", "-5", "abc", "1e30"])
+def test_valor_de_mercado_precisa_ser_positivo(
+    fabrica: FabricaSessao, tmp_path: Path, valor: str
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _detalhe_apos(_cliente(fabrica), "PUT", "/valor-mercado", json={"valor": valor})
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["campo"] == "valor"
+
+
+def test_acompanhar_e_deixar_de_acompanhar(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    c = _cliente(fabrica)
+    assert _detalhe_apos(c, "POST", "/acompanhar", json={"acompanhado": True}).json()["acompanhado"]
+    assert [i["numero"] for i in c.get("/imoveis?acompanhados=true", headers=AUTH).json()] == [
+        NUMERO
+    ]
+    d = _detalhe_apos(c, "POST", "/acompanhar", json={"acompanhado": False}).json()
+    assert d["acompanhado"] is False
+
+
+def test_anotacao_ocupado_vira_red_flag(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    c = _cliente(fabrica)
+    _visitar(fabrica)
+    d = _detalhe_apos(
+        c,
+        "POST",
+        "/anotacoes",
+        json={
+            "data": "2026-12-12",
+            "texto": "vizinho disse que está ocupado",
+            "ocupacao": "ocupado",
+        },
+    ).json()
+    assert d["estado"] == "red_flag"
+    [nota] = d["anotacoes"]
+    assert nota["texto"] == "vizinho disse que está ocupado" and nota["ocupacao"] == "ocupado"
+
+
+def test_anotacao_sem_ocupacao_e_texto_aparado(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    d = _detalhe_apos(
+        _cliente(fabrica),
+        "POST",
+        "/anotacoes",
+        json={"data": "2026-12-10", "texto": "  liguei para o leiloeiro \n", "ocupacao": None},
+    ).json()
+    assert [(n["data"], n["texto"], n["ocupacao"]) for n in d["anotacoes"]] == [
+        ("2026-12-10", "liguei para o leiloeiro", None)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("corpo", "campo"),
+    [
+        ({"data": "2026-12-12", "texto": "", "ocupacao": None}, "texto"),
+        ({"data": "2026-12-12", "texto": "   \n", "ocupacao": None}, "texto"),
+        ({"data": "2026-12-12", "texto": "x" * 2001, "ocupacao": None}, "texto"),
+        ({"data": "2026-12-12", "texto": "ok", "ocupacao": "talvez"}, "ocupacao"),
+        ({"data": "12/12/2026", "texto": "ok", "ocupacao": None}, "data"),
+        ({"data": "2027-01-01", "texto": "ok", "ocupacao": None}, "data"),
+    ],
+)
+def test_anotacao_invalida_da_422(
+    fabrica: FabricaSessao, tmp_path: Path, corpo: dict[str, Any], campo: str
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _detalhe_apos(_cliente(fabrica), "POST", "/anotacoes", json=corpo)
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["campo"] == campo
+
+
+def test_anotacao_com_2000_caracteres_vale(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _detalhe_apos(
+        _cliente(fabrica),
+        "POST",
+        "/anotacoes",
+        json={"data": "2026-12-12", "texto": "x" * 2000, "ocupacao": None},
+    )
+    assert r.status_code == 200
+
+
+def test_data_de_hoje_no_horario_local_vale(
+    fabrica: FabricaSessao, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 02:00 UTC de 13/12 ainda é 12/12 em São Paulo: a data local de ontem à noite não é futura.
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    monkeypatch.setattr(
+        "radar.api.esquemas.agora_utc", lambda: datetime(2026, 12, 13, 2, 0, tzinfo=UTC)
+    )
+    corpo = {"data": "2026-12-12", "texto": "ok", "ocupacao": None}
+    assert _detalhe_apos(_cliente(fabrica), "POST", "/anotacoes", json=corpo).status_code == 200
+    corpo["data"] = "2026-12-13"
+    assert _detalhe_apos(_cliente(fabrica), "POST", "/anotacoes", json=corpo).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("metodo", "caminho", "corpo"),
+    [
+        ("POST", "/acompanhar", {"acompanhado": True}),
+        ("PUT", "/valor-mercado", {"valor": "1000"}),
+        ("POST", "/anotacoes", {"data": "2026-12-12", "texto": "ok", "ocupacao": None}),
+        ("POST", "/reverificar", None),
+    ],
+)
+def test_rotas_de_escrita_de_numero_desconhecido_da_404(
+    fabrica: FabricaSessao, tmp_path: Path, metodo: str, caminho: str, corpo: Any
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _cliente(fabrica).request(
+        metodo, f"/imoveis/9999999999999{caminho}", headers=AUTH, json=corpo
+    )
+    assert r.status_code == 404
+
+
+def test_rotas_de_escrita_sem_configuracao_da_409(fabrica: FabricaSessao) -> None:
+    r = _cliente(fabrica).post(f"/imoveis/{NUMERO}/reverificar", headers=AUTH)
+    assert r.status_code == 409
+
+
+def test_rotas_de_escrita_exigem_token(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    c = _cliente(fabrica)
+    assert c.post(f"/imoveis/{NUMERO}/reverificar").status_code == 401
+    assert c.put(f"/imoveis/{NUMERO}/valor-mercado", json={"valor": None}).status_code == 401
+
+
+def test_reverificar_poe_o_imovel_de_volta_na_fila(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    c = _cliente(fabrica)
+    _visitar(fabrica)
+    assert NUMERO not in [i["numero"] for i in c.get("/fila", headers=AUTH).json()]
+    d = _detalhe_apos(c, "POST", "/reverificar").json()
+    assert d["numero"] == NUMERO
+    assert NUMERO in [i["numero"] for i in c.get("/fila", headers=AUTH).json()]

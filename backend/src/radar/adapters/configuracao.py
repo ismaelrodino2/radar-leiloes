@@ -15,7 +15,7 @@ class ConfiguracaoInvalida(Exception):
     """A mensagem já vem pronta para mostrar ao usuário."""
 
 
-class _ModeloPreferencias(BaseModel):
+class ModeloPreferencias(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     caixa_disponivel: _Dinheiro
@@ -33,7 +33,7 @@ class _ModeloPreferencias(BaseModel):
         return self
 
 
-class _ModeloCustos(BaseModel):
+class ModeloCustos(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     itbi_percentual_padrao: _Percentual
@@ -61,11 +61,11 @@ def carregar_configuracao(caminho: Path) -> tuple[Preferencias, ParametrosCusto]
         raise ConfiguracaoInvalida(f"{caminho}: tabela desconhecida: {', '.join(desconhecidas)}")
 
     try:
-        prefs = _ModeloPreferencias.model_validate(_tabela(dados, "preferencias"))
+        prefs = ModeloPreferencias.model_validate(_tabela(dados, "preferencias"))
     except ValidationError as e:
         raise ConfiguracaoInvalida(_mensagem(caminho, "preferencias", e)) from e
     try:
-        cust = _ModeloCustos.model_validate(_tabela(dados, "custos"))
+        cust = ModeloCustos.model_validate(_tabela(dados, "custos"))
     except ValidationError as e:
         raise ConfiguracaoInvalida(_mensagem(caminho, "custos", e)) from e
 
