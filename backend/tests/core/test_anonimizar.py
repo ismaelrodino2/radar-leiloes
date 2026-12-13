@@ -1,4 +1,6 @@
-from radar.core.anonimizar import anonimizar
+import pytest
+
+from radar.core.anonimizar import TextoAnonimo, anonimizar
 
 
 def test_anonimiza_cpf_cnpj_e_nomes() -> None:
@@ -30,3 +32,58 @@ def test_cpf_sem_pontuacao_e_rg() -> None:
 def test_cnpj_nao_vira_cpf_parcial() -> None:
     r = anonimizar("CNPJ 00.000.000/0001-00")
     assert r.texto == "CNPJ [CNPJ]" and r.substituicoes == 1
+
+
+@pytest.mark.parametrize(
+    "cpf",
+    ["000. 000. 000-00", "000 000 000 00", "000.000.000- 00", "00000000000", "000.000.000-00"],
+)
+def test_cpf_com_ruido_de_ocr(cpf: str) -> None:
+    r = anonimizar(f"CPF {cpf}, brasileiro")
+    assert r.texto == "CPF [CPF], brasileiro" and r.substituicoes == 1
+
+
+@pytest.mark.parametrize(
+    "cnpj", ["00 000 000/0001 00", "00. 000. 000/0001-00", "00000000000100", "00.000.000/0001-00"]
+)
+def test_cnpj_com_ruido_de_ocr(cnpj: str) -> None:
+    r = anonimizar(f"CNPJ {cnpj}.")
+    assert r.texto == "CNPJ [CNPJ]." and r.substituicoes == 1
+
+
+def test_numeros_comuns_ficam() -> None:
+    texto = (
+        "processo 0001234-56.2010.8.21.0001, valor R$ 123.456,78, área 50,00 m2, matrícula 12.345"
+    )
+    assert anonimizar(texto) == TextoAnonimo(texto, 0)
+
+
+@pytest.mark.parametrize(
+    "texto, some",
+    [
+        ("adquirente: FULANO", ["FULANO"]),
+        ("adquirente Fulano de Tal, brasileiro", ["Fulano", "Tal"]),
+        ("vendedora MARIA D'AVILA SÁ-FILHO, solteira", ["AVILA", "FILHO"]),
+        ("casada com FULANO DE TAL e BELTRANA DA SILVA, residentes", ["FULANO", "BELTRANA"]),
+        ("filho de FULANO e de MARIA DA SILVA, nascido", ["FULANO", "MARIA", "SILVA"]),
+        ("compradora(a) JOSÉ DOS SANTOS", ["JOS", "SANTOS"]),
+        ("comprador(a): ANA DE SOUZA", ["ANA", "SOUZA"]),
+        ("espólio de JOÃO DA SILVA", ["JOÃO"]),
+        ("devedora\nBELTRANA\nDA SILVA", ["BELTRANA"]),
+    ],
+)
+def test_nomes_variados(texto: str, some: list[str]) -> None:
+    r = anonimizar(texto)
+    assert r.substituicoes >= 1 and "[NOME]" in r.texto
+    for parte in some:
+        assert parte not in r.texto
+
+
+def test_nome_nao_atravessa_linha_em_branco() -> None:
+    r = anonimizar("adquirente: FULANO DE TAL\n\nAV-7 CANCELAMENTO da penhora")
+    assert "AV-7 CANCELAMENTO" in r.texto and "FULANO" not in r.texto
+
+
+def test_nome_nao_engole_texto_em_minuscula() -> None:
+    r = anonimizar("credora: Empresa Exemplo Ltda, com sede em Cidade")
+    assert "Empresa" not in r.texto and "com sede em Cidade" in r.texto

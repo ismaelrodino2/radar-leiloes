@@ -45,6 +45,9 @@ class Onus:
     ato: str | None  # ex.: "R-5", "AV-7"
     cancelado: bool
     trecho: str  # copiado do texto; o core confere se ele existe de fato
+    # Trecho da averbação que cancelou o ônus. Só vale com `cancelado=True`, e o core confere
+    # que ele existe no texto e fala em cancelamento.
+    trecho_cancelamento: str | None = None
 
 
 @dataclass(frozen=True)
