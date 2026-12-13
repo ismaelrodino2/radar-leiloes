@@ -602,23 +602,39 @@ def ultimo_documento(
     return _registro(modelo) if modelo is not None else None
 
 
-def dados_dos_editais(sessao: Session) -> dict[str, dict[str, Any]]:
-    """Os dados lidos do último edital `baixado` de cada imóvel.
+def dados_dos_editais(sessao: Session) -> dict[str, dict[str, dict[str, Any]]]:
+    """Os dados lidos de cada edital `baixado`: imóvel, depois código do edital.
 
-    Uma tentativa mais nova com `erro` ou `indisponivel` não apaga esses dados.
-
-    Não traz o texto do edital, que é grande.
+    Para cada código vale o download mais recente; o último código de cada imóvel é o do edital
+    baixado mais recentemente. Uma tentativa mais nova com `erro` ou `indisponivel` não apaga
+    esses dados. Não traz o texto do edital, que é grande.
     """
     linhas = sessao.execute(
-        select(DocumentoModelo.numero, DocumentoModelo.dados)
+        select(DocumentoModelo.numero, DocumentoModelo.codigo, DocumentoModelo.dados)
         .where(
             DocumentoModelo.tipo == TipoDocumento.EDITAL.value,
             DocumentoModelo.status == StatusDocumento.BAIXADO.value,
             DocumentoModelo.dados.is_not(None),
+            DocumentoModelo.codigo.is_not(None),
         )
         .order_by(DocumentoModelo.tentado_em, DocumentoModelo.id)
     )
-    return {numero: dados for numero, dados in linhas}
+    resultado: dict[str, dict[str, dict[str, Any]]] = {}
+    for numero, codigo, dados in linhas:
+        por_codigo = resultado.setdefault(numero, {})
+        por_codigo.pop(codigo, None)  # reinserir põe o código no fim: o último é o mais novo
+        por_codigo[codigo] = dados
+    return resultado
+
+
+def codigos_de_edital_visitados(sessao: Session) -> dict[str, str | None]:
+    """Por imóvel com visita `ok`, o código do edital lido na última dessas visitas."""
+    linhas = sessao.execute(
+        select(VisitaModelo.numero, VisitaModelo.codigo_edital)
+        .where(VisitaModelo.status == "ok")
+        .order_by(VisitaModelo.visitada_em, VisitaModelo.id)
+    )
+    return {numero: codigo for numero, codigo in linhas}
 
 
 def status_matriculas(sessao: Session) -> dict[str, StatusDocumento]:
