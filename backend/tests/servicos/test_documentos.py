@@ -305,3 +305,57 @@ def test_codigo_invalido_guarda_o_codigo_e_nao_repete_na_hora(
     baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, longo, AGORA + timedelta(hours=25))
     with fabrica() as s:
         assert s.scalar(select(func.count()).select_from(DocumentoModelo)) == 2
+
+
+def _edital_do(fabrica: sessionmaker[Session], numero: str) -> RegistroDocumento:
+    with fabrica() as s:
+        return ultimos_documentos(s, TipoDocumento.EDITAL)[numero]
+
+
+def test_mesmo_edital_de_outro_imovel_nao_baixa_de_novo(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK, _linha(NUMERO_3)])
+    cliente, pedidos = _contando(httpx.Response(200, content=montar_pdf(EDITAL_COMPLETO)))
+    assert baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, CODIGO, AGORA) is (
+        StatusDocumento.BAIXADO
+    )
+    r = baixar_edital(fabrica, cliente, tmp_path, NUMERO_3, CODIGO, AGORA + timedelta(minutes=5))
+    assert r is StatusDocumento.BAIXADO
+    assert pedidos == [url_edital(CODIGO)]
+    primeiro, segundo = _edital_do(fabrica, NUMERO_1), _edital_do(fabrica, NUMERO_3)
+    assert segundo.status is StatusDocumento.BAIXADO and segundo.codigo == CODIGO
+    assert segundo.tentado_em == AGORA + timedelta(minutes=5)
+    assert (segundo.arquivo, segundo.tamanho, segundo.texto, segundo.dados) == (
+        primeiro.arquivo,
+        primeiro.tamanho,
+        primeiro.texto,
+        primeiro.dados,
+    )
+
+
+def test_edital_com_arquivo_sumido_baixa_de_novo(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK, _linha(NUMERO_3)])
+    cliente, pedidos = _contando(httpx.Response(200, content=PDF_COM_TEXTO))
+    baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, CODIGO, AGORA)
+    (tmp_path / "caixa" / "editais" / f"{CODIGO}.pdf").unlink()
+    baixar_edital(fabrica, cliente, tmp_path, NUMERO_3, CODIGO, AGORA)
+    assert len(pedidos) == 2
+
+
+def test_edital_302_pausa_os_proximos_editais_por_24h(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK, _linha(NUMERO_3)])
+    cliente, pedidos = _contando(httpx.Response(302, headers={"Location": "/x"}))
+    baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, "EL1", AGORA)
+    r = baixar_edital(fabrica, cliente, tmp_path, NUMERO_3, "EL2", AGORA + timedelta(hours=1))
+    assert r is StatusDocumento.ERRO
+    assert len(pedidos) == 1
+    pausado = _edital_do(fabrica, NUMERO_3)
+    assert pausado.status is StatusDocumento.ERRO and pausado.codigo == "EL2"
+    assert pausado.status_http is None and "pausado" in (pausado.erro or "")
+    baixar_edital(fabrica, cliente, tmp_path, NUMERO_3, "EL3", AGORA + timedelta(hours=25))
+    assert len(pedidos) == 2

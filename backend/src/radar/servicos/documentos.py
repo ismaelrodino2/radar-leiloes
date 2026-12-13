@@ -4,14 +4,16 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import (
+    edital_baixado_do_codigo,
     gravar_documento,
+    houve_redirecionamento_de_edital,
     imoveis_ativos,
     ler_configuracao,
     ultimo_documento,
@@ -36,6 +38,8 @@ PASTA_MATRICULAS = Path("caixa") / "matriculas"
 PASTA_EDITAIS = Path("caixa") / "editais"
 # O código sai de um link da página e vira nome de arquivo e parte da URL: só letras e dígitos.
 _CODIGO_EDITAL = re.compile(r"[A-Za-z0-9]{1,40}")
+# Depois de um redirecionamento (3xx) num edital, nenhum edital é pedido por este tempo.
+_PAUSA_APOS_REDIRECIONAMENTO = timedelta(hours=24)
 
 
 @dataclass(frozen=True)
@@ -139,7 +143,11 @@ def baixar_edital(
 
     Se a última tentativa do imóvel foi para o mesmo código e não precisa de nova tentativa
     (baixado, ou erro/indisponível recente), não faz pedido e devolve o status que já existe.
-    Código fora do padrão não gera pedido. Toda falha vira uma linha `erro`: nunca levanta.
+    Um edital já baixado para outro imóvel (mesmo código, arquivo ainda na pasta) é reaproveitado
+    sem pedido: o imóvel ganha uma linha `baixado` com o mesmo arquivo, texto e dados. Se algum
+    pedido de edital levou um redirecionamento (3xx) nas últimas 24 h, nada é pedido: o imóvel
+    ganha uma linha `erro` ("pausado") que só volta depois de 24 h. Código fora do padrão não
+    gera pedido. Toda falha vira uma linha `erro`: nunca levanta.
     """
     valido = _CODIGO_EDITAL.fullmatch(codigo) is not None
     guardado = codigo[:40] or None  # a coluna `codigo` tem 40 caracteres
@@ -166,6 +174,26 @@ def baixar_edital(
         )
 
     url = url_edital(codigo)
+    with fabrica() as sessao:
+        existente = edital_baixado_do_codigo(sessao, codigo)
+        bloqueado = houve_redirecionamento_de_edital(sessao, agora - _PAUSA_APOS_REDIRECIONAMENTO)
+    if existente is not None and existente.arquivo and (dados_dir / existente.arquivo).exists():
+        return _gravar_edital(
+            fabrica, replace(existente, numero=numero, tentado_em=agora, status_http=200)
+        )
+    if bloqueado:
+        return _gravar_edital(
+            fabrica,
+            RegistroDocumento(
+                numero=numero,
+                tipo=TipoDocumento.EDITAL,
+                url=url,
+                status=StatusDocumento.ERRO,
+                tentado_em=agora,
+                codigo=codigo,
+                erro="pausado: possível bloqueio anti-robô num pedido de edital nas últimas 24 h",
+            ),
+        )
     relativo = PASTA_EDITAIS / f"{codigo}.pdf"
     base = RegistroDocumento(
         numero=numero,
