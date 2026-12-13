@@ -5,15 +5,16 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from radar.adapters.banco.repositorio import gravar_documento
+from radar.adapters.banco.repositorio import gravar_documento, gravar_visita
 from radar.core.achados import Informativo
 from radar.core.coleta import OrigemColeta
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.edital import DadosEdital
+from radar.core.pagina import LeituraPagina
 from radar.servicos.avaliacao import avaliar_ativos, avaliar_com_estado
 from radar.servicos.coleta import executar_coleta
-from tests.fabricas import LINHA_OK, custos, montar_csv, preferencias, regras
+from tests.fabricas import LINHA_OK, custos, montar_csv, preferencias, regras, visita
 
 AGORA = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
 HORA = timedelta(minutes=60)
@@ -37,9 +38,12 @@ def test_sem_coleta_devolve_none(fabrica: sessionmaker[Session]) -> None:
 SP = ZoneInfo("America/Sao_Paulo")
 
 
+LINHA_LEILAO = LINHA_OK.replace("Venda Direta Online", "Leilão SFI")
+
+
 def _coletar(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     executar_coleta(
-        fabrica, lambda: montar_csv(LINHA_OK), OrigemColeta.ARQUIVO, tmp_path, AGORA, HORA
+        fabrica, lambda: montar_csv(LINHA_LEILAO), OrigemColeta.ARQUIVO, tmp_path, AGORA, HORA
     )
 
 
@@ -115,7 +119,7 @@ def test_edital_com_erro_nao_conta_como_dados(
 def test_quem_saiu_da_lista_nao_recebe_leilao_encerrado(
     fabrica: sessionmaker[Session], tmp_path: Path
 ) -> None:
-    outra = LINHA_OK.replace("1000000000001", "1000000000002")
+    outra = LINHA_LEILAO.replace("1000000000001", "1000000000002")
     _coletar(fabrica, tmp_path)
     executar_coleta(
         fabrica, lambda: montar_csv(outra), OrigemColeta.ARQUIVO, tmp_path, AGORA + 2 * HORA, HORA
@@ -151,3 +155,81 @@ def test_erro_novo_nao_esconde_os_dados_do_ultimo_edital_baixado(
         tentado_em=AGORA + timedelta(hours=30),
     )
     assert _avaliar(fabrica).edital == dados
+
+
+def _visitar(fabrica: sessionmaker[Session], codigo: str | None, quando: datetime) -> None:
+    leitura = LeituraPagina((), codigo, False, None, ())
+    with fabrica.begin() as s:
+        gravar_visita(s, visita(), quando, leitura)
+
+
+def _gravar_edital_encerrado(fabrica: sessionmaker[Session], codigo: str) -> DadosEdital:
+    dados = DadosEdital(
+        datetime(2026, 11, 1, 10, 0, tzinfo=SP),
+        datetime(2026, 11, 15, 10, 0, tzinfo=SP),
+        None,
+        None,
+    )
+    _gravar(fabrica, tipo=TipoDocumento.EDITAL, codigo=codigo, dados=dados.para_json())
+    return dados
+
+
+def test_imovel_que_virou_venda_direta_nao_recebe_dados_nem_rotulo_do_leilao_velho(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path)
+    _gravar_edital_encerrado(fabrica, "EL1")
+    assert Informativo.LEILAO_ENCERRADO in _avaliar(fabrica).resultado.informativos
+    executar_coleta(
+        fabrica,
+        lambda: montar_csv(LINHA_OK),
+        OrigemColeta.ARQUIVO,
+        tmp_path,
+        AGORA + 2 * HORA,
+        HORA,
+    )
+    a = _avaliar(fabrica, AGORA + 3 * HORA)
+    assert Informativo.LEILAO_ENCERRADO not in a.resultado.informativos
+    assert a.edital is None
+
+
+def test_codigo_novo_na_ultima_visita_ignora_o_edital_do_codigo_antigo(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path)
+    dados = _gravar_edital_encerrado(fabrica, "EL1")
+    _visitar(fabrica, "EL1", AGORA)
+    a = _avaliar(fabrica, AGORA + HORA)
+    assert a.edital == dados and Informativo.LEILAO_ENCERRADO in a.resultado.informativos
+    _visitar(fabrica, "EL2", AGORA + HORA)  # novo leilão; o edital novo ainda não foi baixado
+    a = _avaliar(fabrica, AGORA + 2 * HORA)
+    assert a.edital is None
+    assert Informativo.LEILAO_ENCERRADO not in a.resultado.informativos
+
+
+def test_visita_sem_codigo_nao_usa_edital_antigo(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path)
+    _gravar_edital_encerrado(fabrica, "EL1")
+    _visitar(fabrica, None, AGORA)
+    assert _avaliar(fabrica, AGORA + HORA).edital is None
+
+
+def test_com_dois_editais_vale_o_do_codigo_da_ultima_visita(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path)
+    antigo = _gravar_edital_encerrado(fabrica, "EL1")
+    novo = DadosEdital(datetime(2027, 3, 1, 10, 0, tzinfo=SP), None, None, "LEILOEIRO EXEMPLO")
+    _gravar(
+        fabrica,
+        tipo=TipoDocumento.EDITAL,
+        codigo="EL2",
+        dados=novo.para_json(),
+        tentado_em=AGORA + HORA,
+    )
+    _visitar(fabrica, "EL1", AGORA)
+    assert _avaliar(fabrica, AGORA + 2 * HORA).edital == antigo
+    _visitar(fabrica, "EL2", AGORA + HORA)
+    assert _avaliar(fabrica, AGORA + 2 * HORA).edital == novo
