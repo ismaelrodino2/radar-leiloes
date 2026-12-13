@@ -174,7 +174,11 @@ describe("limitarVisita", () => {
       url_final: "u".repeat(2500),
       status: "ok",
       texto: "a".repeat(200_005),
-      links: Array.from({ length: 2005 }, () => ({ texto: "t".repeat(600), href: "h".repeat(2100) })),
+      links: Array.from({ length: 2005 }, () => ({
+        texto: "t".repeat(600),
+        href: "h".repeat(2100),
+        onclick: "o".repeat(2100),
+      })),
       imagens: Array.from({ length: 205 }, () => "i".repeat(2100)),
       erro: "e".repeat(2100),
     }
@@ -183,6 +187,7 @@ describe("limitarVisita", () => {
     expect(r.links).toHaveLength(2000)
     expect(r.links[0]?.texto).toHaveLength(500)
     expect(r.links[0]?.href).toHaveLength(2000)
+    expect(r.links[0]?.onclick).toHaveLength(2000)
     expect(r.imagens).toHaveLength(200)
     expect(r.imagens[0]).toHaveLength(2000)
     expect(r.url_final).toHaveLength(2000)

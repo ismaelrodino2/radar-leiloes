@@ -37,6 +37,7 @@ class ItemFilaSaida(BaseModel):
 class LinkEntrada(BaseModel):
     texto: str = Field(max_length=500)
     href: str = Field(max_length=2_000)
+    onclick: str = Field(default="", max_length=2_000)
 
 
 class VisitaEntrada(BaseModel):

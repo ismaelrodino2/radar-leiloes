@@ -37,6 +37,7 @@ export function limitarVisita(v: VisitaEnviada): VisitaEnviada {
     links: v.links.slice(0, MAX_LINKS).map((l) => ({
       texto: l.texto.slice(0, MAX_LINK_TEXTO),
       href: l.href.slice(0, MAX_HREF),
+      ...(l.onclick === undefined ? {} : { onclick: l.onclick.slice(0, MAX_HREF) }),
     })),
     imagens: v.imagens.slice(0, MAX_IMAGENS).map((i) => i.slice(0, MAX_HREF)),
     erro: v.erro === null ? null : v.erro.slice(0, MAX_ERRO),
