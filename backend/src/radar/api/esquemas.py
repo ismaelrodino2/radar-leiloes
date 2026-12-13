@@ -1,0 +1,258 @@
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Annotated
+from zoneinfo import ZoneInfo
+
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
+
+from radar.adapters.configuracao import ModeloCustos, ModeloPreferencias, ate_dois_decimais
+from radar.core.achados import Fonte, ResultadoRegra
+from radar.core.anotacoes import Ocupacao
+from radar.core.estado import EstadoImovel, StatusVisita
+from radar.core.regras import Perfil, Regra
+
+
+class Saude(BaseModel):
+    ok: bool
+
+
+class EnvioSaida(BaseModel):
+    ok: bool
+    assunto: str | None
+    erro: str | None
+
+
+class ItemFilaSaida(BaseModel):
+    numero: str
+    link: str
+
+
+class LinkEntrada(BaseModel):
+    texto: str = Field(max_length=500)
+    href: str = Field(max_length=2_000)
+    onclick: str = Field(default="", max_length=2_000)
+
+
+class VisitaEntrada(BaseModel):
+    numero: str = Field(min_length=1, max_length=20)
+    url_final: str = Field(max_length=2_000)
+    status: StatusVisita
+    texto: str = Field(max_length=200_000)
+    links: list[LinkEntrada] = Field(max_length=2_000)
+    imagens: list[str] = Field(max_length=200)
+    erro: str | None = Field(default=None, max_length=2_000)
+
+
+class AchadoSaida(BaseModel):
+    regra: Regra
+    resultado: ResultadoRegra
+    fonte: Fonte
+    nota: str | None
+
+
+class VisitaSaida(BaseModel):
+    id: int
+    estado: EstadoImovel
+    achados: list[AchadoSaida]
+
+
+class RedFlagSaida(BaseModel):
+    """Regra ligada que achou problema, e de onde veio."""
+
+    regra: Regra
+    fonte: Fonte
+    nota: str | None
+
+
+class ImovelSaida(BaseModel):
+    numero: str
+    cidade: str
+    bairro: str
+    modalidade: str
+    preco: str
+    rotulo_preco: str
+    caixa_necessario: str
+    sobra: str
+    so_pela_folga: bool
+    desconto: str
+    desconto_real: str | None
+    estado: EstadoImovel
+    motivos: list[str]
+    alertas: list[str]
+    red_flags: list[RedFlagSaida]
+    informativos: list[str]
+    acompanhado: bool
+    verificacao_antiga: bool
+    dados_mudaram: bool
+    link: str
+
+
+class ParcelaSaida(BaseModel):
+    parcela: str
+    valor: str
+    origem: str
+
+
+class HistoricoSaida(BaseModel):
+    evento: str
+    registrado_em: str
+    preco: str
+    desconto: str
+
+
+class AchadoDetalheSaida(AchadoSaida):
+    ligada: bool
+
+
+class EditalSaida(BaseModel):
+    codigo: str | None
+    data_1o_leilao: str | None
+    data_2o_leilao: str | None
+    site: str | None
+    leiloeiro: str | None
+    url_caixa: str | None
+
+
+class MatriculaSaida(BaseModel):
+    status: str | None
+    url_caixa: str
+    disponivel_local: bool
+    # Da última leitura por IA (ISO; null sem leitura ou quando a data não aparece no texto lido)
+    # e o modelo que leu.
+    data_certidao: str | None
+    analisada_por: str | None
+    # A nota (0 a 1, texto) que o código deu à leitura, os motivos dela e se ficou abaixo do
+    # limiar (RADAR_IA_CONFIANCA_MINIMA). Sem nota (leitura antiga ou sem leitura): null, false.
+    confianca: str | None
+    confianca_baixa: bool
+    motivos_confianca: list[str]
+
+
+class AnotacaoSaida(BaseModel):
+    id: int
+    data: str
+    texto: str
+    ocupacao: Ocupacao | None
+    criada_em: str
+
+
+class DetalheImovelSaida(ImovelSaida):
+    caixa: list[ParcelaSaida]
+    historico: list[HistoricoSaida]
+    # Por regra, o achado mais grave (o que decide o estado).
+    achados: list[AchadoDetalheSaida]
+    # Cada achado com a sua fonte, lado a lado: a IA e as anotações nunca escondem a página.
+    achados_por_fonte: list[AchadoDetalheSaida]
+    pendencias: list[str]
+    motivos_de_interesse: list[str]
+    fotos: list[str]
+    edital: EditalSaida | None
+    matricula: MatriculaSaida
+    anotacoes: list[AnotacaoSaida]
+    valor_mercado: str | None
+    # A extensão visitaria o imóvel se pedisse "verificar de novo" (mesma regra da fila).
+    pode_verificar: bool
+
+
+FUSO_LOCAL = ZoneInfo("America/Sao_Paulo")
+
+
+def agora_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+class RegrasEntrada(BaseModel):
+    # `alterado` vem de volta no corpo que a página recebeu do GET; é derivado, então é ignorado.
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    perfil: Perfil
+    ligadas: list[Regra]
+    folga_caixa_percentual: Annotated[Decimal, Field(ge=0, le=100)]
+    area_minima_m2: Annotated[Decimal, Field(ge=0)]
+
+
+class ConfiguracaoEntrada(BaseModel):
+    """Mesmas regras do TOML: os modelos de preferências e custos são os do adaptador."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    preferencias: ModeloPreferencias
+    custos: ModeloCustos
+    regras: RegrasEntrada
+
+
+class PerfilEntrada(BaseModel):
+    perfil: Perfil
+
+
+class SimulacaoSaida(BaseModel):
+    passam: int
+    total: int
+
+
+class AcompanharEntrada(BaseModel):
+    acompanhado: bool
+
+
+class ValorMercadoEntrada(BaseModel):
+    valor: (
+        Annotated[
+            Decimal,
+            BeforeValidator(ate_dois_decimais),
+            Field(gt=0, max_digits=14, decimal_places=2),
+        ]
+        | None
+    )
+
+
+class AnotacaoEntrada(BaseModel):
+    data: date
+    texto: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    ocupacao: Ocupacao | None
+
+    @field_validator("data")
+    @classmethod
+    def _nao_futura(cls, valor: date) -> date:
+        # O usuário escreve a data local: compara com o dia de hoje em São Paulo, não em UTC.
+        if valor > agora_utc().astimezone(FUSO_LOCAL).date():
+            raise ValueError("a data não pode ser futura")
+        return valor
+
+
+class PreferenciasSaida(BaseModel):
+    caixa_disponivel: str
+    cidades: list[str]
+    preco_minimo: str
+    preco_maximo: str
+    desconto_minimo: str
+    financiar: bool
+    percentual_financiado: str
+
+
+class CustosSaida(BaseModel):
+    itbi_percentual_padrao: str
+    itbi_por_cidade: dict[str, str]
+    registro_percentual: str
+    comissao_leiloeiro_percentual: str
+    manutencao_mensal: str
+
+
+class RegrasSaida(BaseModel):
+    perfil: Perfil
+    alterado: bool
+    ligadas: list[Regra]
+    folga_caixa_percentual: str
+    area_minima_m2: str
+
+
+class ConfiguracaoSaida(BaseModel):
+    preferencias: PreferenciasSaida
+    custos: CustosSaida
+    regras: RegrasSaida

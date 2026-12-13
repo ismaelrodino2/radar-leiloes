@@ -1,0 +1,280 @@
+import { abrirAba } from "../abas"
+import { criarChamador } from "../api"
+
+export type { ErroCampo } from "../api"
+
+// Tipos que espelham o JSON da API (backend/src/radar/api/esquemas.py).
+// Dinheiro e percentual chegam como texto com 2 casas ("150000.00"); a página só formata.
+
+export type EstadoImovel =
+  | "verificado"
+  | "cabe_no_caixa"
+  | "nao_verificado"
+  | "red_flag"
+  | "fora_do_funil"
+  | "saiu_da_lista"
+
+export type Regra =
+  | "nao_aceita_financiamento"
+  | "gravame"
+  | "condominio_tributos"
+  | "fracao_ideal"
+  | "matricula_indisponivel"
+  | "ocupado"
+
+export type Perfil = "conservador" | "equilibrado" | "agressivo"
+export type ResultadoRegra = "passou" | "nao_verificado" | "achou"
+export type Ocupacao = "ocupado" | "desocupado"
+
+/** Regra ligada que achou problema (etapa 1, visita ou anotação), e de onde veio. */
+export interface RedFlag {
+  regra: Regra
+  /** Texto para mostrar (ex.: "anotação sua"); nunca decida nada por ele. */
+  fonte: string
+  nota: string | null
+}
+
+export interface ItemImovel {
+  numero: string
+  cidade: string
+  bairro: string
+  modalidade: string
+  preco: string
+  rotulo_preco: string
+  caixa_necessario: string
+  sobra: string
+  so_pela_folga: boolean
+  desconto: string
+  desconto_real: string | null
+  estado: EstadoImovel
+  /** Por que não passou no funil: "cidade", "preço", "desconto", "caixa" ou uma regra. */
+  motivos: string[]
+  /** Regras DESLIGADAS que acharam problema: avisam, mas não reprovam. */
+  alertas: string[]
+  /** Regras ligadas que acharam problema: por que o imóvel é red flag (ou não passou). */
+  red_flags: RedFlag[]
+  informativos: string[]
+  acompanhado: boolean
+  verificacao_antiga: boolean
+  dados_mudaram: boolean
+  link: string
+}
+
+export interface Parcela {
+  parcela: string
+  valor: string
+  /** "CSV + preferência" | "parâmetro seu" | "regra conservadora" */
+  origem: string
+}
+
+export interface RegistroHistorico {
+  evento: string
+  registrado_em: string
+  preco: string
+  desconto: string
+}
+
+export interface AchadoDetalhe {
+  regra: Regra
+  resultado: ResultadoRegra
+  /** Texto para mostrar (ex.: "página da Caixa"); nunca decida nada por ele. */
+  fonte: string
+  nota: string | null
+  ligada: boolean
+}
+
+export interface Edital {
+  codigo: string | null
+  data_1o_leilao: string | null
+  data_2o_leilao: string | null
+  /** Como está escrito no edital; pode vir sem esquema ("www..."). */
+  site: string | null
+  leiloeiro: string | null
+  /** PDF do edital no site da Caixa; `null` sem código. */
+  url_caixa: string | null
+}
+
+export interface Matricula {
+  status: string | null
+  url_caixa: string
+  disponivel_local: boolean
+  /** Data da certidão, da última leitura por IA (ISO, "2026-08-28"); `null` sem leitura, sem data
+   * ou quando a data não aparece no texto lido. */
+  data_certidao: string | null
+  /** Modelo que leu a matrícula ("ollama:qwen3:8b"); `null` se ainda não foi lida por IA. */
+  analisada_por: string | null
+  /** Nota de 0 a 1 que o código deu à leitura (texto, "0.60"); `null` sem nota (leitura antiga). */
+  confianca: string | null
+  /** A nota ficou abaixo do limiar do backend (RADAR_IA_CONFIANCA_MINIMA). */
+  confianca_baixa: boolean
+  /** Por que a nota perdeu pontos (vazio se não perdeu). */
+  motivos_confianca: string[]
+}
+
+export interface Anotacao {
+  id: number
+  data: string
+  texto: string
+  ocupacao: Ocupacao | null
+  criada_em: string
+}
+
+export interface DetalheImovel extends ItemImovel {
+  caixa: Parcela[]
+  historico: RegistroHistorico[]
+  /** Por regra, o achado mais grave (o que decide o estado). */
+  achados: AchadoDetalhe[]
+  /** Cada achado com a sua fonte, lado a lado (página, IA, anotações): é o que a tela mostra. */
+  achados_por_fonte: AchadoDetalhe[]
+  pendencias: string[]
+  motivos_de_interesse: string[]
+  fotos: string[]
+  edital: Edital | null
+  matricula: Matricula
+  anotacoes: Anotacao[]
+  valor_mercado: string | null
+  /** A fila visitaria o imóvel com "verificar de novo" (ativo, passa na etapa 1, página na Caixa). */
+  pode_verificar: boolean
+}
+
+export interface Configuracao {
+  preferencias: {
+    caixa_disponivel: string
+    cidades: string[]
+    preco_minimo: string
+    preco_maximo: string
+    desconto_minimo: string
+    financiar: boolean
+    percentual_financiado: string
+  }
+  custos: {
+    itbi_percentual_padrao: string
+    itbi_por_cidade: Record<string, string>
+    registro_percentual: string
+    comissao_leiloeiro_percentual: string
+    manutencao_mensal: string
+  }
+  regras: {
+    perfil: Perfil
+    /** Derivado pelo servidor; ele ignora este campo quando a página o manda de volta. */
+    alterado: boolean
+    ligadas: Regra[]
+    folga_caixa_percentual: string
+    area_minima_m2: string
+  }
+}
+
+export interface Simulacao {
+  passam: number
+  total: number
+}
+
+/** Resultado do e-mail sob demanda; `erro` vem pronto para mostrar. */
+export interface EnvioEmail {
+  ok: boolean
+  assunto: string | null
+  erro: string | null
+}
+
+export interface FiltroImoveis {
+  estado?: EstadoImovel
+  cidade?: string
+  acompanhados?: boolean
+}
+
+export interface NovaAnotacao {
+  data: string
+  texto: string
+  ocupacao: Ocupacao | null
+}
+
+export interface ApiPagina {
+  listarImoveis(filtro?: FiltroImoveis): Promise<ItemImovel[]>
+  detalhar(numero: string): Promise<DetalheImovel>
+  lerConfiguracao(): Promise<Configuracao>
+  salvarConfiguracao(c: Configuracao): Promise<Configuracao>
+  aplicarPerfil(p: Perfil): Promise<Configuracao>
+  simular(c: Configuracao): Promise<Simulacao>
+  acompanhar(numero: string, acompanhado: boolean): Promise<DetalheImovel>
+  gravarValorMercado(numero: string, valor: string | null): Promise<DetalheImovel>
+  anotar(numero: string, anotacao: NovaAnotacao): Promise<DetalheImovel>
+  reverificar(numero: string): Promise<DetalheImovel>
+  /** Manda por e-mail o resultado da última verificação (o play da extensão). */
+  enviarEmailDaVerificacao(): Promise<EnvioEmail>
+  /** Busca o PDF guardado com o token e abre numa aba nova por uma URL de objeto. */
+  abrirMatricula(numero: string): Promise<void>
+}
+
+/** O que `abrirMatricula` usa do navegador; os testes trocam por falsos. */
+export interface AmbienteAbas {
+  abrirAba(url: string): Promise<unknown>
+  criarUrl(blob: Blob): string
+  revogarUrl(url: string): void
+}
+
+// Tempo para a aba nova carregar o PDF antes de liberar a URL de objeto.
+const VIDA_URL_MS = 60_000
+
+const AMBIENTE_CHROME: AmbienteAbas = {
+  abrirAba,
+  criarUrl: (blob) => URL.createObjectURL(blob),
+  revogarUrl: (url) => URL.revokeObjectURL(url),
+}
+
+export function criarApiPagina(
+  baseUrl: string,
+  token: string,
+  buscar: typeof fetch = fetch,
+  ambiente: AmbienteAbas = AMBIENTE_CHROME,
+): ApiPagina {
+  const chamar = criarChamador(baseUrl, token, buscar)
+
+  async function ler<T>(caminho: string): Promise<T> {
+    return (await (await chamar(caminho)).json()) as T
+  }
+
+  async function enviar<T>(metodo: "POST" | "PUT", caminho: string, corpo?: unknown): Promise<T> {
+    const init: RequestInit = { method: metodo }
+    if (corpo !== undefined) {
+      init.headers = { "Content-Type": "application/json" }
+      init.body = JSON.stringify(corpo)
+    }
+    return (await (await chamar(caminho, init)).json()) as T
+  }
+
+  const imovel = (numero: string) => `/imoveis/${encodeURIComponent(numero)}`
+
+  return {
+    listarImoveis(filtro = {}) {
+      const params = new URLSearchParams()
+      if (filtro.estado) params.set("estado", filtro.estado)
+      if (filtro.cidade) params.set("cidade", filtro.cidade)
+      if (filtro.acompanhados !== undefined) params.set("acompanhados", String(filtro.acompanhados))
+      const consulta = params.toString()
+      return ler(consulta ? `/imoveis?${consulta}` : "/imoveis")
+    },
+    detalhar: (numero) => ler(imovel(numero)),
+    lerConfiguracao: () => ler("/configuracao"),
+    salvarConfiguracao: (c) => enviar("PUT", "/configuracao", c),
+    aplicarPerfil: (perfil) => enviar("POST", "/configuracao/perfil", { perfil }),
+    simular: (c) => enviar("POST", "/configuracao/simular", c),
+    acompanhar: (numero, acompanhado) => enviar("POST", `${imovel(numero)}/acompanhar`, { acompanhado }),
+    gravarValorMercado: (numero, valor) => enviar("PUT", `${imovel(numero)}/valor-mercado`, { valor }),
+    anotar: (numero, anotacao) => enviar("POST", `${imovel(numero)}/anotacoes`, anotacao),
+    reverificar: (numero) => enviar("POST", `${imovel(numero)}/reverificar`),
+    enviarEmailDaVerificacao: () => enviar("POST", "/email/verificacao"),
+    async abrirMatricula(numero) {
+      const resposta = await chamar(`/documentos/${encodeURIComponent(numero)}/matricula`)
+      const url = ambiente.criarUrl(await resposta.blob())
+      let abriu = false
+      try {
+        await ambiente.abrirAba(url)
+        abriu = true
+      } finally {
+        // Sem aba aberta, libera já; com aba, dá tempo de ela carregar o PDF.
+        if (abriu) setTimeout(() => ambiente.revogarUrl(url), VIDA_URL_MS)
+        else ambiente.revogarUrl(url)
+      }
+    },
+  }
+}

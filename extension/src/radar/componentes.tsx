@@ -1,0 +1,114 @@
+import type { ReactNode } from "react"
+import { cn } from "cn"
+import { Badge } from "@/components/ui/badge"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import type { ErroCampo, EstadoImovel } from "./api"
+import { AVISO_DESCONTO, AVISO_LANCE, formatarPercentual, formatarReais, linkSeguro, rotuloEstado } from "./formato"
+
+// Pedaços de tela usados por mais de uma tela. Vermelho (text-destructive) só para red flag,
+// alerta e "cabe só pela folga".
+
+export function SeloEstado({ estado }: { estado: EstadoImovel }) {
+  const vermelho = estado === "red_flag"
+  return (
+    <Badge variant="outline" className={cn(vermelho && "border-destructive text-destructive")}>
+      {rotuloEstado(estado)}
+    </Badge>
+  )
+}
+
+/** Preço com o rótulo da API; o "lance mínimo" do leilão SFI vem com o aviso. */
+export function Preco({ preco, rotulo }: { preco: string; rotulo: string }) {
+  return (
+    <div>
+      <div className="text-xs text-muted-foreground">{rotulo}</div>
+      <div>{formatarReais(preco)}</div>
+      {rotulo === "lance mínimo" && <div className="text-xs text-muted-foreground">{AVISO_LANCE}</div>}
+    </div>
+  )
+}
+
+export function Desconto({ desconto, descontoReal }: { desconto: string; descontoReal: string | null }) {
+  return (
+    <div>
+      <div>{formatarPercentual(desconto)}</div>
+      <div className="text-xs text-muted-foreground">{AVISO_DESCONTO}</div>
+      {descontoReal !== null && (
+        <div className="text-xs">desconto real: {formatarPercentual(descontoReal)} (sobre o valor de mercado anotado por você)</div>
+      )}
+    </div>
+  )
+}
+
+export function Sobra({ sobra, soPelaFolga }: { sobra: string; soPelaFolga: boolean }) {
+  return (
+    <div>
+      <div className={cn(soPelaFolga && "text-destructive")}>{formatarReais(sobra)}</div>
+      {soPelaFolga && <div className="text-xs text-destructive">cabe só pela folga</div>}
+    </div>
+  )
+}
+
+export function Secao({ titulo, children, className }: { titulo: string; children: ReactNode; className?: string }) {
+  return (
+    <Card role="region" aria-label={titulo} className={className}>
+      <CardHeader>
+        <CardTitle>{titulo}</CardTitle>
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  )
+}
+
+/** Link para fora a partir de um endereço da API; endereço que não é http(s) vira texto. */
+export function LinkExterno({ href, children }: { href: string; children: ReactNode }) {
+  const seguro = linkSeguro(href)
+  if (seguro === null) return <span>{children}</span>
+  return (
+    <a className="underline" href={seguro} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  )
+}
+
+export function Carregando() {
+  return <p className="p-6 text-muted-foreground">Carregando...</p>
+}
+
+/** Erros de validação que pertencem a um campo: o próprio caminho ou algo abaixo dele. */
+export function errosDoCampo(erros: ErroCampo[], campo: string): ErroCampo[] {
+  return erros.filter((e) => e.campo === campo || e.campo.startsWith(`${campo}.`))
+}
+
+/** Mensagens que aparecem logo abaixo do campo; o campo aponta para elas com aria-describedby. */
+export function MensagensDoCampo({ id, erros }: { id: string; erros: ErroCampo[] }) {
+  if (erros.length === 0) return null
+  return (
+    <p id={id} className="text-xs text-destructive">
+      {erros.map((e) => e.mensagem).join("; ")}
+    </p>
+  )
+}
+
+/** Erros que não cabem em nenhum dos campos dados: aparecem como mensagem geral. */
+export function errosSemCampo(erros: ErroCampo[], campos: string[]): ErroCampo[] {
+  return erros.filter((e) => !campos.some((c) => errosDoCampo([e], c).length > 0))
+}
+
+/** Lista de erros gerais, com o caminho que o servidor mandou. */
+export function ErrosGerais({ erros }: { erros: ErroCampo[] }) {
+  if (erros.length === 0) return null
+  return (
+    <ul className="text-sm text-destructive">
+      {erros.map((e) => (
+        <li key={`${e.campo}-${e.mensagem}`}>
+          {e.campo}: {e.mensagem}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function mensagemDe(erro: unknown): string {
+  return erro instanceof Error ? erro.message : "erro inesperado"
+}

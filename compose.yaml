@@ -1,0 +1,44 @@
+name: radar-leiloes
+
+services:
+  banco:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: radar
+      POSTGRES_DB: radar
+      POSTGRES_PASSWORD: ${RADAR_DB_SENHA:?defina RADAR_DB_SENHA no .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - radar-pg:/var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U radar"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Opcional: só sobe com `docker compose --profile api up -d --build`.
+  api:
+    profiles: ["api"]
+    build: ./backend
+    env_file: .env
+    environment:
+      # Dentro do container o banco é o serviço "banco", não 127.0.0.1.
+      RADAR_DATABASE_URL: postgresql+pg8000://radar:${RADAR_DB_SENHA:?defina RADAR_DB_SENHA no .env}@banco:5432/radar
+      # A porta publicada abaixo é fixa: o container escuta nela, qualquer que seja a do .env.
+      RADAR_API_PORTA: "8765"
+      # Os editais baixados em segundo plano vão para a pasta ./dados montada abaixo.
+      RADAR_DADOS_DIR: /dados
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ./dados:/dados
+    depends_on:
+      banco:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  radar-pg:

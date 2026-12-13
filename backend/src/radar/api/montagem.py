@@ -1,0 +1,254 @@
+"""Monta as respostas de leitura da API a partir do que `servicos/avaliacao.py` devolve.
+
+Dinheiro e percentual saem como texto com 2 casas ("18750.00"); a página só formata.
+"""
+
+from decimal import Decimal
+from pathlib import Path
+
+from radar.api.esquemas import (
+    AchadoDetalheSaida,
+    AnotacaoSaida,
+    ConfiguracaoEntrada,
+    ConfiguracaoSaida,
+    CustosSaida,
+    DetalheImovelSaida,
+    EditalSaida,
+    HistoricoSaida,
+    ImovelSaida,
+    MatriculaSaida,
+    ParcelaSaida,
+    PreferenciasSaida,
+    RedFlagSaida,
+    RegrasSaida,
+)
+from radar.core.achados import Achado
+from radar.core.anotacoes import Anotacao
+from radar.core.caixa import CaixaNecessario
+from radar.core.configuracao import Configuracao
+from radar.core.documentos import url_edital, url_matricula
+from radar.core.estado import EstadoImovel
+from radar.core.historico import RegistroHistorico
+from radar.core.imovel import Modalidade
+from radar.core.preferencias import ParametrosCusto, Preferencias
+from radar.core.regras import ConfiguracaoRegras, Regra
+from radar.servicos.avaliacao import DetalheImovel, ImovelAvaliado
+
+# Do que mais interessa para o que menos: quem foi verificado vem antes de quem só cabe no caixa,
+# e os dois antes de quem tem pendência, red flag, ficou fora do funil ou saiu da lista.
+ORDEM_DOS_ESTADOS: tuple[EstadoImovel, ...] = (
+    EstadoImovel.VERIFICADO,
+    EstadoImovel.CABE_NO_CAIXA,
+    EstadoImovel.NAO_VERIFICADO,
+    EstadoImovel.RED_FLAG,
+    EstadoImovel.FORA_DO_FUNIL,
+    EstadoImovel.SAIU_DA_LISTA,
+)
+
+# A entrada sai do preço do CSV e do percentual financiado que você escolheu.
+ORIGEM_CSV_E_PREFERENCIA = "CSV + preferência"
+ORIGEM_PARAMETRO = "parâmetro seu"
+ORIGEM_REGRA = "regra conservadora"
+
+
+def texto_decimal(valor: Decimal) -> str:
+    return f"{valor:.2f}"
+
+
+def _texto_ou_none(valor: Decimal | None) -> str | None:
+    return texto_decimal(valor) if valor is not None else None
+
+
+def chave_de_ordem(item: ImovelAvaliado) -> tuple[int, Decimal, str]:
+    return (
+        ORDEM_DOS_ESTADOS.index(item.estado),
+        item.resultado.caixa.total,
+        item.resultado.imovel.numero,
+    )
+
+
+def _red_flags(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> list[RedFlagSaida]:
+    return [
+        RedFlagSaida(regra=a.regra, fonte=a.fonte, nota=a.nota)
+        for a in item.red_flags(regras.ligadas)
+    ]
+
+
+def montar_item(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> ImovelSaida:
+    resultado = item.resultado
+    imovel = resultado.imovel
+    return ImovelSaida(
+        numero=imovel.numero,
+        cidade=imovel.cidade,
+        bairro=imovel.bairro,
+        modalidade=imovel.modalidade.value,
+        preco=texto_decimal(imovel.preco),
+        rotulo_preco="lance mínimo" if imovel.modalidade is Modalidade.LEILAO_SFI else "preço",
+        caixa_necessario=texto_decimal(resultado.caixa.total),
+        sobra=texto_decimal(resultado.sobra),
+        so_pela_folga=resultado.so_pela_folga,
+        desconto=texto_decimal(imovel.desconto),
+        desconto_real=_texto_ou_none(item.desconto_real),
+        estado=item.estado,
+        motivos=[m.value for m in resultado.motivos],
+        alertas=[r.value for r in item.alertas(regras.ligadas)],
+        red_flags=_red_flags(item, regras),
+        informativos=[i.value for i in resultado.informativos],
+        acompanhado=item.acompanhado,
+        verificacao_antiga=item.verificacao_antiga,
+        dados_mudaram=item.dados_mudaram,
+        link=imovel.link,
+    )
+
+
+def parcelas(caixa: CaixaNecessario) -> list[ParcelaSaida]:
+    linhas = (
+        ("Entrada", caixa.entrada, ORIGEM_CSV_E_PREFERENCIA),
+        ("ITBI", caixa.itbi, ORIGEM_PARAMETRO),
+        ("Registro", caixa.registro, ORIGEM_PARAMETRO),
+        ("Comissão do leiloeiro", caixa.comissao, ORIGEM_PARAMETRO),
+        ("Reserva para dívidas", caixa.reserva_dividas, ORIGEM_REGRA),
+        ("Manutenção (12 meses)", caixa.manutencao, ORIGEM_PARAMETRO),
+    )
+    return [ParcelaSaida(parcela=n, valor=texto_decimal(v), origem=o) for n, v, o in linhas]
+
+
+def _historico(registro: RegistroHistorico) -> HistoricoSaida:
+    return HistoricoSaida(
+        evento=registro.evento.value,
+        registrado_em=registro.registrado_em.isoformat(),
+        preco=texto_decimal(registro.imovel.preco),
+        desconto=texto_decimal(registro.imovel.desconto),
+    )
+
+
+def _anotacao(anotacao: Anotacao) -> AnotacaoSaida:
+    return AnotacaoSaida(
+        id=anotacao.id,
+        data=anotacao.data.isoformat(),
+        texto=anotacao.texto,
+        ocupacao=anotacao.ocupacao,
+        criada_em=anotacao.criada_em.isoformat(),
+    )
+
+
+def _achado(achado: Achado, regras: ConfiguracaoRegras) -> AchadoDetalheSaida:
+    return AchadoDetalheSaida(
+        regra=achado.regra,
+        resultado=achado.resultado,
+        fonte=achado.fonte,
+        nota=achado.nota,
+        ligada=achado.regra in regras.ligadas,
+    )
+
+
+def _achados(achados: dict[Regra, Achado], regras: ConfiguracaoRegras) -> list[AchadoDetalheSaida]:
+    return [_achado(achados[regra], regras) for regra in Regra if regra in achados]
+
+
+def _edital(detalhe: DetalheImovel) -> EditalSaida | None:
+    dados = detalhe.avaliado.edital
+    if dados is None:
+        return None
+    primeiro, segundo = dados.data_1o_leilao, dados.data_2o_leilao
+    codigo = detalhe.codigo_edital
+    return EditalSaida(
+        codigo=codigo,
+        data_1o_leilao=primeiro.isoformat() if primeiro is not None else None,
+        data_2o_leilao=segundo.isoformat() if segundo is not None else None,
+        site=dados.site_leilao,
+        leiloeiro=dados.leiloeiro,
+        url_caixa=url_edital(codigo) if codigo is not None else None,
+    )
+
+
+def montar_detalhe(
+    detalhe: DetalheImovel,
+    regras: ConfiguracaoRegras,
+    matricula_local: Path | None,
+    confianca_minima: Decimal = Decimal("0.7"),
+) -> DetalheImovelSaida:
+    item = detalhe.avaliado
+    imovel = item.resultado.imovel
+    status = item.status_matricula
+    return DetalheImovelSaida(
+        **montar_item(item, regras).model_dump(),
+        caixa=parcelas(item.resultado.caixa),
+        historico=[_historico(h) for h in detalhe.historico],
+        achados=_achados(detalhe.achados, regras),
+        achados_por_fonte=[_achado(a, regras) for a in item.achados_por_fonte],
+        pendencias=list(detalhe.pendencias),
+        motivos_de_interesse=list(detalhe.motivos_de_interesse),
+        fotos=list(detalhe.fotos),
+        edital=_edital(detalhe),
+        matricula=MatriculaSaida(
+            status=status.value if status is not None else None,
+            url_caixa=url_matricula(imovel.uf, imovel.numero),
+            disponivel_local=matricula_local is not None,
+            data_certidao=item.data_certidao.isoformat() if item.data_certidao else None,
+            analisada_por=item.analisada_por,
+            confianca=str(item.confianca) if item.confianca is not None else None,
+            confianca_baixa=item.confianca is not None and item.confianca < confianca_minima,
+            motivos_confianca=list(item.motivos_confianca),
+        ),
+        anotacoes=[_anotacao(a) for a in detalhe.anotacoes],
+        valor_mercado=_texto_ou_none(item.valor_mercado),
+        pode_verificar=item.pode_verificar,
+    )
+
+
+def montar_configuracao(configuracao: Configuracao) -> ConfiguracaoSaida:
+    pref, custos, regras = configuracao.preferencias, configuracao.custos, configuracao.regras
+    return ConfiguracaoSaida(
+        preferencias=PreferenciasSaida(
+            caixa_disponivel=texto_decimal(pref.caixa_disponivel),
+            cidades=sorted(pref.cidades),
+            preco_minimo=texto_decimal(pref.preco_minimo),
+            preco_maximo=texto_decimal(pref.preco_maximo),
+            desconto_minimo=texto_decimal(pref.desconto_minimo),
+            financiar=pref.financiar,
+            percentual_financiado=texto_decimal(pref.percentual_financiado),
+        ),
+        custos=CustosSaida(
+            itbi_percentual_padrao=texto_decimal(custos.itbi_percentual_padrao),
+            itbi_por_cidade={c: texto_decimal(v) for c, v in custos.itbi_por_cidade.items()},
+            registro_percentual=texto_decimal(custos.registro_percentual),
+            comissao_leiloeiro_percentual=texto_decimal(custos.comissao_leiloeiro_percentual),
+            manutencao_mensal=texto_decimal(custos.manutencao_mensal),
+        ),
+        regras=RegrasSaida(
+            perfil=regras.perfil,
+            alterado=regras.alterado,
+            ligadas=sorted(regras.ligadas),
+            folga_caixa_percentual=texto_decimal(regras.folga_caixa_percentual),
+            area_minima_m2=texto_decimal(regras.area_minima_m2),
+        ),
+    )
+
+
+def configuracao_de(entrada: ConfiguracaoEntrada) -> Configuracao:
+    pref, custos, regras = entrada.preferencias, entrada.custos, entrada.regras
+    return Configuracao(
+        preferencias=Preferencias(
+            caixa_disponivel=pref.caixa_disponivel,
+            cidades=frozenset(pref.cidades),
+            preco_minimo=pref.preco_minimo,
+            preco_maximo=pref.preco_maximo,
+            desconto_minimo=pref.desconto_minimo,
+            financiar=pref.financiar,
+            percentual_financiado=pref.percentual_financiado,
+        ),
+        custos=ParametrosCusto(
+            itbi_percentual_padrao=custos.itbi_percentual_padrao,
+            itbi_por_cidade=dict(custos.itbi_por_cidade),
+            registro_percentual=custos.registro_percentual,
+            comissao_leiloeiro_percentual=custos.comissao_leiloeiro_percentual,
+            manutencao_mensal=custos.manutencao_mensal,
+        ),
+        regras=ConfiguracaoRegras(
+            perfil=regras.perfil,
+            ligadas=frozenset(regras.ligadas),
+            folga_caixa_percentual=regras.folga_caixa_percentual,
+            area_minima_m2=regras.area_minima_m2,
+        ),
+    )

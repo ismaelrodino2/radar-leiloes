@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "radar-leiloes": {
+      "command": "uv",
+      "args": ["run", "--directory", "backend", "python", "-m", "radar", "mcp"],
+      "env": { "PYTHONUTF8": "1" }
+    }
+  }
+}

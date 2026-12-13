@@ -76,3 +76,10 @@ def test_arquivo_que_nao_e_utf8(tmp_path: Path) -> None:
         carregar_configuracao(caminho)
 
     assert "UTF-8" in str(erro.value)
+
+
+def test_dinheiro_do_toml_com_tres_casas_e_recusado(tmp_path: Path) -> None:
+    texto = TOML_VALIDO.replace("manutencao_mensal = 400", "manutencao_mensal = 400.000")
+    assert texto != TOML_VALIDO
+    with pytest.raises(ConfiguracaoInvalida, match="manutencao_mensal: .*2 casas decimais"):
+        carregar_configuracao(_escrever(tmp_path, texto))

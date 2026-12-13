@@ -1,13 +1,16 @@
 from decimal import Decimal
 from typing import Any
 
-from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, aplicar_etapa1
-from radar.core.imovel import Imovel
-from tests.fabricas import custos, imovel, preferencias
+from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra
+from radar.core.documentos import StatusDocumento
+from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
+from radar.core.imovel import Imovel, Modalidade
+from radar.core.regras import Perfil, Regra, aplicar_perfil
+from tests.fabricas import custos, imovel, preferencias, regras
 
 
 def _um(i: Imovel, **prefs: Any) -> ResultadoEtapa1:
-    return aplicar_etapa1([i], preferencias(**prefs), custos())[0]
+    return aplicar_etapa1([i], preferencias(**prefs), custos(), regras())[0]
 
 
 def test_imovel_padrao_passa_com_sobra() -> None:
@@ -54,5 +57,150 @@ def test_junta_todos_os_motivos() -> None:
 
 def test_mantem_a_ordem_de_entrada() -> None:
     a, b = imovel(numero="1"), imovel(numero="2")
-    resultados = aplicar_etapa1([b, a], preferencias(), custos())
+    resultados = aplicar_etapa1([b, a], preferencias(), custos(), regras())
     assert [r.imovel.numero for r in resultados] == ["2", "1"]
+
+
+def test_regra_ligada_tira_desligada_vira_alerta() -> None:
+    im = imovel(aceita_financiamento=False, preco=Decimal("50000"), avaliacao=Decimal("60000"))
+    ligada = aplicar_etapa1([im], preferencias(), custos(), regras())[0]
+    desligada = aplicar_etapa1([im], preferencias(), custos(), regras(ligadas=frozenset()))[0]
+    assert Regra.NAO_ACEITA_FINANCIAMENTO in ligada.motivos
+    assert Regra.NAO_ACEITA_FINANCIAMENTO not in desligada.motivos
+    achado = Achado(Regra.NAO_ACEITA_FINANCIAMENTO, ResultadoRegra.ACHOU, Fonte.CSV)
+    assert achado in desligada.achados
+
+
+def test_quem_nao_financia_nunca_acha_financiamento() -> None:
+    im = imovel(aceita_financiamento=False)
+    prefs = preferencias(financiar=False, caixa_disponivel=Decimal("300000"))
+    r = aplicar_etapa1([im], prefs, custos(), regras())[0]
+    assert r.passou
+
+
+def test_folga_do_agressivo() -> None:
+    prefs = preferencias(caixa_disponivel=Decimal("56000"))
+    agressivo = aplicar_etapa1([imovel()], prefs, custos(), aplicar_perfil(Perfil.AGRESSIVO))[0]
+    conservador = aplicar_etapa1([imovel()], prefs, custos(), regras())[0]
+    assert agressivo.passou and agressivo.so_pela_folga
+    assert agressivo.sobra == Decimal("-4300.00")
+    assert conservador.motivos == (MotivoReprovacao.CAIXA,)
+    assert not conservador.so_pela_folga
+
+
+def test_acima_da_folga_reprova_no_agressivo() -> None:
+    prefs = preferencias(caixa_disponivel=Decimal("50000"))
+    r = aplicar_etapa1([imovel()], prefs, custos(), aplicar_perfil(Perfil.AGRESSIVO))[0]
+    assert r.motivos == (MotivoReprovacao.CAIXA,) and not r.so_pela_folga
+
+
+def test_informativos() -> None:
+    im = imovel(
+        modalidade=Modalidade.VENDA_ONLINE,
+        descricao="Apartamento, 28.00 de área total, 25.00 de área privativa, 1 qto(s).",
+    )
+    r = aplicar_etapa1([im], preferencias(), custos(), regras())[0]
+    assert r.informativos == (
+        Informativo.DISPUTA,
+        Informativo.AREA_PEQUENA,
+        Informativo.VAGA_NAO_INFORMADA,
+    )
+
+
+def test_area_zerada_ou_desconhecida_nao_e_area_pequena() -> None:
+    im = imovel(descricao="Casa, 0.00 de área privativa, 2 vaga(s) de garagem.")
+    r = aplicar_etapa1([im], preferencias(), custos(), regras())[0]
+    assert r.informativos == ()
+
+
+def test_fracao_ideal_da_descricao_tira_do_funil() -> None:
+    im = imovel(descricao="Apartamento, fração ideal de 50%, 1 vaga(s) de garagem.")
+    r = aplicar_etapa1([im], preferencias(), custos(), regras())[0]
+    assert Regra.FRACAO_IDEAL in r.motivos
+
+
+def test_fracao_ideal_sem_mencao_nao_gera_achado() -> None:
+    r = aplicar_etapa1([imovel()], preferencias(), custos(), regras())[0]
+    assert all(a.regra is not Regra.FRACAO_IDEAL for a in r.achados)
+
+
+def test_motivos_antigos_vem_antes_das_regras() -> None:
+    im = imovel(cidade="CANOAS", aceita_financiamento=False)
+    r = aplicar_etapa1([im], preferencias(), custos(), regras())[0]
+    assert r.motivos == (
+        MotivoReprovacao.CIDADE,
+        MotivoReprovacao.CAIXA,
+        Regra.NAO_ACEITA_FINANCIAMENTO,
+    )
+
+
+def test_so_pela_folga_fica_falso_em_quem_foi_reprovado_por_outro_motivo() -> None:
+    prefs = preferencias(caixa_disponivel=Decimal("56000"), cidades=frozenset({"CANOAS"}))
+    r = aplicar_etapa1([imovel()], prefs, custos(), aplicar_perfil(Perfil.AGRESSIVO))[0]
+    assert r.motivos == (MotivoReprovacao.CIDADE,)
+    assert not r.so_pela_folga
+
+
+def test_alertas_sao_achados_de_regras_desligadas() -> None:
+    r = _um(imovel(aceita_financiamento=False))
+    assert r.passou is False  # conservador liga a regra: vira motivo, não alerta
+    assert alertas(r, regras().ligadas) == ()
+    desligada = regras().ligadas - {Regra.NAO_ACEITA_FINANCIAMENTO}
+    assert alertas(r, desligada) == (Regra.NAO_ACEITA_FINANCIAMENTO,)
+
+
+def test_alertas_incluem_os_achados_da_visita() -> None:
+    """Spec 8.3: o achado da página numa regra desligada também aparece como alerta."""
+    r = _um(imovel())
+    pagina = (
+        Achado(Regra.GRAVAME, ResultadoRegra.ACHOU, Fonte.PAGINA),
+        Achado(Regra.CONDOMINIO_TRIBUTOS, ResultadoRegra.NAO_VERIFICADO, Fonte.PAGINA),
+    )
+    desligadas = regras().ligadas - {Regra.GRAVAME, Regra.CONDOMINIO_TRIBUTOS}
+    assert alertas(r, desligadas, pagina) == (Regra.GRAVAME,)
+    assert alertas(r, regras().ligadas, pagina) == ()  # ligada: vira estado, não alerta
+    assert alertas(r, desligadas) == ()
+
+
+def test_matricula_indisponivel_tira_do_funil_quando_ligada() -> None:
+    r = aplicar_etapa1(
+        [imovel()],
+        preferencias(),
+        custos(),
+        regras(),
+        {"1000000000001": StatusDocumento.INDISPONIVEL},
+    )[0]
+    assert Regra.MATRICULA_INDISPONIVEL in r.motivos
+    achado = Achado(Regra.MATRICULA_INDISPONIVEL, ResultadoRegra.ACHOU, Fonte.DOWNLOAD)
+    assert achado in r.achados
+
+
+def test_matricula_indisponivel_desligada_so_avisa() -> None:
+    r = aplicar_etapa1(
+        [imovel()],
+        preferencias(),
+        custos(),
+        regras(ligadas=frozenset()),
+        {"1000000000001": StatusDocumento.INDISPONIVEL},
+    )[0]
+    assert r.passou
+    assert alertas(r, frozenset()) == (Regra.MATRICULA_INDISPONIVEL,)
+
+
+def test_matricula_baixada_passa() -> None:
+    r = aplicar_etapa1(
+        [imovel()], preferencias(), custos(), regras(), {"1000000000001": StatusDocumento.BAIXADO}
+    )[0]
+    assert r.passou
+    achado = Achado(Regra.MATRICULA_INDISPONIVEL, ResultadoRegra.PASSOU, Fonte.DOWNLOAD)
+    assert achado in r.achados
+
+
+def test_matricula_com_erro_ou_sem_registro_nao_gera_achado() -> None:
+    com_erro = aplicar_etapa1(
+        [imovel()], preferencias(), custos(), regras(), {"1000000000001": StatusDocumento.ERRO}
+    )[0]
+    sem = aplicar_etapa1([imovel()], preferencias(), custos(), regras(), {})[0]
+    for r in (com_erro, sem):
+        assert r.passou
+        assert all(a.regra is not Regra.MATRICULA_INDISPONIVEL for a in r.achados)
