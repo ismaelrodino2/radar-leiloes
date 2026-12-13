@@ -1,3 +1,4 @@
+import secrets
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -522,3 +523,28 @@ def mcp() -> None:
         raise _falhar(str(erro)) from erro
     fabrica = criar_fabrica(criar_engine(url, somente_leitura=True))
     criar_servidor(fabrica).run("stdio")
+
+
+@app.command()
+def token() -> None:
+    """Gera um token novo para a API local (cole a linha RADAR_API_TOKEN no .env e na extensão)."""
+    valor = secrets.token_urlsafe(32)
+    typer.echo(valor)
+    typer.echo(f"RADAR_API_TOKEN={valor}")
+
+
+@app.command()
+def api() -> None:
+    """Sobe a API local (só em 127.0.0.1) que a extensão do Chrome consulta."""
+    import uvicorn
+
+    from radar.api.app import criar_app
+
+    try:
+        ambiente = carregar_ambiente()
+    except AmbienteInvalido as erro:
+        raise _falhar(str(erro)) from erro
+    if not ambiente.api_token:
+        raise _falhar("Defina RADAR_API_TOKEN no .env (gere com `radar token`).")
+    fabrica = criar_fabrica(criar_engine(ambiente.database_url))
+    uvicorn.run(criar_app(fabrica, ambiente.api_token), host="127.0.0.1", port=ambiente.api_porta)

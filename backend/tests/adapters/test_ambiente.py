@@ -4,7 +4,13 @@ import pytest
 
 from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
 
-VARS = ("RADAR_DATABASE_URL", "RADAR_DATABASE_URL_TESTE", "RADAR_INTERVALO_MINIMO_MINUTOS")
+VARS = (
+    "RADAR_DATABASE_URL",
+    "RADAR_DATABASE_URL_TESTE",
+    "RADAR_INTERVALO_MINIMO_MINUTOS",
+    "RADAR_API_TOKEN",
+    "RADAR_API_PORTA",
+)
 URL = "postgresql+pg8000://u:s@127.0.0.1:5432/radar"
 
 
@@ -21,6 +27,18 @@ def test_le_o_arquivo_env(tmp_path: Path) -> None:
     assert amb.database_url == URL
     assert amb.database_url_teste is None
     assert amb.intervalo_minimo_minutos == 60
+    assert amb.api_token is None
+    assert amb.api_porta == 8765
+
+
+def test_le_token_e_porta_da_api(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text(
+        f"RADAR_DATABASE_URL={URL}\nRADAR_API_TOKEN=abc\nRADAR_API_PORTA=9000\n", encoding="utf-8"
+    )
+    amb = carregar_ambiente(env)
+    assert amb.api_token == "abc"
+    assert amb.api_porta == 9000
 
 
 def test_variavel_de_ambiente_vence_o_arquivo(

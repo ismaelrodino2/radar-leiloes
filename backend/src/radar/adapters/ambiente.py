@@ -12,6 +12,8 @@ class Ambiente(BaseSettings):
     database_url: str
     database_url_teste: str | None = None
     intervalo_minimo_minutos: int = Field(default=60, ge=1)
+    api_token: str | None = None
+    api_porta: int = Field(default=8765, ge=1, le=65535)
 
 
 class AmbienteInvalido(Exception):
