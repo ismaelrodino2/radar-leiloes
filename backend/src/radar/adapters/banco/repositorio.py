@@ -39,7 +39,10 @@ from radar.core.estado import StatusVisita, Verificacao
 from radar.core.historico import Diferencas, EventoHistorico, QuedaPreco, RegistroHistorico
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.localizacao import (
+    PONTOS_PADRAO,
+    Faixa,
     Medicao,
+    ParametrosLocalizacao,
     Ponto,
     PrecisaoEndereco,
     SinaisCidade,
@@ -288,7 +291,21 @@ def ler_configuracao(sessao: Session) -> Configuracao | None:
             folga_caixa_percentual=m.folga_caixa_percentual,
             area_minima_m2=m.area_minima_m2,
         ),
+        localizacao=ParametrosLocalizacao(
+            limite=m.localizacao_limite,
+            pontos=_pontos_localizacao(m.localizacao_pontos),
+        ),
     )
+
+
+def _pontos_localizacao(gravados: dict[str, int]) -> dict[Faixa, int]:
+    """O padrão, com o que foi gravado por cima: faixa nova do código ganha o padrão, e chave
+    que o código não conhece mais é ignorada."""
+    conhecidas = {f.value for f in Faixa}
+    return {
+        **PONTOS_PADRAO,
+        **{Faixa(chave): int(valor) for chave, valor in gravados.items() if chave in conhecidas},
+    }
 
 
 def gravar_configuracao(sessao: Session, configuracao: Configuracao, agora: datetime) -> None:
@@ -313,6 +330,8 @@ def gravar_configuracao(sessao: Session, configuracao: Configuracao, agora: date
     modelo.regras_ligadas = sorted(r.value for r in regras.ligadas)
     modelo.folga_caixa_percentual = regras.folga_caixa_percentual
     modelo.area_minima_m2 = regras.area_minima_m2
+    modelo.localizacao_limite = configuracao.localizacao.limite
+    modelo.localizacao_pontos = {f.value: p for f, p in configuracao.localizacao.pontos.items()}
     modelo.atualizada_em = agora
     sessao.flush()
 

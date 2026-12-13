@@ -2,10 +2,12 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import gravar_configuracao, ler_configuracao
 from radar.core.configuracao import Configuracao
+from radar.core.localizacao import PONTOS_PADRAO, Faixa, ParametrosLocalizacao
 from radar.core.regras import Perfil, Regra, aplicar_perfil
 from tests.fabricas import custos, preferencias, regras
 
@@ -54,3 +56,38 @@ def test_gravar_em_transacoes_separadas_substitui(fabrica: sessionmaker[Session]
 def test_banco_sem_configuracao(fabrica: sessionmaker[Session]) -> None:
     with fabrica() as s:
         assert ler_configuracao(s) is None
+
+
+def test_grava_e_le_parametros_da_localizacao(fabrica: sessionmaker[Session]) -> None:
+    parametros = ParametrosLocalizacao(-3, {**PONTOS_PADRAO, Faixa.ENCHENTE_DENTRO: 0})
+    cfg = Configuracao(preferencias(), custos(), regras(), parametros)
+    with fabrica.begin() as s:
+        gravar_configuracao(s, cfg, T1)
+    with fabrica() as s:
+        lida = ler_configuracao(s)
+    assert lida is not None and lida.localizacao == parametros
+
+
+def test_sem_parametros_gravados_vale_o_padrao(fabrica: sessionmaker[Session]) -> None:
+    with fabrica.begin() as s:
+        gravar_configuracao(s, Configuracao(preferencias(), custos(), regras()), T1)
+    with fabrica() as s:
+        lida = ler_configuracao(s)
+    assert lida is not None and lida.localizacao == ParametrosLocalizacao()
+
+
+def test_pontos_gravados_antes_de_faixa_nova_ganham_o_padrao(
+    fabrica: sessionmaker[Session],
+) -> None:
+    with fabrica.begin() as s:
+        gravar_configuracao(s, Configuracao(preferencias(), custos(), regras()), T1)
+        s.execute(
+            text(
+                "UPDATE configuracao SET localizacao_pontos = "
+                """'{"enchente_dentro": 0, "faixa_que_nao_existe": 9}'"""
+            )
+        )
+    with fabrica() as s:
+        lida = ler_configuracao(s)
+    assert lida is not None
+    assert lida.localizacao.pontos == {**PONTOS_PADRAO, Faixa.ENCHENTE_DENTRO: 0}
