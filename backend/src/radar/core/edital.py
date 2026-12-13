@@ -16,6 +16,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from radar.core.texto import normalizar_texto
@@ -78,6 +79,24 @@ class DadosEdital:
     data_2o_leilao: datetime | None
     site_leilao: str | None
     leiloeiro: str | None
+
+    def para_json(self) -> dict[str, Any]:
+        """Forma guardada no banco: datas em texto ISO (com o fuso)."""
+        return {
+            "data_1o_leilao": _iso(self.data_1o_leilao),
+            "data_2o_leilao": _iso(self.data_2o_leilao),
+            "site_leilao": self.site_leilao,
+            "leiloeiro": self.leiloeiro,
+        }
+
+    @classmethod
+    def de_json(cls, guardado: dict[str, Any]) -> "DadosEdital":
+        return cls(
+            _de_iso(guardado.get("data_1o_leilao")),
+            _de_iso(guardado.get("data_2o_leilao")),
+            guardado.get("site_leilao"),
+            guardado.get("leiloeiro"),
+        )
 
 
 def ler_edital(texto: str) -> DadosEdital:
@@ -142,3 +161,11 @@ def _unico[T](valores: Iterable[T], chave: Callable[[T], object]) -> T | None:
     if not lista or len({chave(v) for v in lista}) > 1:
         return None
     return lista[0]
+
+
+def _iso(momento: datetime | None) -> str | None:
+    return momento.isoformat() if momento is not None else None
+
+
+def _de_iso(texto: str | None) -> datetime | None:
+    return datetime.fromisoformat(texto).astimezone(FUSO) if texto is not None else None

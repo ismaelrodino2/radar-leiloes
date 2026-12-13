@@ -36,6 +36,8 @@ class RespostaVisita:
     id: int
     estado: EstadoImovel
     achados: tuple[Achado, ...]
+    # Só quando a visita foi guardada como `ok` e a página trouxe o link do edital.
+    codigo_edital: str | None = None
 
 
 def registrar_visita(
@@ -68,7 +70,12 @@ def registrar_visita(
             avaliados = avaliar_com_estado(sessao, configuracao, agora, {visita.numero})
             if avaliados:
                 estado = avaliados[0].estado
-    return RespostaVisita(id_visita, estado, leitura.achados if leitura is not None else ())
+    return RespostaVisita(
+        id_visita,
+        estado,
+        leitura.achados if leitura is not None else (),
+        guardada.codigo_edital if guardada is not None else None,
+    )
 
 
 def reprocessar_visitas(fabrica: sessionmaker[Session], agora: datetime) -> int:

@@ -110,3 +110,12 @@ def test_leiloeiros_diferentes_ou_nome_estranho_ficam_none() -> None:
 
 def test_informativo_leilao_encerrado() -> None:
     assert Informativo.LEILAO_ENCERRADO.value == "leilão encerrado, aguardando atualização da Caixa"
+
+
+def test_dados_viram_json_e_voltam_iguais() -> None:
+    d = ler_edital(EDITAL_COMPLETO)
+    guardado = d.para_json()
+    assert guardado["site_leilao"] == "https://leiloeiro-exemplo.com.br"
+    assert DadosEdital.de_json(guardado) == d
+    vazio = DadosEdital(None, None, None, None)
+    assert DadosEdital.de_json(vazio.para_json()) == vazio

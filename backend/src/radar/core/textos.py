@@ -3,10 +3,12 @@
 from radar.core.estado import EstadoImovel
 
 NAO_VERIFICADO = (
-    "Ocupação ainda não é verificada. Gravame, condomínio/tributos e o link da matrícula só são "
-    "checados nos imóveis que a extensão já visitou; a fração ideal vem do CSV e, nos visitados, "
-    "também da página."
+    "Ocupação ainda não é verificada. A matrícula em PDF é baixada de todo imóvel que passa na "
+    "etapa 1 (404 da Caixa = indisponível). Gravame, condomínio/tributos e o link da matrícula na "
+    "página só são checados nos imóveis que a extensão já visitou; a fração ideal vem do CSV e, "
+    "nos visitados, também da página."
 )
+LEMBRETE_CARTORIO = "Tire uma matrícula atualizada no cartório antes de arrematar."
 FICA_COM_VOCE = (
     "Continua com você, mesmo em imóvel verificado pelo radar: a ocupação, a matrícula "
     "atualizada tirada no cartório e o valor de mercado."
