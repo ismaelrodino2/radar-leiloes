@@ -12,8 +12,10 @@ dependencies = [
     "pg8000>=1.31.8",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "pypdf>=7.3.1",
     "sqlalchemy>=2.1.10",
     "typer>=0.29.3",
+    "tzdata>=2026.6",
     "uvicorn>=0.56.0",
 ]
 

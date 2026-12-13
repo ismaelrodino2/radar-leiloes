@@ -221,11 +221,21 @@ git commit -m "feat: download registry PDFs for stage 1 passers; unavailable reg
   - `ler_edital(texto: str) -> DadosEdital` (datas com `ZoneInfo("America/Sao_Paulo")`)
   - `leilao_encerrado(dados: DadosEdital, agora: datetime) -> bool` — só com as duas datas presentes e já passadas
   - `Informativo.LEILAO_ENCERRADO = "leilão encerrado, aguardando atualização da Caixa"`
-  - `class PdfIlegivel(Exception)`; `extrair_texto_pdf(caminho: Path) -> str` — junta o texto de todas as páginas; erro do `pypdf` ou texto vazio → `PdfIlegivel` com o motivo
+  - `class PdfIlegivel(Exception)`; `extrair_texto_pdf(caminho: Path) -> str` — junta o texto de todas as páginas; arquivo que não abre, erro do `pypdf` ou texto vazio → `PdfIlegivel` com o motivo
 
 - [ ] **Step 1: Estudar um edital real**
 
-Baixe **um** edital pelo código que alguma visita já trouxe (`uv run python -m radar visitas` mostra os códigos depois do plano 5; sem nenhum, peça ao usuário para rodar o ▶ com um imóvel de Leilão SFI). Extraia o texto num terminal Python e anote como aparecem as datas e horários dos dois leilões, o site e o leiloeiro. Escreva em `tests/editais.py` dois textos **à mão** com essa estrutura: `EDITAL_COMPLETO` (as duas datas, site e leiloeiro inventados) e `EDITAL_SO_2O_LEILAO`. Não copie trechos do edital real para o repositório.
+Usamos **um** edital real de Leilão SFI que o controlador baixou uma vez (ele fica em `dados/caixa/editais/`, fora do git; nenhum download novo nesta tarefa). O texto foi extraído com `pypdf` num script fora do repositório. O que se viu:
+
+- o mesmo dado aparece em três lugares: um resumo no começo (o número do leilão com o ordinal, um rótulo de data e horário, a data por extenso "dd de mês de aaaa" e o horário `HH:MMh`), uma seção numerada no começo do corpo (um item para cada leilão, data dd/mm/aaaa e horário `HH:MMh`) e uma frase no fim do corpo que repete as duas datas, com a do 2º leilão na linha de baixo do rótulo;
+- o ordinal vem como `º` e às vezes como `°` (sinal de grau); os rótulos vêm em maiúsculas ou não, com acento;
+- o site vem depois de rótulos sobre o local da sessão e sobre o site do leiloeiro, escrito como `www.…` (sem `https://`); o e-mail do leiloeiro usa o mesmo domínio, o site do banco aparece com outros rótulos, e há frases que citam o site do leiloeiro sem endereço (às vezes com um número de item);
+- o nome do leiloeiro vem depois de um rótulo "leiloeiro oficial" com dois-pontos, até o fim da linha; as mesmas palavras sem dois-pontos aparecem no meio de frases;
+- uma data de homologação aparece perto da menção aos dois leilões, sem horário; a tabela de imóveis do anexo repete o número do leilão como cabeçalho de coluna de valor.
+
+`tests/editais.py` traz, escritos **à mão** com essa estrutura, `EDITAL_COMPLETO` (as duas datas, site `https://leiloeiro-exemplo.com.br` e `LEILOEIRO EXEMPLO`) e `EDITAL_SO_2O_LEILAO`. Não copie trechos do edital real para o repositório.
+
+**Regras do parser (`ler_edital`):** um campo só é preenchido quando todas as passagens que o trazem concordam; se discordam, fica `None`. Data sem horário fica `None` (meia-noite faria o radar dar o leilão por encerrado antes de ele acontecer). Datas e horas inválidas ficam `None`. O site fica como o edital escreve, sem completar `https://` (para comparar as passagens, ignora esquema, `www.` e `/` final). O nome do leiloeiro só vale depois do rótulo com dois-pontos e só com letras, espaços e `.'-`.
 
 - [ ] **Step 2: Escrever os testes que falham**
 
@@ -261,7 +271,9 @@ def test_pdf_corrompido(tmp_path):
         extrair_texto_pdf(caminho)
 ```
 
-`PDF_COM_TEXTO` é um PDF mínimo (uma página, uma fonte padrão Helvetica, um texto `"1º LEILÃO: 15/01/2027"` com a codificação WinAnsi) escrito como bytes em `tests/editais.py`. O implementador confere que ele abre num leitor de PDF.
+`PDF_COM_TEXTO` é um PDF mínimo (uma página, uma fonte padrão Helvetica, um texto `"1º LEILÃO: 15/01/2027"` com a codificação WinAnsi) montado em bytes por `montar_pdf` em `tests/editais.py`, que calcula os offsets da tabela xref; `PDF_SEM_TEXTO` é a mesma página sem texto. O `pypdf` em modo estrito abre os dois sem aviso.
+
+Além dos testes acima: formatos de data e hora (`10h30`, `9h`, `14:00 horas`, mês por extenso, data na linha de baixo do rótulo), data duvidosa (sem horário, inválida, duas datas diferentes) fica `None`, site escrito de jeitos diferentes, sites diferentes, e-mail e número de item que não são site, leiloeiro sem dois-pontos ou com nome estranho, o valor de `Informativo.LEILAO_ENCERRADO`, `leilao_encerrado` com só a data do 1º leilão (falso), e no `test_pdf_texto.py` o arquivo ausente e o PDF sem texto (`PdfIlegivel`) e o PDF corrompido sem nenhum aviso do `pypdf` no log (o adapter sobe o logger `pypdf` para `ERROR`; o motivo vai na exceção).
 
 - [ ] **Step 3: Rodar e ver falhar** — `uv run python -m pytest tests/core/test_edital.py tests/adapters/test_pdf_texto.py -v` → FAIL
 - [ ] **Step 4: Implementar `ler_edital` com os padrões vistos no Step 1, e `extrair_texto_pdf`**
