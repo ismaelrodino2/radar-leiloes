@@ -521,7 +521,7 @@ def gravar_visita(
         status=visita.status.value,
         url_final=visita.url_final,
         texto=visita.texto,
-        links=[{"texto": link.texto, "href": link.href} for link in visita.links],
+        links=[_link_para_json(link) for link in visita.links],
         imagens=list(visita.imagens),
         erro=visita.erro,
     )
@@ -530,6 +530,14 @@ def gravar_visita(
     sessao.add(modelo)
     sessao.flush()
     return modelo.id
+
+
+def _link_para_json(link: Link) -> dict[str, str]:
+    """O `onclick` só entra quando existe: as visitas antigas guardam só texto e href."""
+    json = {"texto": link.texto, "href": link.href}
+    if link.onclick:
+        json["onclick"] = link.onclick
+    return json
 
 
 def _aplicar_leitura(modelo: VisitaModelo, leitura: LeituraPagina) -> None:
@@ -565,7 +573,7 @@ def visitas_para_reprocessar(sessao: Session) -> list[VisitaParaReprocessar]:
         VisitaParaReprocessar(
             m.id,
             m.texto,
-            tuple(Link(x["texto"], x["href"]) for x in m.links),
+            tuple(Link(x["texto"], x["href"], x.get("onclick", "")) for x in m.links),
             tuple(m.imagens),
         )
         for m in modelos

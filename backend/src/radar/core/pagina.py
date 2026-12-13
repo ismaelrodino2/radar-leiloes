@@ -25,6 +25,8 @@ from radar.core.texto import normalizar_texto
 class Link:
     texto: str
     href: str
+    # Atributo `onclick` do link: botões da Caixa (edital) abrem o PDF por JavaScript.
+    onclick: str = ""
 
 
 @dataclass(frozen=True)
@@ -119,6 +121,10 @@ _REGULARIZACAO_MODELO = re.compile(
 _CITA_10 = re.compile(r"\b10\s*%")
 _FRACAO = re.compile(r"\bfracao ideal\b|\bnua propriedade\b|\bvenda de direitos\b")
 _EDITAL = re.compile(r"/editais/([a-z0-9]+)\.pdf", re.IGNORECASE)
+# Linha "Edital: 0007/0326 - CPA/RS" logo depois de "Leilão SFI" (texto já normalizado).
+# No Leilão SFI o PDF fica em /editais/EL<número><ano><comissão><UF>.PDF (conferido em editais
+# reais). Na licitação aberta a regra é outra, então ela não é deduzida.
+_EDITAL_SFI = re.compile(r"leilao sfi\s+edital:\s*(\d{4})/(\d{4})\s*-\s*([a-z]{1,10})/([a-z]{2})\b")
 
 
 @dataclass(frozen=True)
@@ -305,14 +311,16 @@ def _e_botao_matricula(link: Link) -> bool:
     return _texto_do_link(link).startswith("baixar matricula")
 
 
-def _codigo_edital(links: Sequence[Link]) -> str | None:
+def _codigo_edital(links: Sequence[Link], texto: str) -> str | None:
+    """O código do link (href ou JavaScript do botão); sem ele, o da linha "Edital:" do SFI."""
     for link in links:
         if _e_pdf_matricula(link):
             continue
-        encontrado = _EDITAL.search(link.href)
+        encontrado = _EDITAL.search(link.href) or _EDITAL.search(link.onclick)
         if encontrado:
             return encontrado.group(1).upper()
-    return None
+    sfi = _EDITAL_SFI.search(" ".join(normalizar_texto(texto).split()))
+    return "EL" + "".join(sfi.groups()).upper() if sfi else None
 
 
 _REGRAS_DA_PAGINA = (
@@ -359,7 +367,7 @@ def interpretar_pagina(texto: str, links: Sequence[Link], imagens: Sequence[str]
     fotos = tuple(dict.fromkeys(i for i in imagens if "/fotos/" in urlsplit(i).path))
     return LeituraPagina(
         achados=_achados(lido, matricula),
-        codigo_edital=_codigo_edital(links),
+        codigo_edital=_codigo_edital(links, texto),
         tem_link_matricula=tem_link_matricula,
         site_leiloeiro=site_leiloeiro,
         fotos=fotos,

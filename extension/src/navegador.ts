@@ -1,6 +1,6 @@
 import { urlPermitida } from "./desafio"
 import { carregou, leituraSemScript } from "./leitura"
-import { TempoEsgotado, type LeituraAba, type Navegador } from "./tipos"
+import { TempoEsgotado, type LeituraAba, type LinkPagina, type Navegador } from "./tipos"
 
 const NOME_GRUPO = "Radar"
 // MV3: sem nenhuma chamada de API, o Chrome encerra o worker em cerca de 30 s, o mesmo tempo
@@ -75,12 +75,20 @@ function esperarCarregar(tabId: number, timeoutMs: number): Promise<void> {
   })
 }
 
-/** Só leitura: lê texto, links e imagens. Nunca clica, preenche nem envia nada. */
-function lerDocumento() {
+/**
+ * Só leitura: lê texto, links e imagens. Nunca clica, preenche nem envia nada.
+ * Roda dentro da página (executeScript): não pode usar nada de fora da função.
+ */
+export function lerDocumento(): LeituraAba {
   return {
     urlFinal: location.href,
     texto: document.body?.innerText ?? "",
-    links: [...document.links].map((a) => ({ texto: (a.innerText || a.textContent || "").trim(), href: a.href })),
+    links: [...document.links].map((a) => {
+      const link: LinkPagina = { texto: (a.innerText || a.textContent || "").trim(), href: a.href }
+      const onclick = a.getAttribute("onclick")
+      if (onclick) link.onclick = onclick
+      return link
+    }),
     imagens: [...document.images].map((i) => i.src),
   }
 }

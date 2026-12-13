@@ -322,7 +322,7 @@ def criar_app(
             url_final=corpo.url_final,
             status=corpo.status,
             texto=corpo.texto,
-            links=tuple(Link(texto=x.texto, href=x.href) for x in corpo.links),
+            links=tuple(Link(texto=x.texto, href=x.href, onclick=x.onclick) for x in corpo.links),
             imagens=tuple(corpo.imagens),
             erro=corpo.erro,
         )

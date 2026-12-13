@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,7 @@ from radar.adapters.banco.repositorio import ultimas_visitas
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.api.app import criar_app
 from radar.cli.main import app as app_cli
+from radar.servicos.verificacao import reprocessar_visitas
 from tests.cli import ENV, runner
 from tests.fabricas import AUTH, LINHA_OK, LINK_OK, VISITA_JSON, _configurar, _preparar
 from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR
@@ -234,6 +236,33 @@ def test_post_visita_com_codigo_agenda_o_edital(
     r = _cliente(fabrica).post("/visitas", headers=AUTH, json={**VISITA_JSON, "links": LINKS_JSON})
     assert r.status_code == 200
     assert _sem_rede_no_edital == [("1000000000001", CODIGO)]
+
+
+BOTAO_EDITAL_JSON = {
+    "texto": "Baixar edital e anexos",
+    "href": "https://venda-imoveis.caixa.gov.br/sistema/detalhe-imovel.asp?hdnimovel=1#",
+    "onclick": "abrirDocumento('/editais/EL00070326CPVEEX.PDF')",
+}
+
+
+def test_post_visita_le_o_codigo_no_javascript_do_botao(
+    fabrica: FabricaSessao, tmp_path: Path, _sem_rede_no_edital: list[tuple[str, str]]
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    corpo = {**VISITA_JSON, "links": [BOTAO_EDITAL_JSON]}
+    r = _cliente(fabrica).post("/visitas", headers=AUTH, json=corpo)
+    assert r.status_code == 200
+    assert _sem_rede_no_edital == [("1000000000001", "EL00070326CPVEEX")]
+
+
+def test_javascript_do_botao_fica_guardado_para_o_reprocessamento(
+    fabrica: FabricaSessao, tmp_path: Path, _sem_rede_no_edital: list[tuple[str, str]]
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    corpo = {**VISITA_JSON, "links": [BOTAO_EDITAL_JSON]}
+    _cliente(fabrica).post("/visitas", headers=AUTH, json=corpo)
+    # Sem o `onclick` guardado, o código sumiria e a visita contaria como mudada.
+    assert reprocessar_visitas(fabrica, datetime.now(UTC)) == 0
 
 
 def test_post_visita_sem_codigo_nao_agenda(

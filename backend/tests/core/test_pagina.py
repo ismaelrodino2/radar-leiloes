@@ -314,6 +314,40 @@ def test_codigo_edital_ignora_matricula_e_sai_em_maiusculas() -> None:
     assert interpretar_pagina("", links, []).codigo_edital == "EL00000000CPAEX"
 
 
+BOTAO_EDITAL = Link(
+    "Baixar edital e anexos",
+    "https://venda-imoveis.caixa.gov.br/sistema/detalhe-imovel.asp?hdnimovel=1#",
+)
+
+
+def test_codigo_edital_do_texto_no_leilao_sfi() -> None:
+    # O botão do edital abre por JavaScript (href com "#"); o código vem da linha "Edital:".
+    texto = "Leilão SFI\nEdital:\xa00007/0326 - CPA/EX\nNúmero do item: 1\n"
+    assert interpretar_pagina(texto, [BOTAO_EDITAL], []).codigo_edital == "EL00070326CPAEX"
+
+
+def test_codigo_edital_do_texto_nao_vale_fora_do_leilao_sfi() -> None:
+    # Na licitação aberta o endereço segue outra regra: o radar não chuta.
+    texto = "Licitação Aberta\nEdital: 0007/0326 - CPVE/EX\n"
+    assert interpretar_pagina(texto, [BOTAO_EDITAL], []).codigo_edital is None
+
+
+def test_codigo_edital_do_link_vale_mais_que_o_do_texto() -> None:
+    texto = "Leilão SFI\nEdital: 0007/0326 - CPA/EX\n"
+    links = [Link("Edital", "https://venda-imoveis.caixa.gov.br/editais/EL00000000CPAEX.PDF")]
+    assert interpretar_pagina(texto, links, []).codigo_edital == "EL00000000CPAEX"
+
+
+def test_codigo_edital_no_javascript_do_botao() -> None:
+    botao = Link(
+        BOTAO_EDITAL.texto,
+        BOTAO_EDITAL.href,
+        onclick="abrirDocumento('/editais/EL00070326CPVEEX.PDF')",
+    )
+    texto = "Licitação Aberta\nEdital: 0007/0326 - CPVE/EX\n"
+    assert interpretar_pagina(texto, [botao], []).codigo_edital == "EL00070326CPVEEX"
+
+
 def test_fotos_sem_repeticao_e_so_da_pasta_de_fotos() -> None:
     outra = "https://venda-imoveis.caixa.gov.br/fotos/F100000000000122.jpg"
     imagens = [

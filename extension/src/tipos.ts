@@ -5,6 +5,8 @@ export interface ItemFila {
 export interface LinkPagina {
   texto: string
   href: string
+  /** Atributo onclick, só quando existe: o botão do edital da Caixa abre o PDF por JavaScript. */
+  onclick?: string
 }
 export interface LeituraAba {
   urlFinal: string
