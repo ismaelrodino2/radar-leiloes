@@ -16,7 +16,7 @@ O driver do banco é o pg8000 (Python puro), porque o Windows Application Contro
 Sempre `uv run python -m radar ...`:
 
 - `coletar [--arquivo CAMINHO]`: baixa o CSV da Caixa (no máximo uma tentativa por hora) e grava a versão nova. Com `--arquivo`, importa um CSV já salvo, sem rede e sem contar no limite.
-- `configurar --arquivo CAMINHO`: importa preferências e custos do TOML (`preferencias.toml` serve só para isso) e grava no banco. Na primeira vez, as regras ficam no perfil Conservador; depois, ficam como estão.
+- `configurar [--arquivo CAMINHO]`: importa preferências e custos do TOML (padrão: `preferencias.toml`, que serve só para isso) e grava no banco. Na primeira vez, as regras ficam no perfil Conservador; depois, ficam como estão.
 - `perfil NOME`: aplica `conservador`, `equilibrado` ou `agressivo` (regras ligadas e folga do caixa).
 - `regra NOME --ligar` ou `--desligar`: muda uma regra; o nome do perfil fica e a tela mostra "(alterado)".
 - `configuracao`: mostra preferências, custos, perfil e regras gravados.

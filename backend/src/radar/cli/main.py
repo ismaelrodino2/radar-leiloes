@@ -32,19 +32,29 @@ from radar.cli.formato import (
     formatar_percentual,
     formatar_reais,
 )
-from radar.core.achados import ResultadoRegra
+from radar.core.achados import Informativo, ResultadoRegra
 from radar.core.coleta import OrigemColeta, ResultadoColeta
 from radar.core.configuracao import Configuracao
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, aplicar_etapa1
 from radar.core.imovel import Modalidade
 from radar.core.preferencias import ParametrosCusto, Preferencias
-from radar.core.regras import Perfil, Regra, aplicar_perfil
+from radar.core.regras import ConfiguracaoRegras, Perfil, Regra, aplicar_perfil
 from radar.servicos.avaliacao import avaliar_ativos
 from radar.servicos.coleta import ColetaAdiada, executar_coleta
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[3]
 CONFIG_PADRAO = RAIZ_BACKEND / "preferencias.toml"
 DADOS_PADRAO = RAIZ_BACKEND.parent / "dados"
+
+# Regras que só passam a ser verificadas nos planos 5 e 6; até lá, ligar ou desligar não muda nada.
+REGRAS_AINDA_NAO_AVALIADAS = frozenset(
+    {
+        Regra.GRAVAME,
+        Regra.CONDOMINIO_TRIBUTOS,
+        Regra.MATRICULA_INDISPONIVEL,
+        Regra.OCUPADO,
+    }
+)
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -59,11 +69,20 @@ def _falhar(mensagem: str) -> typer.Exit:
     return typer.Exit(code=1)
 
 
+def _rotulo_informativo(informativo: Informativo, area_minima_m2: Decimal) -> str:
+    if informativo is Informativo.DISPUTA:
+        return "disputa"
+    if informativo is Informativo.AREA_PEQUENA:
+        return f"área < {_numero(area_minima_m2)} m²"
+    return "vaga?"
+
+
 def _montar_tabela(
-    aprovados: list[ResultadoEtapa1], data_geracao: str, ligadas: frozenset[Regra]
+    aprovados: list[ResultadoEtapa1], data_geracao: str, regras: ConfiguracaoRegras
 ) -> Table:
+    ligadas = regras.ligadas
     tabela = Table(title=f"Imóveis que cabem no caixa (lista gerada em {data_geracao})")
-    tabela.add_column("Nº")
+    tabela.add_column("Nº", no_wrap=True, min_width=13)
     tabela.add_column("Cidade")
     tabela.add_column("Bairro")
     tabela.add_column("Modalidade")
@@ -94,7 +113,9 @@ def _montar_tabela(
             formatar_reais(r.caixa.total),
             sobra,
             f"[red]{escape(alertas)}[/red]" if alertas else "",
-            escape("; ".join(i.value for i in r.informativos)),
+            escape(
+                "; ".join(_rotulo_informativo(i, regras.area_minima_m2) for i in r.informativos)
+            ),
         )
     return tabela
 
@@ -264,15 +285,32 @@ def historico(numero: Annotated[str, typer.Argument(help="Número do imóvel.")]
 def _imprimir_funil(
     console: Console,
     resultados: list[ResultadoEtapa1],
-    ligadas: frozenset[Regra],
+    regras: ConfiguracaoRegras,
     data_geracao: str | None,
     ignoradas: int,
     origem_custos: str,
+    regras_do_arquivo: bool = False,
 ) -> None:
     aprovados = [r for r in resultados if r.passou]
 
+    alterado = " (alterado)" if regras.alterado else ""
+    linha_regras = (
+        f"Regras: perfil {regras.perfil.value}{alterado} · "
+        f"folga {_numero(regras.folga_caixa_percentual)}% (parâmetro seu)"
+    )
+    if regras_do_arquivo:
+        linha_regras += " (padrão do --arquivo; o perfil salvo no banco não é usado)"
+    console.print(linha_regras)
+
     if aprovados:
-        console.print(_montar_tabela(aprovados, data_geracao or "data desconhecida", ligadas))
+        console.print(_montar_tabela(aprovados, data_geracao or "data desconhecida", regras))
+        legenda = [
+            f"{_rotulo_informativo(i, regras.area_minima_m2)} = {i.value}"
+            for i in Informativo
+            if any(i in r.informativos for r in aprovados)
+        ]
+        if legenda:
+            console.print(f"Legenda dos informativos: {escape('; '.join(legenda))}")
     else:
         console.print("Nenhum imóvel passa com as preferências atuais.")
     console.print(f"{len(aprovados)} de {len(resultados)} imóveis passam na etapa 1.")
@@ -280,8 +318,11 @@ def _imprimir_funil(
         console.print(f"{ignoradas} linhas do CSV ignoradas (formato inesperado).")
 
     contagem = Counter(m for r in resultados for m in r.motivos)
-    partes = " · ".join(f"{m.value} {contagem[m]}" for m in (*MotivoReprovacao, *Regra))
-    console.print(f"Reprovados por motivo: {partes}")
+    partes = " · ".join(
+        f"{m.value} {contagem[m]}" for m in (*MotivoReprovacao, *Regra) if contagem[m] > 0
+    )
+    console.print(f"Reprovados por motivo: {partes or 'nenhum'}")
+    console.print("Gravame, condomínio/tributos, matrícula e ocupação ainda não são verificados.")
 
     if any(r.imovel.modalidade == Modalidade.LEILAO_SFI for r in aprovados):
         console.print(
@@ -290,7 +331,7 @@ def _imprimir_funil(
     console.print(
         "Caixa necessário = entrada + ITBI + registro + comissão + reserva de 10% da avaliação "
         "para dívidas + 12 meses de manutenção. ITBI, registro, comissão e manutenção são "
-        f"parâmetros seus, em {escape(origem_custos)}."
+        f"parâmetros seus, {escape(origem_custos)}."
     )
     console.print(AVISO_DESCONTO)
     console.print(AVISO_ESTUDO)
@@ -306,7 +347,10 @@ def _carregar_toml(caminho: Path) -> tuple[Preferencias, ParametrosCusto]:
 @app.command()
 def funil(
     arquivo: Annotated[
-        Path | None, typer.Option(help="CSV salvo; com ele, não usa o banco nem a rede.")
+        Path | None,
+        typer.Option(
+            help="CSV salvo; com ele, não usa o banco nem a rede e aplica o perfil Conservador."
+        ),
     ] = None,
     config: Annotated[
         Path | None,
@@ -330,10 +374,11 @@ def funil(
         _imprimir_funil(
             console,
             resultados,
-            regras.ligadas,
+            regras,
             leitura.data_geracao,
             leitura.ignoradas,
-            str(caminho),
+            f"no arquivo {caminho}",
+            regras_do_arquivo=True,
         )
         return
 
@@ -355,11 +400,11 @@ def funil(
         raise _falhar(
             "Nenhuma coleta no banco ainda. Rode `uv run python -m radar coletar` primeiro."
         )
-    origem = str(config) if config is not None else "a configuração do banco"
+    origem = f"no arquivo {config}" if config is not None else "na configuração do banco"
     _imprimir_funil(
         console,
         avaliacao.resultados,
-        configuracao.regras.ligadas,
+        configuracao.regras,
         avaliacao.data_geracao,
         0,
         origem,
@@ -368,7 +413,7 @@ def funil(
 
 MENSAGEM_SEM_CONFIGURACAO = (
     "O banco ainda não tem configuração. Rode "
-    "`uv run python -m radar configurar --arquivo backend/preferencias.toml` primeiro."
+    "`uv run python -m radar configurar` (em backend/) primeiro."
 )
 
 
@@ -385,7 +430,7 @@ def _numero(valor: Decimal) -> str:
 
 @app.command()
 def configurar(
-    arquivo: Annotated[Path, typer.Option(help="TOML com preferências e custos.")],
+    arquivo: Annotated[Path, typer.Option(help="TOML com preferências e custos.")] = CONFIG_PADRAO,
 ) -> None:
     """Grava preferências e custos do TOML no banco (as regras ficam como estão)."""
     preferencias, custos = _carregar_toml(arquivo)
@@ -401,7 +446,9 @@ def configurar(
 
 
 @app.command()
-def perfil(nome: Annotated[Perfil, typer.Argument(help="Perfil de investidor.")]) -> None:
+def perfil(
+    nome: Annotated[Perfil, typer.Argument(case_sensitive=False, help="Perfil de investidor.")],
+) -> None:
     """Aplica um perfil: regras ligadas e folga de caixa (mantém a área mínima)."""
     with _erros_de_banco():
         fabrica = _abrir_banco()
@@ -417,7 +464,7 @@ def perfil(nome: Annotated[Perfil, typer.Argument(help="Perfil de investidor.")]
 
 @app.command()
 def regra(
-    nome: Annotated[Regra, typer.Argument(help="Regra a mudar.")],
+    nome: Annotated[Regra, typer.Argument(case_sensitive=False, help="Regra a mudar.")],
     ligar: Annotated[bool, typer.Option("--ligar", help="Liga a regra.")] = False,
     desligar: Annotated[bool, typer.Option("--desligar", help="Desliga a regra.")] = False,
 ) -> None:
@@ -464,7 +511,9 @@ def configuracao() -> None:
     console.print("Regras")
     console.print(f"  perfil: {r.perfil.value}{' (alterado)' if r.alterado else ''}")
     for regra_ in Regra:
-        console.print(f"  {regra_.value}: {'ligada' if regra_ in r.ligadas else 'desligada'}")
-    console.print(f"  folga do caixa: {_numero(r.folga_caixa_percentual)}%")
-    console.print(f"  área mínima: {_numero(r.area_minima_m2)} m²")
+        estado = "ligada" if regra_ in r.ligadas else "desligada"
+        nota = " (ainda não avaliada)" if regra_ in REGRAS_AINDA_NAO_AVALIADAS else ""
+        console.print(f"  {regra_.value}: {estado}{nota}")
+    console.print(f"  folga do caixa: {_numero(r.folga_caixa_percentual)}% (parâmetro seu)")
+    console.print(f"  área mínima: {_numero(r.area_minima_m2)} m² (parâmetro seu)")
     console.print(AVISO_ESTUDO)

@@ -77,7 +77,6 @@ def aplicar_etapa1(
             motivos.append(MotivoReprovacao.DESCONTO)
         if caixa.total > limite:
             motivos.append(MotivoReprovacao.CAIXA)
-        so_pela_folga = preferencias.caixa_disponivel < caixa.total <= limite
 
         achados = _achados_csv(imovel, preferencias, descricao.menciona_fracao)
         motivos.extend(
@@ -85,6 +84,8 @@ def aplicar_etapa1(
             for a in sorted(achados, key=lambda a: list(Regra).index(a.regra))
             if a.resultado is ResultadoRegra.ACHOU and a.regra in regras.ligadas
         )
+
+        so_pela_folga = not motivos and preferencias.caixa_disponivel < caixa.total <= limite
 
         informativos: list[Informativo] = []
         if imovel.modalidade == Modalidade.VENDA_ONLINE:

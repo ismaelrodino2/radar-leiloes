@@ -76,3 +76,72 @@ def test_funil_arquivo_e_uma_pasta(tmp_path: Path) -> None:
     assert resultado.exit_code == 1
     assert "Erro:" in resultado.output
     assert "Traceback" not in resultado.output
+
+
+def test_funil_em_120_colunas_mantem_o_numero_inteiro(tmp_path: Path) -> None:
+    arquivo, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
+    r = runner.invoke(
+        app, ["funil", "--arquivo", str(arquivo), "--config", str(config)], env={"COLUMNS": "120"}
+    )
+    assert r.exit_code == 0, r.output
+    linhas = [x for x in r.output.splitlines() if "1000000000001" in x]
+    assert len(linhas) == 1
+
+
+def test_funil_informativos_curtos_e_legenda(tmp_path: Path) -> None:
+    linha = (
+        LINHA_OK.replace("1 vaga(s) de garagem", "sem vaga")
+        .replace("50.00 de área total", "20.00 de área privativa")
+        .replace("Venda Direta Online", "Venda Online")
+    )
+    arquivo, config = _arquivos(tmp_path, montar_csv(linha))
+    r = _invocar("funil", "--arquivo", arquivo, "--config", config)
+    assert r.exit_code == 0, r.output
+    tabela = r.output.split("Legenda")[0]
+    assert "disputa" in tabela and "vaga?" in tabela and "área < 30 m²" in tabela
+    assert "vaga não informada: confirme" not in tabela
+    assert "vaga? = vaga não informada: confirme" in r.output
+    assert "disputa = modalidade com disputa" in r.output
+    assert "área < 30 m² = área pequena" in r.output
+
+
+def test_funil_sem_informativos_nao_imprime_legenda(tmp_path: Path) -> None:
+    linha = LINHA_OK.replace("Venda Direta Online", "Leilão SFI - Edital Único").replace(
+        ";Sim;", ";Não;"
+    )
+    toml = TOML_VALIDO.replace("financiar = true", "financiar = false")
+    arquivo, config = _arquivos(tmp_path, montar_csv(linha), toml)
+    r = _invocar("funil", "--arquivo", arquivo, "--config", config)
+    assert r.exit_code == 0, r.output
+    assert "Legenda" not in r.output
+
+
+def test_funil_mostra_as_regras_usadas_com_arquivo(tmp_path: Path) -> None:
+    arquivo, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
+    r = _invocar("funil", "--arquivo", arquivo, "--config", config)
+    assert "Regras: perfil conservador · folga 0% (parâmetro seu)" in r.output
+    assert "(padrão do --arquivo; o perfil salvo no banco não é usado)" in r.output
+    assert "alterado" not in r.output
+
+
+def test_funil_help_do_arquivo_cita_o_conservador() -> None:
+    r = runner.invoke(app, ["funil", "--help"], env=ENV)
+    assert "Conservador" in " ".join(r.output.split())
+
+
+def test_funil_lista_so_motivos_com_contagem_e_avisa_etapa_2(tmp_path: Path) -> None:
+    outra = LINHA_OK.replace("1000000000001", "1000000000002").replace("PORTO ALEGRE", "CANOAS")
+    arquivo, config = _arquivos(tmp_path, montar_csv(LINHA_OK, outra))
+    r = _invocar("funil", "--arquivo", arquivo, "--config", config)
+    motivos = next(x for x in r.output.splitlines() if x.startswith("Reprovados por motivo"))
+    assert "cidade 1" in motivos
+    assert "gravame" not in motivos and "preço" not in motivos
+    assert "Gravame, condomínio/tributos, matrícula e ocupação ainda não são verificados." in (
+        " ".join(r.output.split())
+    )
+
+
+def test_funil_sem_reprovados_diz_nenhum(tmp_path: Path) -> None:
+    arquivo, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
+    r = _invocar("funil", "--arquivo", arquivo, "--config", config)
+    assert "Reprovados por motivo: nenhum" in r.output
