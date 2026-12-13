@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Radar de Leilões",
+  "version": "0.1.0",
+  "description": "Visita, em abas de fundo, as páginas da fila do radar local e envia o texto para o servidor.",
+  "permissions": ["tabs", "tabGroups", "scripting", "storage", "declarativeNetRequest", "webNavigation"],
+  "host_permissions": [
+    "https://venda-imoveis.caixa.gov.br/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "http://radar.localhost/*"
+  ],
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "Radar de Leilões" },
+  "options_page": "opcoes.html",
+  "declarative_net_request": {
+    "rule_resources": [{ "id": "regras", "enabled": true, "path": "regras.json" }]
+  }
+}

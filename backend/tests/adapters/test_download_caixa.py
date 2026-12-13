@@ -95,3 +95,28 @@ def test_corpo_que_nao_e_o_csv_mantem_arquivo_anterior(tmp_path: Path, corpo: by
 
     assert destino.read_bytes() == b"antigo"
     assert not destino.with_suffix(".csv.tmp").exists()
+
+
+@pytest.mark.parametrize(
+    ("resposta", "status"),
+    [
+        (httpx.Response(302, headers={"Location": "/x"}), 302),
+        (httpx.Response(500), 500),
+        (httpx.Response(200, content=b"<html>humano?</html>"), 200),
+        (httpx.Response(200, content=b"lixo"), 200),
+    ],
+)
+def test_erro_guarda_o_status_http(tmp_path: Path, resposta: httpx.Response, status: int) -> None:
+    cliente = _cliente(httpx.MockTransport(lambda r: resposta))
+    with pytest.raises(ErroDownload) as erro:
+        baixar_csv_caixa(cliente, tmp_path / "a.csv")
+    assert erro.value.status_http == status
+
+
+def test_erro_de_rede_nao_tem_status(tmp_path: Path) -> None:
+    def falha(requisicao: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("sem rede")
+
+    with pytest.raises(ErroDownload) as erro:
+        baixar_csv_caixa(_cliente(httpx.MockTransport(falha)), tmp_path / "a.csv")
+    assert erro.value.status_http is None

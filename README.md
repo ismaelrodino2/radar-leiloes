@@ -1,0 +1,95 @@
+# radar-leiloes
+
+Radar pessoal de imóveis da Caixa no Rio Grande do Sul. Ele coleta a lista, filtra com regras determinísticas, confere a fundo só os poucos imóveis que sobram e avisa por e-mail. É um projeto de estudo e de portfólio.
+
+> Estudo e triagem, não assessoria jurídica nem financeira. Nada aqui substitui ler o edital, tirar a matrícula atualizada no cartório e consultar um profissional.
+
+## 1. O problema
+
+Quem investe em imóvel de leilão gasta horas, todo dia, abrindo o site e refazendo a mesma conta: quanto dinheiro precisa ter na mão (entrada, taxas, dívidas que ficam com o comprador) e se o imóvel tem alguma armadilha, como ocupação, penhora ou fração ideal. A maior parte da lista nunca caberia no caixa de quem está olhando, e o tempo vai embora nessa garimpagem. O radar faz essa triagem sozinho e mostra só o que cabe e passou nas regras de risco escolhidas pelo usuário.
+
+## 2. O que o radar faz
+
+O funil tem duas etapas, e a IA só entra no fim:
+
+1. **Etapa 1, sobre a lista inteira.** Todo dia o radar baixa a planilha da Caixa, guarda cada versão e o histórico de cada imóvel, e aplica regras que são código comum: preço, cidade, área, tipo de venda e a conta do caixa necessário. Quem não cabe fica de fora, com o motivo guardado.
+2. **Etapa 2, só em quem passou.** Com um clique no botão play da extensão do Chrome, o radar visita a página de cada sobrevivente, lê o texto e aplica as regras de risco (ocupação, financiamento, dívidas). Em seguida baixa a matrícula e o edital, e a IA lê a matrícula (ônus, cancelamentos, fração ideal, data da certidão), sempre citando o trecho de onde tirou cada coisa.
+
+Para o usuário, aparecem duas coisas:
+
+- **O e-mail diário**, com o resumo do que mudou desde o último envio e o link de cada imóvel.
+- **A página do Radar**, aberta pela extensão. Ela tem uma lista em abas por estado (cabe no caixa, verificado pelo radar, red flag, fora do funil, saiu da lista), com preço, caixa necessário, sobra e motivo em cada linha, e uma tela de detalhe com o caixa decomposto, as red flags em vermelho, as regras conferidas, o histórico de preço e as anotações do usuário. Há também uma tela de configurações, com perfis (conservador, equilibrado, agressivo) e chaves para ligar e desligar cada regra.
+
+Uma imagem da página do Radar ainda não está no repositório: ela mostraria dados reais, e este repositório é público.
+
+## 3. Arquitetura
+
+```
+┌──────────── Servidor (Python, na máquina do usuário) ───────────────┐
+│ coleta CSV → histórico → etapa 1 do funil → fila                    │
+│ baixa matrícula e edital · lê edital · IA (OCR + fluxo LangGraph)   │
+│ e-mail · API HTTP local (FastAPI) · Postgres (Docker)               │
+└────────────────────────────────▲────────────────────────────────────┘
+                                 │ HTTP em localhost, com token
+┌────────────── Extensão do Chrome (Manifest V3, React) ──────────────┐
+│ popup: play, andamento, "abrir o Radar"                             │
+│ página do Radar: lista, detalhe, configurações, anotações           │
+│ worker: pega a fila, abre abas de fundo, lê o texto, devolve        │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+Tudo roda na máquina do usuário: o banco é um Postgres no Docker Compose (driver `pg8000`) e a API só escuta em `127.0.0.1`, protegida por um token local. O servidor fica em `backend/` e se divide em camadas:
+
+- `core`: regras e domínio puros (caixa necessário, regras do funil, estados, nota de confiança, métricas de avaliação). Não importa framework, banco, HTTP nem IA.
+- `adapters`: tudo que toca o mundo (CSV e páginas da Caixa, banco, PDF, OCR com Tesseract via Docker, e-mail, IA).
+- `servicos`: casos de uso que ligam `core` e `adapters`.
+- `api`: HTTP (FastAPI).
+- `cli`: comandos do dia a dia (`python -m radar ...`).
+- `mcp`: servidor MCP somente de leitura, para um assistente de IA consultar o banco.
+
+A extensão é fina: só leva o texto da página ao servidor. Quem decide o que é red flag é o `core`, testado em Python.
+
+**A regra da IA:** ela só roda no fim do funil, sobre os imóveis que passaram na etapa 1, nunca sobre a lista inteira. LangChain e LangGraph ficam só em `adapters/ia/`, atrás da interface `DocumentAnalyzer`; nenhum outro módulo os importa.
+
+## 4. Decisões técnicas e por quê
+
+- **Extensão com botão play, em vez de navegador sem tela.** O site da Caixa tem proteção contra robô. Em vez de disfarçar automação, o radar usa o Chrome do próprio usuário, com uma aba de fundo por vez e um clique humano para começar. Se o site pedir confirmação de que é humano, o imóvel fica "não verificado" e o radar não tenta passar.
+- **Fila calculada.** Quem precisa de visita é decidido na hora, a partir do que já se sabe (passou na etapa 1, visita velha, pedido de nova verificação), sem tabela de tarefas para ficar fora de sincronia.
+- **Estados calculados na leitura.** O estado de cada imóvel não é gravado: sai das preferências, dos switches e dos dados no momento de mostrar. Mudar uma regra recalcula tudo sem nova coleta.
+- **Checagem de trecho contra alucinação.** O modelo precisa citar o trecho da matrícula de onde tirou cada ônus. O código confere se o trecho existe no texto, se o cancelamento está ligado ao ato certo e se a palavra do tipo aparece. O que não confere vira "não verificado" e aparece assim para o usuário.
+- **Confiança calculada pelo código.** A nota de 0 a 1 de cada leitura sai de uma função pura no `core`: perde pontos por ônus que não confere com o texto, fração ideal sem trecho que confira, OCR ruim e data da certidão duvidosa. O modelo nunca dá nota a si mesmo.
+- **Local primeiro, API só quando a confiança é baixa.** A leitura começa num modelo local (Ollama, só CPU, devagar mas sem custo e sem o texto sair da máquina). Se a nota fica abaixo do limiar, ou se o modelo local falha, e o usuário liberou o uso externo, um fluxo LangGraph chama um modelo mais forte uma única vez e fica com a análise de nota maior. Sem a liberação, fica a leitura local com a nota registrada e a tela avisa "confira no PDF".
+- **Anonimização antes de sair da máquina.** Um modelo externo só é aceito com `RADAR_IA_PERMITE_EXTERNO=true`, e o texto vai anonimizado (CPF, CNPJ, RG, nomes depois de marcadores conhecidos e qualquer sequência longa de dígitos viram rótulos; uma última checagem, independente da anonimização, segura o envio se ainda sobrar algo com cara de CPF ou CNPJ). Um nome solto, sem marcador, pode escapar; por isso é opt-in.
+- **LangSmith só para a avaliação opcional.** O tracing automático é recusado (manda prompts para fora). O único uso permitido é `ia avaliar --langsmith`, que envia um dataset anonimizado e as métricas, e recusa o envio de qualquer documento em que ainda caiba um padrão de CPF ou CNPJ.
+- **TDD e arquitetura em camadas.** Primeiro o teste, visto falhando; os testes nunca chamam modelo nem Tesseract de verdade e usam textos sintéticos escritos à mão.
+- **CI e pre-commit.** Há workflows do GitHub Actions para o backend (ruff, format, mypy e pytest com Postgres) e para a extensão, e um `pre-commit` com ruff.
+
+## 5. Resultados da avaliação de IA
+
+O comando `ia avaliar` compara modelos na leitura de matrículas rotuladas à mão, em acerto, tempo e custo. **A avaliação ainda não foi rodada**, porque depende de rótulos que só o dono do projeto pode fazer, lendo matrículas reais que não vão para o repositório. Por isso a tabela abaixo está sem números, e nenhum número será inventado aqui. O passo a passo está em [`docs/avaliacao-ia.md`](docs/avaliacao-ia.md).
+
+| Modelo | Documentos | Erros | Precisão (ônus) | Revocação (ônus) | Acerto da fração ideal | Acerto da data | Tempo médio (s) | Custo (US$) | Escaladas |
+|---|---|---|---|---|---|---|---|---|---|
+| a preencher | | | | | | | | | |
+
+Quando rodar, só entram números nesta tabela, nunca texto de matrícula. Na avaliação, cada modelo lê sozinho (sem o fluxo de escalada), então "Escaladas" fica em 0.
+
+## 6. Como rodar
+
+- Servidor, banco, comandos e IA: [`backend/README.md`](backend/README.md).
+- Extensão do Chrome e página do Radar: [`extension/README.md`](extension/README.md).
+- Variáveis de ambiente: [`.env.example`](.env.example).
+- Decisões de produto e regras de negócio: [`docs/contexto-projeto.md`](docs/contexto-projeto.md) e a spec em `docs/superpowers/specs/`.
+
+## 7. Limites e aviso
+
+O radar é estudo e triagem, não assessoria jurídica nem financeira. "Verificado pelo radar" nunca quer dizer "perfeito": ocupação, matrícula atualizada no cartório e valor de mercado continuam com o usuário, e a tela lista isso.
+
+O que o radar nunca faz, mesmo que fosse possível:
+
+- dar lance, se habilitar, pagar, aceitar termos ou fazer login em nome do usuário;
+- disfarçar automação para passar por um anti-robô, ou resolver um desafio de "confirme que é humano";
+- mostrar dado de imóvel que não veio da fonte, ou chutar um campo que a fonte não deu;
+- rodar IA sobre a lista inteira.
+
+Por enquanto cobre só a Caixa no RS, e roda na máquina de quem o usa: não há login, multiusuário nem deploy na nuvem.

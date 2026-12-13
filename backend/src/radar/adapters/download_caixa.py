@@ -12,6 +12,10 @@ USER_AGENT = "radar-leiloes/0.1 (projeto pessoal de estudo; triagem de imoveis)"
 class ErroDownload(Exception):
     """Falha ao baixar o CSV; a mensagem ja esta pronta para o usuario."""
 
+    def __init__(self, mensagem: str, status_http: int | None = None) -> None:
+        super().__init__(mensagem)
+        self.status_http = status_http
+
 
 def criar_cliente(transport: httpx.BaseTransport | None = None) -> httpx.Client:
     return httpx.Client(
@@ -32,21 +36,25 @@ def baixar_csv_caixa(cliente: httpx.Client, destino: Path, url: str = URL_CSV_RS
         raise ErroDownload(
             f"A Caixa respondeu com status {resposta.status_code} (redirecionamento), "
             "provavelmente o bloqueio anti-robô. Tente de novo mais tarde; se já tem um CSV "
-            "salvo, use `radar funil --arquivo <caminho>`."
+            "salvo, use `uv run python -m radar coletar --arquivo <caminho>`.",
+            status_http=resposta.status_code,
         )
     if resposta.status_code != 200:
         raise ErroDownload(
-            f"A Caixa respondeu com status {resposta.status_code} em vez de entregar o CSV."
+            f"A Caixa respondeu com status {resposta.status_code} em vez de entregar o CSV.",
+            status_http=resposta.status_code,
         )
     if resposta.content.lstrip().startswith(b"<"):
         raise ErroDownload(
-            "A Caixa devolveu uma página em vez do CSV (possível bloqueio anti-robô)."
+            "A Caixa devolveu uma página em vez do CSV (possível bloqueio anti-robô).",
+            status_http=resposta.status_code,
         )
     if not resposta.content.strip() or CABECALHO_CSV not in resposta.content[:2048].decode(
         "iso-8859-1"
     ):
         raise ErroDownload(
-            "A Caixa devolveu algo que não parece o CSV de imóveis; nada foi gravado."
+            "A Caixa devolveu algo que não parece o CSV de imóveis; nada foi gravado.",
+            status_http=resposta.status_code,
         )
 
     temporario = destino.with_suffix(".csv.tmp")

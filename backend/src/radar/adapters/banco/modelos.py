@@ -1,0 +1,214 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class VersaoCsvModelo(Base):
+    __tablename__ = "versoes_csv"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    hash: Mapped[str] = mapped_column(String(64), index=True)
+    data_geracao: Mapped[str | None] = mapped_column(String(20))
+    arquivo: Mapped[str] = mapped_column(String(255))
+    criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ColetaModelo(Base):
+    __tablename__ = "coletas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    iniciada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    origem: Mapped[str] = mapped_column(String(20))
+    resultado: Mapped[str] = mapped_column(String(20))
+    status_http: Mapped[int | None] = mapped_column(Integer)
+    hash_csv: Mapped[str | None] = mapped_column(String(64))
+    entraram: Mapped[int | None] = mapped_column(Integer)
+    sairam: Mapped[int | None] = mapped_column(Integer)
+    alterados: Mapped[int | None] = mapped_column(Integer)
+    erro: Mapped[str | None] = mapped_column(Text)
+
+
+class CamposImovel:
+    """Campos de `Imovel` compartilhados por `imoveis` e `historico_imoveis`."""
+
+    uf: Mapped[str] = mapped_column(String(2))
+    cidade: Mapped[str] = mapped_column(Text)
+    bairro: Mapped[str] = mapped_column(Text)
+    endereco: Mapped[str] = mapped_column(Text)
+    preco: Mapped[Decimal] = mapped_column(Numeric)
+    avaliacao: Mapped[Decimal] = mapped_column(Numeric)
+    desconto: Mapped[Decimal] = mapped_column(Numeric)
+    aceita_financiamento: Mapped[bool] = mapped_column(Boolean)
+    descricao: Mapped[str] = mapped_column(Text)
+    modalidade: Mapped[str] = mapped_column(String(40))
+    link: Mapped[str] = mapped_column(Text)
+
+
+class ImovelModelo(CamposImovel, Base):
+    __tablename__ = "imoveis"
+
+    numero: Mapped[str] = mapped_column(String(20), primary_key=True)
+    primeiro_visto_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    saiu_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reverificar_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    acompanhado: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    valor_mercado: Mapped[Decimal | None] = mapped_column(Numeric)
+    valor_mercado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class HistoricoImovelModelo(CamposImovel, Base):
+    __tablename__ = "historico_imoveis"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    numero: Mapped[str] = mapped_column(ForeignKey("imoveis.numero"), index=True)
+    versao_id: Mapped[int] = mapped_column(ForeignKey("versoes_csv.id"))
+    registrado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    evento: Mapped[str] = mapped_column(String(10))
+
+
+class ConfiguracaoModelo(Base):
+    """Linha única (id = 1) com preferências, custos e regras."""
+
+    __tablename__ = "configuracao"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_configuracao_linha_unica"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    caixa_disponivel: Mapped[Decimal] = mapped_column(Numeric)
+    cidades: Mapped[list[str]] = mapped_column(JSON)
+    preco_minimo: Mapped[Decimal] = mapped_column(Numeric)
+    preco_maximo: Mapped[Decimal] = mapped_column(Numeric)
+    desconto_minimo: Mapped[Decimal] = mapped_column(Numeric)
+    financiar: Mapped[bool] = mapped_column(Boolean)
+    percentual_financiado: Mapped[Decimal] = mapped_column(Numeric)
+    itbi_percentual_padrao: Mapped[Decimal] = mapped_column(Numeric)
+    itbi_por_cidade: Mapped[dict[str, Any]] = mapped_column(JSON)
+    registro_percentual: Mapped[Decimal] = mapped_column(Numeric)
+    comissao_leiloeiro_percentual: Mapped[Decimal] = mapped_column(Numeric)
+    manutencao_mensal: Mapped[Decimal] = mapped_column(Numeric)
+    perfil: Mapped[str] = mapped_column(String(20))
+    regras_ligadas: Mapped[list[str]] = mapped_column(JSON)
+    folga_caixa_percentual: Mapped[Decimal] = mapped_column(Numeric)
+    area_minima_m2: Mapped[Decimal] = mapped_column(Numeric)
+    atualizada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class VisitaModelo(Base):
+    """Texto bruto de cada visita da extensão a uma página de detalhe."""
+
+    __tablename__ = "visitas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    numero: Mapped[str] = mapped_column(ForeignKey("imoveis.numero"), index=True)
+    visitada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(10))
+    url_final: Mapped[str] = mapped_column(Text)
+    texto: Mapped[str] = mapped_column(Text)
+    links: Mapped[list[dict[str, str]]] = mapped_column(JSON)
+    imagens: Mapped[list[str]] = mapped_column(JSON)
+    erro: Mapped[str | None] = mapped_column(Text)
+    achados: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    codigo_edital: Mapped[str | None] = mapped_column(String(40))
+    tem_link_matricula: Mapped[bool | None] = mapped_column(Boolean)
+    site_leiloeiro: Mapped[str | None] = mapped_column(Text)
+    fotos: Mapped[list[str] | None] = mapped_column(JSON)
+    reprocessada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DocumentoModelo(Base):
+    """Cada tentativa de baixar uma matrícula ou um edital."""
+
+    __tablename__ = "documentos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    numero: Mapped[str] = mapped_column(ForeignKey("imoveis.numero"), index=True)
+    tipo: Mapped[str] = mapped_column(String(10))
+    codigo: Mapped[str | None] = mapped_column(String(40))
+    url: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(15))
+    arquivo: Mapped[str | None] = mapped_column(String(255))
+    tamanho: Mapped[int | None] = mapped_column(Integer)
+    tentado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status_http: Mapped[int | None] = mapped_column(Integer)
+    erro: Mapped[str | None] = mapped_column(Text)
+    # Na matrícula, o texto do OCR (guardado para não refazer); no edital, o texto do PDF.
+    texto: Mapped[str | None] = mapped_column(Text)
+    dados: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # 0 a 100, só quando `texto` veio do OCR.
+    confianca_ocr: Mapped[float | None] = mapped_column(Float)
+
+
+class AnaliseModelo(Base):
+    """Cada tentativa de ler uma matrícula ou um edital com IA (com o resultado ou o erro)."""
+
+    __tablename__ = "analises"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    documento_id: Mapped[int] = mapped_column(ForeignKey("documentos.id"))
+    numero: Mapped[str] = mapped_column(ForeignKey("imoveis.numero"), index=True)
+    tipo: Mapped[str] = mapped_column(String(10))
+    modelo: Mapped[str] = mapped_column(String(80))
+    criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ok: Mapped[bool] = mapped_column(Boolean)
+    resultado: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    erro: Mapped[str | None] = mapped_column(Text)
+    duracao_ms: Mapped[int] = mapped_column(Integer)
+    confianca_ocr: Mapped[float | None] = mapped_column(Float)
+    # Da matrícula: a nota (0 a 1) que o código deu à análise, os motivos dela e se o modelo forte
+    # foi chamado. Nulos/falso no edital e nas análises anteriores ao plano 10.
+    confianca: Mapped[Decimal | None] = mapped_column(Numeric(3, 2))
+    escalou: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    motivos_confianca: Mapped[list[str] | None] = mapped_column(JSON)
+
+
+class AnotacaoModelo(Base):
+    """Nota do usuário sobre um imóvel, com a ocupação que ela afirma (se afirma)."""
+
+    __tablename__ = "anotacoes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    numero: Mapped[str] = mapped_column(ForeignKey("imoveis.numero"), index=True)
+    data: Mapped[date] = mapped_column(Date)
+    texto: Mapped[str] = mapped_column(Text)
+    ocupacao: Mapped[str | None] = mapped_column(String(12))
+    criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class EnvioModelo(Base):
+    """Cada tentativa de envio de e-mail.
+
+    O próximo diário parte do último que deu certo no mesmo canal: lê o histórico depois de
+    `historico_ate` e compara as red flags de agora com `red_flags`.
+    """
+
+    __tablename__ = "envios"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(15), index=True)
+    enviado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ok: Mapped[bool] = mapped_column(Boolean)
+    assunto: Mapped[str] = mapped_column(Text)
+    erro: Mapped[str | None] = mapped_column(Text)
+    canal: Mapped[str | None] = mapped_column(String(10))
+    historico_ate: Mapped[int | None] = mapped_column(Integer)
+    # Lista de [número, regra].
+    red_flags: Mapped[list[list[str]] | None] = mapped_column(JSON)

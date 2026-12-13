@@ -1,13 +1,41 @@
 import tomllib
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Annotated, Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
 from radar.core.preferencias import ParametrosCusto, Preferencias
 
-_Dinheiro = Annotated[Decimal, Field(ge=0)]
+MENSAGEM_CENTAVOS = "use no máximo 2 casas decimais (centavos)"
+
+
+def ate_dois_decimais(valor: object) -> object:
+    """Recusa dinheiro com mais de 2 casas olhando o valor cru, antes de o Decimal normalizar.
+
+    Assim "250.000" (duzentos e cinquenta mil escrito do jeito brasileiro) é recusado em vez de
+    virar 250. O que não é número passa adiante para o Pydantic apontar o erro.
+    """
+    if isinstance(valor, bool) or not isinstance(valor, str | float | Decimal):
+        return valor
+    try:
+        numero = Decimal(str(valor).strip())
+    except InvalidOperation:
+        return valor
+    expoente = numero.as_tuple().exponent
+    if isinstance(expoente, int) and expoente < -2:
+        raise ValueError(MENSAGEM_CENTAVOS)
+    return valor
+
+
+_Dinheiro = Annotated[Decimal, BeforeValidator(ate_dois_decimais), Field(ge=0)]
 _Percentual = Annotated[Decimal, Field(ge=0, le=100)]
 
 
@@ -15,7 +43,7 @@ class ConfiguracaoInvalida(Exception):
     """A mensagem já vem pronta para mostrar ao usuário."""
 
 
-class _ModeloPreferencias(BaseModel):
+class ModeloPreferencias(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     caixa_disponivel: _Dinheiro
@@ -33,7 +61,7 @@ class _ModeloPreferencias(BaseModel):
         return self
 
 
-class _ModeloCustos(BaseModel):
+class ModeloCustos(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     itbi_percentual_padrao: _Percentual
@@ -61,11 +89,11 @@ def carregar_configuracao(caminho: Path) -> tuple[Preferencias, ParametrosCusto]
         raise ConfiguracaoInvalida(f"{caminho}: tabela desconhecida: {', '.join(desconhecidas)}")
 
     try:
-        prefs = _ModeloPreferencias.model_validate(_tabela(dados, "preferencias"))
+        prefs = ModeloPreferencias.model_validate(_tabela(dados, "preferencias"))
     except ValidationError as e:
         raise ConfiguracaoInvalida(_mensagem(caminho, "preferencias", e)) from e
     try:
-        cust = _ModeloCustos.model_validate(_tabela(dados, "custos"))
+        cust = ModeloCustos.model_validate(_tabela(dados, "custos"))
     except ValidationError as e:
         raise ConfiguracaoInvalida(_mensagem(caminho, "custos", e)) from e
 

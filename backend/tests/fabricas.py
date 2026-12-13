@@ -1,9 +1,25 @@
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
+from sqlalchemy.orm import Session, sessionmaker
+
+from radar.adapters.banco.repositorio import gravar_configuracao
+from radar.core.achados import Achado
+from radar.core.avaliado import ImovelAvaliado
+from radar.core.coleta import OrigemColeta
+from radar.core.configuracao import Configuracao
+from radar.core.estado import EstadoImovel, StatusVisita
+from radar.core.funil import MotivoReprovacao, aplicar_etapa1
 from radar.core.imovel import Imovel, Modalidade
+from radar.core.pagina import Link
 from radar.core.preferencias import ParametrosCusto, Preferencias
+from radar.core.regras import ConfiguracaoRegras, Perfil, aplicar_perfil
+from radar.servicos.coleta import executar_coleta
+from radar.servicos.verificacao import VisitaRecebida
+from tests.paginas import PAGINA_SEM_ONUS
 
 _IMOVEL_PADRAO = Imovel(
     numero="1000000000001",
@@ -54,6 +70,30 @@ def custos(**campos: Any) -> ParametrosCusto:
     return replace(_CUSTOS_PADRAO, **campos)
 
 
+def regras(**campos: Any) -> ConfiguracaoRegras:
+    return replace(aplicar_perfil(Perfil.CONSERVADOR), **campos)
+
+
+def avaliado(
+    *,
+    passou: bool = True,
+    acompanhado: bool = False,
+    achados: tuple[Achado, ...] = (),
+    estado: EstadoImovel | None = None,
+    **campos: Any,
+) -> ImovelAvaliado:
+    """Um imóvel avaliado, com o estado coerente com `passou`; `campos` vão para `imovel(...)`."""
+    [resultado] = aplicar_etapa1([imovel(**campos)], preferencias(), custos(), regras())
+    if passou:
+        assert resultado.passou, "os campos dados não passam na etapa 1; use passou=False"
+    else:
+        resultado = replace(resultado, motivos=(MotivoReprovacao.CIDADE,))
+    resultado = replace(resultado, achados=(*resultado.achados, *achados))
+    if estado is None:
+        estado = EstadoImovel.CABE_NO_CAIXA if passou else EstadoImovel.FORA_DO_FUNIL
+    return ImovelAvaliado(resultado, estado, None, False, acompanhado=acompanhado)
+
+
 TITULO = " Lista de Imóveis da Caixa;;Data de geração:;11/12/2026;;;;;;;"
 CABECALHO = (
     " N° do imóvel;UF;Cidade;Bairro;Endereço;Preço;Valor de avaliação;Desconto;"
@@ -90,3 +130,57 @@ manutencao_mensal = 400
 [custos.itbi_por_cidade]
 "Porto Alegre" = 3
 """
+
+
+LINK_OK = "https://venda-imoveis.caixa.gov.br/sistema/detalhe-imovel.asp?hdnimovel=1000000000001"
+AUTH = {"Authorization": "Bearer segredo"}
+AGORA = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
+HORA = timedelta(minutes=60)
+
+VISITA_JSON: dict[str, Any] = {
+    "numero": "1000000000001",
+    "url_final": LINK_OK,
+    "status": "ok",
+    "texto": PAGINA_SEM_ONUS,
+    "links": [{"texto": "Matrícula", "href": "https://venda-imoveis.caixa.gov.br/m.pdf"}],
+    "imagens": ["https://venda-imoveis.caixa.gov.br/foto.jpg"],
+    "erro": None,
+}
+
+
+def visita(**campos: Any) -> VisitaRecebida:
+    base = VisitaRecebida(
+        numero="1000000000001",
+        url_final=LINK_OK,
+        status=StatusVisita.OK,
+        texto=PAGINA_SEM_ONUS,  # uma página de detalhe: sem ela, a visita vale como erro
+        links=(Link("Matrícula", "https://venda-imoveis.caixa.gov.br/m.pdf"),),
+        imagens=(),
+        erro=None,
+    )
+    return replace(base, **campos)
+
+
+def _configurar(fabrica: sessionmaker[Session], **pref: Any) -> None:
+    with fabrica.begin() as s:
+        gravar_configuracao(
+            s, Configuracao(preferencias(**pref), custos(), regras()), datetime.now(UTC)
+        )
+
+
+def _coletar_arquivo(
+    fabrica: sessionmaker[Session], pasta: Path, linhas: list[str], agora: datetime
+) -> None:
+    executar_coleta(fabrica, lambda: montar_csv(*linhas), OrigemColeta.ARQUIVO, pasta, agora, HORA)
+
+
+def _preparar(
+    fabrica: sessionmaker[Session],
+    pasta: Path,
+    linhas: list[str],
+    agora: datetime = AGORA,
+    **pref: Any,
+) -> None:
+    """Grava a configuração (Conservador) e coleta as linhas como arquivo."""
+    _configurar(fabrica, **pref)
+    _coletar_arquivo(fabrica, pasta, linhas, agora)
