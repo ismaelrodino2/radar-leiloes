@@ -309,6 +309,7 @@ def test_detalhe_traz_edital_do_leilao_atual_com_site_como_guardado(
         "data_2o_leilao": None,
         "site": "www.leiloeiro-exemplo.test/leilao",
         "leiloeiro": "LEILOEIRO EXEMPLO",
+        "url_caixa": "https://venda-imoveis.caixa.gov.br/editais/EL00000000CPAEX.PDF",
     }
 
 

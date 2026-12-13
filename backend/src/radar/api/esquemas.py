@@ -94,6 +94,7 @@ class EditalSaida(BaseModel):
     data_2o_leilao: str | None
     site: str | None
     leiloeiro: str | None
+    url_caixa: str | None
 
 
 class MatriculaSaida(BaseModel):
