@@ -66,15 +66,17 @@ def test_evitar_duas_vezes_da_um_so(fabrica: FabricaSessao) -> None:
     )
     assert r1.status_code == 200, r1.text
     corpo = r1.json()
-    assert set(corpo) == {"id", "cidade", "bairro", "criado_em"}
+    assert set(corpo) == {"id", "cidade", "bairro", "criado_em", "novo"}
+    # "desfazer" só para o lugar novo: o DELETE do que já existia apagaria uma marcação antiga.
+    assert corpo["novo"] is True
     assert (corpo["cidade"], corpo["bairro"]) == ("Sant'Ana Inventada", "Vila São Tal")
     r2 = c.post(
         "/lugares-evitados",
         json={"cidade": " SANTANA INVENTADA ", "bairro": "VILA SAO TAL"},
         headers=AUTH,
     )
-    assert r2.json()["id"] == corpo["id"]
-    assert c.get("/lugares-evitados", headers=AUTH).json() == [corpo]
+    assert r2.json() == corpo | {"novo": False}
+    assert c.get("/lugares-evitados", headers=AUTH).json() == [corpo | {"novo": False}]
 
 
 def test_remover_e_remover_de_novo(fabrica: FabricaSessao) -> None:

@@ -239,6 +239,8 @@ class LugarEvitadoSaida(BaseModel):
     cidade: str
     bairro: str | None
     criado_em: str
+    # Só o POST preenche: falso quando o lugar já estava na lista (a página não oferece desfazer).
+    novo: bool = False
 
 
 class PerfilEntrada(BaseModel):

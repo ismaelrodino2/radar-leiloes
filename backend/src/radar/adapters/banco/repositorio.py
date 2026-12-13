@@ -1344,11 +1344,13 @@ def lugares_evitados(sessao: Session) -> list[LugarEvitado]:
     return [_lugar_evitado(m) for m in sessao.scalars(consulta)]
 
 
-def evitar_lugar(sessao: Session, cidade: str, bairro: str | None, agora: datetime) -> LugarEvitado:
-    """Põe a cidade (bairro `None`) ou o bairro na lista "nunca mais".
+def evitar_lugar(
+    sessao: Session, cidade: str, bairro: str | None, agora: datetime
+) -> tuple[LugarEvitado, bool]:
+    """Põe a cidade (bairro `None`) ou o bairro na lista "nunca mais"; `True` se o lugar é novo.
 
     O mesmo lugar com outra grafia (acento, caixa, apóstrofo) é o mesmo: devolve o que já existe,
-    com a grafia da primeira vez.
+    com a grafia da primeira vez, e `False`.
     """
     chave_c = chave_cidade(cidade)
     chave_b = chave_cidade(bairro) if bairro is not None else ""
@@ -1359,7 +1361,7 @@ def evitar_lugar(sessao: Session, cidade: str, bairro: str | None, agora: dateti
         )
     ).one_or_none()
     if existente is not None:
-        return _lugar_evitado(existente)
+        return _lugar_evitado(existente), False
     modelo = LugarEvitadoModelo(
         cidade=cidade,
         bairro=bairro,
@@ -1369,7 +1371,7 @@ def evitar_lugar(sessao: Session, cidade: str, bairro: str | None, agora: dateti
     )
     sessao.add(modelo)
     sessao.flush()
-    return _lugar_evitado(modelo)
+    return _lugar_evitado(modelo), True
 
 
 def remover_lugar_evitado(sessao: Session, id_: int) -> bool:
