@@ -27,7 +27,7 @@ def montar_fila(sessao: Session, configuracao: Configuracao, limite: int = 10) -
     avaliacao = avaliar_ativos(sessao, configuracao)
     if avaliacao is None:
         return []
-    visitas = ultimas_visitas(sessao)
+    visitas = ultimas_visitas(sessao, so_ok=True)  # erro e desafio tentam de novo
     mudancas = ultimas_mudancas(sessao)
     pedidos = pedidos_de_reverificacao(sessao)
     candidatos = [

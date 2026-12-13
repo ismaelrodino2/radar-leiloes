@@ -1,9 +1,11 @@
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import ler_configuracao
+from radar.core.estado import StatusVisita
 from radar.servicos.fila import ItemFila, montar_fila
 from radar.servicos.verificacao import registrar_visita
 from tests.fabricas import AGORA, HORA, LINHA_OK, LINK_OK, _coletar_arquivo, _preparar, visita
@@ -66,4 +68,15 @@ def test_sem_coleta_a_fila_e_vazia(fabrica: sessionmaker[Session]) -> None:
     from tests.fabricas import _configurar
 
     _configurar(fabrica)
+    assert _numeros(fabrica) == []
+
+
+@pytest.mark.parametrize("status", [StatusVisita.ERRO, StatusVisita.DESAFIO])
+def test_visita_que_falhou_continua_na_fila(
+    fabrica: sessionmaker[Session], tmp_path: Path, status: StatusVisita
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    registrar_visita(fabrica, visita(numero=NUMERO, status=status), AGORA + HORA)
+    assert _numeros(fabrica) == [NUMERO]
+    registrar_visita(fabrica, visita(numero=NUMERO), AGORA + 2 * HORA)  # ok
     assert _numeros(fabrica) == []
