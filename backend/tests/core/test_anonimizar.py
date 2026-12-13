@@ -258,3 +258,57 @@ def test_contem_dado_pessoal_nao_acusa_texto_anonimizado() -> None:
     assert not contem_dado_pessoal("R-4 PENHORA")
     assert not contem_dado_pessoal("Data: 04/04/2012. Matrícula 12.345, processo nº 0000000.")
     assert not contem_dado_pessoal(anonimizar("Adquirente: FULANO, CPF 000.000.000-00").texto)
+
+
+# Achados numa matrícula real (nomes e números aqui são inventados): nome depois de um verbo,
+# sem palavra-marca, mas seguido da qualificação da pessoa.
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "VENDEU o imóvel objeto desta matrícula para,\nFULANO DE TAL SOUZA, brasileiro, solteiro",
+        "datado de 01.01.2020, - FULANO DE TAL SOUZA, brasileira, casada,\nauxiliar",
+        "PENHOROU o imóvel objeto desta matrícula de FULANO DE TAL SOUZA,\nCPF nº [CPF], com",
+        "transferido a Fulano de Tal Souza, solteiro, maior, residente",
+        "a favor de FULANO DE TAL, viúvo, aposentado",
+    ],
+)
+def test_nome_seguido_da_qualificacao(texto: str) -> None:
+    r = anonimizar(texto)
+    assert "FULANO" not in r.texto and "Fulano" not in r.texto, r.texto
+    assert "[NOME]" in r.texto
+
+
+def test_qualificacao_nao_engole_o_que_vem_antes() -> None:
+    r = anonimizar("PENHOROU o imóvel objeto desta matrícula de FULANO DE TAL, brasileiro")
+    assert r.texto.startswith("PENHOROU o imóvel objeto desta matrícula de [NOME], brasileiro")
+
+
+def test_nome_do_oficial_do_registro() -> None:
+    r = anonimizar("Oficial do Registro de Imóveis: Fulano Beltrano Silva\n\nCertidão")
+    assert "Fulano" not in r.texto and r.texto.endswith("[NOME]\n\nCertidão")
+    # O OCR troca letras: "Ilóveis", "Mpóveis".
+    assert "Fulano" not in anonimizar("Oficial do Registro de Ilóveis: Fulano Silva").texto
+
+
+@pytest.mark.parametrize("marca", ["CI nº", "Cl nº", "C.I. nº", "CI:"])
+def test_identidade_escrita_ci(marca: str) -> None:
+    r = anonimizar(f"FULANO, {marca}\n10.000.000.00, CPF nº [CPF]")
+    assert "10.000.000.00" not in r.texto and "[RG]" in r.texto
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "certificado digital em nome de Fulano de Tal Souza, emitido em 01.01.2020",
+        "inscrita no CNPJ nº [CNPJ], representada por Fulano Beltrano Silva, CPF nº [CPF]",
+        "e Fulano Beltrano Silva, CI nº [RG], CPF nº [CPF]",
+        "OFÍCIO DE REGISTRO DE IMÓVEIS\nDr. Fulano Beltrano Silva - Registrador Titular",
+        "OFÍCIO DE REGISTRO DE IMÓVEIS\nFulano Beltrano Silva - Oficial Registrador",
+        "[NUMERO]\n\nFulano Beltrano Silva - Escrevente Autorizada",
+        "e Fulano Beltrano, OAB/RS nº 00.000, CI nº [RG]",
+    ],
+)
+def test_nome_com_papel_ou_representacao(texto: str) -> None:
+    r = anonimizar(texto)
+    assert "Fulano" not in r.texto, r.texto
+    assert "[NOME]" in r.texto

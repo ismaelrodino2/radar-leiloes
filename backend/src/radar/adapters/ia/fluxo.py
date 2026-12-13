@@ -9,6 +9,7 @@ from typing import Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from pydantic import SecretStr
 
 from radar.adapters.ambiente import Ambiente
 from radar.adapters.ia import langchain_analyzer
@@ -24,7 +25,16 @@ from radar.core.confianca import Confianca, avaliar_confianca
 
 AVISO_FORTE_EXTERNO_DESLIGADO = "modelo forte externo desligado: RADAR_IA_PERMITE_EXTERNO=false"
 # A variável da chave de cada provedor externo que o `Ambiente` conhece.
-_CHAVE_DO_PROVEDOR = {"anthropic": "ANTHROPIC_API_KEY"}
+_CHAVE_DO_PROVEDOR = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
+
+
+def chave_do_modelo(ambiente: Ambiente, modelo: str) -> SecretStr | None:
+    """A chave do provedor do modelo ("openai:..." usa OPENAI_API_KEY); o Ollama não tem."""
+    provedor, _, _ = modelo.partition(":")
+    chaves = {"anthropic": ambiente.anthropic_api_key, "openai": ambiente.openai_api_key}
+    return chaves.get(provedor)
+
+
 _TAMANHO_DA_MENSAGEM = 200
 
 
@@ -198,7 +208,6 @@ def criar_analisador(ambiente: Ambiente) -> FluxoAnaliseMatricula:
     do fluxo diz isso), então nenhum texto sem anonimizar sai da máquina. Forte externo sem a
     chave do provedor também não: ele falharia em toda matrícula.
     """
-    chaves = {"ANTHROPIC_API_KEY": ambiente.anthropic_api_key}
 
     def criar(modelo: str) -> langchain_analyzer.LangChainAnalyzer:
         return langchain_analyzer.LangChainAnalyzer(
@@ -206,7 +215,7 @@ def criar_analisador(ambiente: Ambiente) -> FluxoAnaliseMatricula:
             ambiente.ia_permite_externo,
             ollama_url=ambiente.ollama_url,
             ollama_num_ctx=ambiente.ollama_num_ctx,
-            api_key=ambiente.anthropic_api_key,
+            api_key=chave_do_modelo(ambiente, modelo),
             timeout_s=ambiente.ia_timeout_s,
         )
 
@@ -225,7 +234,7 @@ def criar_analisador(ambiente: Ambiente) -> FluxoAnaliseMatricula:
         else:
             provedor, _ = langchain_analyzer.separar_modelo(ambiente.modelo_ia_forte)
             variavel = _CHAVE_DO_PROVEDOR.get(provedor)
-            if variavel is not None and chaves[variavel] is None:
+            if variavel is not None and chave_do_modelo(ambiente, ambiente.modelo_ia_forte) is None:
                 aviso = f"modelo forte desligado: falta {variavel}"
             else:
                 forte = candidato

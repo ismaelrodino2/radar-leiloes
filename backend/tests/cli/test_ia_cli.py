@@ -478,7 +478,8 @@ def test_ia_analisar_de_ponta_a_ponta_diz_o_numero_de_cada_imovel(
     assert criados[0].opcoes["ollama_url"] == "http://localhost:11434"
     assert criados[0].opcoes["ollama_num_ctx"] == 8192
     assert criados[0].opcoes["timeout_s"] == 90
-    assert criados[0].opcoes["api_key"].get_secret_value() == "chave-de-teste"
+    # O modelo local (Ollama) não recebe a chave de nenhum provedor externo.
+    assert criados[0].opcoes["api_key"] is None
     assert "chave-de-teste" not in r.output
     r = runner.invoke(app, ["ia", "ver", NUMERO], env=env)
     assert "R-4 · penhora · não cancelado" in " ".join(r.output.split())

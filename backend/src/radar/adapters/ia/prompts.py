@@ -1,7 +1,7 @@
 """Instruções dadas ao modelo, escritas para este projeto."""
 
 # Mude a versão sempre que um prompt mudar: cada análise guarda a versão com que foi feita.
-VERSAO_PROMPT = "2026-12-13"
+VERSAO_PROMPT = "2026-12-13.2"
 
 PROMPT_MATRICULA = """Você lê o texto de uma matrícula de imóvel brasileira, obtido por OCR, e \
 extrai fatos para uma triagem. Responda somente no formato pedido.
@@ -18,8 +18,10 @@ trecho_cancelamento é null.
 - Em "trecho", copie do texto o pedaço que registra o ônus, exatamente como está, sem corrigir \
 nem resumir. Esse trecho será conferido contra o texto original.
 - Não invente nada. O que não estiver no texto fica null.
-- fracao_ideal: verdadeiro só se a matrícula indica que o imóvel é fração ideal ou cota-parte; \
-falso se indica imóvel inteiro; null se não der para saber.
+- fracao_ideal: verdadeiro só se a matrícula indica que o imóvel é fração ideal ou cota-parte \
+(por exemplo, 50% do imóvel); falso se indica imóvel inteiro; null se não der para saber. A \
+fração ideal do terreno que toda unidade de condomínio tem (apartamento, box) não conta: \
+nesse caso o imóvel é inteiro.
 - trecho_fracao: copie do texto, exatamente como está, o pedaço que mostra a fração ideal ou o \
 imóvel inteiro. Sem esse pedaço, fracao_ideal e trecho_fracao ficam null.
 - data_certidao: a data de emissão da certidão, no formato AAAA-MM-DD, ou null.
