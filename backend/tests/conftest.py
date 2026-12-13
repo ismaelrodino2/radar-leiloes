@@ -14,6 +14,26 @@ from radar.adapters.banco.conexao import criar_engine, criar_fabrica
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
+# O .env real da raiz é lido pelos testes (ele dá RADAR_DATABASE_URL_TESTE). O que nele faz o
+# radar falar com fora (SMTP de verdade, chaves de API) nunca pode valer num teste: a variável de
+# ambiente vazia ganha do arquivo e conta como ausente. Um teste que precise delas passa as suas.
+_SEM_EFEITO_FORA = {
+    "RADAR_NOTIFICADOR": "arquivo",
+    "RADAR_SMTP_HOST": "",
+    "RADAR_SMTP_USUARIO": "",
+    "RADAR_SMTP_SENHA": "",
+    "RADAR_EMAIL_REMETENTE": "",
+    "RADAR_EMAIL_DESTINATARIO": "",
+    "ANTHROPIC_API_KEY": "",
+    "LANGSMITH_API_KEY": "",
+}
+
+
+@pytest.fixture(autouse=True)
+def _sem_efeito_fora(monkeypatch: pytest.MonkeyPatch) -> None:
+    for nome, valor in _SEM_EFEITO_FORA.items():
+        monkeypatch.setenv(nome, valor)
+
 
 @pytest.fixture(scope="session")
 def url_teste() -> str:
