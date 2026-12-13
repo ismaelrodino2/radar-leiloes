@@ -101,6 +101,61 @@ ATRIBUICAO_MAPAS = (
     "Mapas: © colaboradores do OpenStreetMap (ODbL); IBGE, Censo 2022; IPH/UFRGS (CC BY 4.0)."
 )
 
+# Os cortes e os pontos padrão ainda não passaram pela calibração com lugares de referência
+# (spec 6.6). Enquanto for falso, toda nota mostrada leva o aviso; a calibração troca, com teste.
+NOTA_CALIBRADA = False
+AVISO_NOTA_PROVISORIA = "Nota provisória, ainda não calibrada."
+
+
+def _numero_curto(valor: Decimal) -> str:
+    return f"{valor.normalize():f}".replace(".", ",")
+
+
+def _rotulos_das_faixas() -> Mapping[Faixa, str]:
+    muito, bom, algum, pouco = COMERCIO_CORTES
+    r_muito_alta, r_alta, r_media, r_baixa = (_numero_curto(c) for c in RENDA_CORTES)
+    perto, medio = VILA_CORTES_M
+    return MappingProxyType(
+        {
+            Faixa.COMERCIO_MUITO: f"{muito} ou mais comércios a até 1 km",
+            Faixa.COMERCIO_BOM: f"{bom} a {muito - 1} comércios",
+            Faixa.COMERCIO_ALGUM: f"{algum} a {bom - 1} comércios",
+            Faixa.COMERCIO_POUCO: f"{pouco} a {algum - 1} comércios",
+            Faixa.COMERCIO_NADA: "nada no OSM",
+            Faixa.RENDA_MUITO_ALTA: f"{r_muito_alta} ou mais da mediana da cidade",
+            Faixa.RENDA_ALTA: f"{r_alta} a {r_muito_alta} da mediana",
+            Faixa.RENDA_MEDIA: f"{r_media} a {r_alta} da mediana",
+            Faixa.RENDA_BAIXA: f"{r_baixa} a {r_media} da mediana",
+            Faixa.RENDA_MUITO_BAIXA: f"menos de {r_baixa} da mediana",
+            Faixa.VILA_DENTRO: "dentro de vila",
+            Faixa.VILA_ATE_100: f"vila a até {perto} m",
+            Faixa.VILA_ATE_300: f"vila a até {medio} m",
+            Faixa.VILA_LONGE: "vila mais longe",
+            Faixa.ENCHENTE_DENTRO: "alagou em 2024",
+            Faixa.ENCHENTE_FORA: "não alagou",
+            Faixa.ENCHENTE_SEM_MAPA: "sem mapa de enchente",
+            Faixa.SETOR_RURAL: "setor rural",
+            Faixa.SETOR_URBANO: "setor urbano",
+            Faixa.CIDADE_DOIS_OU_MAIS: "cumpre dois critérios ou mais",
+            Faixa.CIDADE_UM: "cumpre um critério",
+            Faixa.CIDADE_NENHUM: "nenhum critério",
+        }
+    )
+
+
+# Rótulos para as Configurações: saem das constantes de corte, para a página não repetir número.
+ROTULO_FAIXA: Mapping[Faixa, str] = _rotulos_das_faixas()
+ROTULO_SINAL: Mapping[Sinal, str] = MappingProxyType(
+    {
+        Sinal.COMERCIO: "Comércio a pé",
+        Sinal.RENDA: "Renda do setor",
+        Sinal.VILA: "Vila",
+        Sinal.ENCHENTE: "Enchente de 2024",
+        Sinal.SETOR: "Setor do Censo",
+        Sinal.CIDADE: "Cidade procurada",
+    }
+)
+
 
 @dataclass(frozen=True)
 class SinaisCidade:
@@ -286,6 +341,13 @@ def avaliar_localizacao(
     return AvaliacaoLocalizacao(
         medicao.precisao, nota, tuple(parcelas), parcial, nota <= parametros.limite
     )
+
+
+def aviso_calibracao(avaliacao: AvaliacaoLocalizacao | None) -> str | None:
+    """O aviso de nota provisória, quando há nota e a calibração ainda não foi feita."""
+    if avaliacao is None or avaliacao.nota is None or NOTA_CALIBRADA:
+        return None
+    return AVISO_NOTA_PROVISORIA
 
 
 class Opiniao(StrEnum):

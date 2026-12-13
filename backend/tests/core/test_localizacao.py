@@ -3,8 +3,12 @@ from typing import Any
 
 import pytest
 
+from radar.core import localizacao
 from radar.core.localizacao import (
+    AVISO_NOTA_PROVISORIA,
     PONTOS_PADRAO,
+    ROTULO_FAIXA,
+    ROTULO_SINAL,
     AvaliacaoLocalizacao,
     Faixa,
     Medicao,
@@ -17,6 +21,7 @@ from radar.core.localizacao import (
     SinaisLocalizacao,
     Sinal,
     avaliar_localizacao,
+    aviso_calibracao,
     conferir_calibracao,
 )
 
@@ -251,3 +256,33 @@ def test_calibracao_com_problemas() -> None:
         "Praça (bom, nota -2) não ficou acima de Beco (ruim, nota 0)",
         "Parque (bom, nota 0) não ficou acima de Beco (ruim, nota 0)",
     ]
+
+
+def test_aviso_de_nota_provisoria_so_com_nota() -> None:
+    assert AVISO_NOTA_PROVISORIA == "Nota provisória, ainda não calibrada."
+    assert aviso_calibracao(avaliar()) == AVISO_NOTA_PROVISORIA
+    assert aviso_calibracao(None) is None
+    nao_achado = avaliar_localizacao(Medicao(PrecisaoEndereco.NAO_ACHADO, None, None))
+    assert aviso_calibracao(nao_achado) is None
+
+
+def test_nota_calibrada_tira_o_aviso(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(localizacao, "NOTA_CALIBRADA", True)
+    assert aviso_calibracao(avaliar()) is None
+
+
+def test_toda_faixa_tem_rotulo_e_todo_sinal_tambem() -> None:
+    assert set(ROTULO_FAIXA) == set(Faixa)
+    assert set(ROTULO_SINAL) == set(Sinal)
+    assert ROTULO_SINAL[Sinal.COMERCIO] == "Comércio a pé"
+
+
+def test_rotulos_seguem_os_cortes() -> None:
+    assert ROTULO_FAIXA[Faixa.COMERCIO_MUITO] == "100 ou mais comércios a até 1 km"
+    assert ROTULO_FAIXA[Faixa.COMERCIO_BOM] == "30 a 99 comércios"
+    assert ROTULO_FAIXA[Faixa.COMERCIO_POUCO] == "1 a 9 comércios"
+    assert ROTULO_FAIXA[Faixa.VILA_ATE_100] == "vila a até 100 m"
+    assert ROTULO_FAIXA[Faixa.VILA_ATE_300] == "vila a até 300 m"
+    assert ROTULO_FAIXA[Faixa.RENDA_MUITO_ALTA] == "1,5 ou mais da mediana da cidade"
+    assert ROTULO_FAIXA[Faixa.RENDA_MEDIA] == "0,8 a 1,1 da mediana"
+    assert ROTULO_FAIXA[Faixa.RENDA_MUITO_BAIXA] == "menos de 0,5 da mediana"
