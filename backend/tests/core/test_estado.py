@@ -97,3 +97,12 @@ def test_extra_de_regra_desligada_nao_conta() -> None:
     desligada = regras(ligadas=regras().ligadas - {Regra.OCUPADO})
     estado = decidir_estado(passou, False, None, desligada, achados_extra=[ocupado])
     assert estado == EstadoImovel.CABE_NO_CAIXA
+
+
+@pytest.mark.parametrize("status", [StatusVisita.ERRO, StatusVisita.DESAFIO])
+def test_anotacao_ocupado_vale_mesmo_com_visita_que_nao_leu(status: StatusVisita) -> None:
+    passou = aplicar_etapa1([imovel()], preferencias(), custos(), regras())[0]
+    ocupado = Achado(Regra.OCUPADO, ResultadoRegra.ACHOU, Fonte.ANOTACAO)
+    visita = Verificacao(T1, status, ())
+    estado = decidir_estado(passou, False, visita, regras(), achados_extra=[ocupado])
+    assert estado == EstadoImovel.RED_FLAG

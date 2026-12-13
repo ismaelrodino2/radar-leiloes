@@ -54,13 +54,13 @@ def decidir_estado(
 
     Só conta regra ligada. Visita que não leu a página (desafio ou erro) é não verificado.
     `achados_extra` (as anotações do usuário) entram junto: um `ACHOU` de regra ligada dá red
-    flag mesmo sem visita; sem visita, o resto do estado segue o da etapa 1.
+    flag mesmo sem visita ou com visita que não leu a página; sem visita, o resto segue a etapa 1.
     """
     if saiu_da_lista or not etapa1.passou:
         return estado_etapa1(etapa1, saiu_da_lista)
+    if _achou_ligada(achados_extra, regras):
+        return EstadoImovel.RED_FLAG
     if verificacao is None:
-        if _achou_ligada(achados_extra, regras):
-            return EstadoImovel.RED_FLAG
         return estado_etapa1(etapa1, saiu_da_lista)
     if verificacao.status is not StatusVisita.OK:
         return EstadoImovel.NAO_VERIFICADO
