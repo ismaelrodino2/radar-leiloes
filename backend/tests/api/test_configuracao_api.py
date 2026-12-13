@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -161,3 +162,92 @@ def test_simular_sem_coleta_devolve_zeros(fabrica: FabricaSessao) -> None:
     c = _cliente(fabrica)
     r = c.post("/configuracao/simular", json=_configuracao(c), headers=AUTH)
     assert r.json() == {"passam": 0, "total": 0}
+
+
+DINHEIRO = [
+    ("preferencias", "caixa_disponivel"),
+    ("preferencias", "preco_minimo"),
+    ("preferencias", "preco_maximo"),
+    ("custos", "manutencao_mensal"),
+]
+
+
+@pytest.mark.parametrize(("secao", "campo"), DINHEIRO)
+@pytest.mark.parametrize("valor", ["250.000", "2.555", 2.555])
+def test_dinheiro_com_mais_de_duas_casas_da_422(
+    fabrica: FabricaSessao, secao: str, campo: str, valor: object
+) -> None:
+    # "250.000" é o jeito brasileiro de escrever duzentos e cinquenta mil: não pode virar 250.
+    _configurar(fabrica)
+    c = _cliente(fabrica)
+    cfg = _configuracao(c)
+    cfg["preferencias"]["preco_minimo"] = "0"
+    cfg[secao][campo] = valor
+    for rota in ("/configuracao", "/configuracao/simular"):
+        metodo = c.put if rota == "/configuracao" else c.post
+        r = metodo(rota, json=cfg, headers=AUTH)
+        assert r.status_code == 422, r.text
+        assert r.json()["detail"] == [
+            {"campo": f"{secao}.{campo}", "mensagem": "use no máximo 2 casas decimais (centavos)"}
+        ]
+
+
+def test_dinheiro_com_duas_casas_passa(fabrica: FabricaSessao) -> None:
+    _configurar(fabrica)
+    c = _cliente(fabrica)
+    cfg = _configuracao(c)
+    cfg["preferencias"]["caixa_disponivel"] = "30000.50"
+    cfg["custos"]["manutencao_mensal"] = 400
+    r = c.put("/configuracao", json=cfg, headers=AUTH)
+    assert r.status_code == 200, r.text
+    assert r.json()["preferencias"]["caixa_disponivel"] == "30000.50"
+
+
+@pytest.mark.parametrize(
+    ("caminho", "valor", "mensagem"),
+    [
+        (("preferencias", "percentual_financiado"), "120", "deve ser no máximo 100"),
+        (("preferencias", "caixa_disponivel"), "-1", "deve ser no mínimo 0"),
+        (("preferencias", "caixa_disponivel"), "abc", "número inválido"),
+        (("preferencias", "financiar"), "talvez", "use verdadeiro ou falso"),
+        (("regras", "perfil"), "inventado", "valor inválido"),
+    ],
+)
+def test_erros_de_validacao_em_portugues(
+    fabrica: FabricaSessao, caminho: tuple[str, str], valor: str, mensagem: str
+) -> None:
+    _configurar(fabrica)
+    c = _cliente(fabrica)
+    cfg = _configuracao(c)
+    secao, campo = caminho
+    cfg[secao][campo] = valor
+    r = c.put("/configuracao", json=cfg, headers=AUTH)
+    assert r.status_code == 422
+    [erro] = r.json()["detail"]
+    assert erro["campo"] == f"{secao}.{campo}"
+    assert erro["mensagem"].startswith(mensagem), erro
+
+
+def test_campo_faltando_e_campo_a_mais_em_portugues(fabrica: FabricaSessao) -> None:
+    _configurar(fabrica)
+    c = _cliente(fabrica)
+    cfg = _configuracao(c)
+    del cfg["preferencias"]["cidades"]
+    cfg["custos"]["inventado"] = "1"
+    r = c.put("/configuracao", json=cfg, headers=AUTH)
+    assert r.status_code == 422
+    assert sorted(r.json()["detail"], key=lambda e: e["campo"]) == [
+        {"campo": "custos.inventado", "mensagem": "campo desconhecido"},
+        {"campo": "preferencias.cidades", "mensagem": "campo obrigatório"},
+    ]
+
+
+def test_json_malformado_aponta_o_corpo(fabrica: FabricaSessao) -> None:
+    _configurar(fabrica)
+    r = _cliente(fabrica).put(
+        "/configuracao",
+        content=b'{"preferencias": ',
+        headers={**AUTH, "Content-Type": "application/json"},
+    )
+    assert r.status_code == 422
+    assert r.json()["detail"] == [{"campo": "corpo", "mensagem": "JSON inválido"}]

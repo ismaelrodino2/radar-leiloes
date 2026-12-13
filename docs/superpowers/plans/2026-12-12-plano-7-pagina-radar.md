@@ -31,6 +31,7 @@
 - Aviso permanente no rodapé de todas as telas: "Estudo e triagem, não assessoria jurídica nem financeira."
 - A página nunca calcula regra de negócio: ela mostra o que a API devolve. Números de dinheiro chegam como texto e são só formatados (`Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" })`).
 - Anotação: texto de 1 a 2.000 caracteres; data no formato ISO (`2026-12-12`), não futura.
+- Dinheiro digitado na página (caixa, preços, manutenção e valor de mercado) só do jeito brasileiro: dígitos, ponto opcional de milhar em grupos de 3 e vírgula opcional com 1 ou 2 centavos (`30000`, `30.000`, `30.000,50`, `30000,5`). O resto (`2.5`, `30.00`, `1,234.56`) é recusado na própria página com "use vírgula para os centavos, ex.: 30.000,00"; para a API vai o valor canônico (`"30000.50"`) e ao lado do campo aparece "R$ 30.000,00". O leitor fica em `extension/src/radar/dinheiro.ts`. A API, por sua vez, recusa dinheiro com mais de 2 casas olhando o valor cru (`"250.000"` → `422`, nunca 250). Percentuais e área seguem com ponto na parte decimal.
 
 ## Review Focus
 
@@ -61,10 +62,10 @@ extension/
   components.json                     # shadcn
   src/abas.ts                         # chrome.tabs/runtime embrulhados (abrir aba, página do Radar, opções)
   src/api.ts                          # (muda) ErroApi(mensagem, status?, campos) e criarChamador
-  src/radar/{main.tsx, iniciar.tsx, App.tsx, rotas.ts, api.ts (cliente tipado), formato.ts, componentes.tsx, index.css}
+  src/radar/{main.tsx, iniciar.tsx, App.tsx, rotas.ts, api.ts (cliente tipado), formato.ts, dinheiro.ts, componentes.tsx, index.css}
   src/radar/telas/{Lista.tsx, Detalhe.tsx, Configuracoes.tsx, Erro.tsx}
   src/components/ui/                  # gerados pelo shadcn
-  tests/radar/{formato.test.ts, rotas.test.ts, api.test.ts, Lista.test.tsx, Detalhe.test.tsx, Configuracoes.test.tsx, App.test.tsx, iniciar.test.tsx}
+  tests/radar/{formato.test.ts, dinheiro.test.ts, rotas.test.ts, api.test.ts, Lista.test.tsx, Detalhe.test.tsx, Configuracoes.test.tsx, App.test.tsx, iniciar.test.tsx}
   tests/radar/{setup.ts, dados.ts, apiFalsa.ts}   # matchers do jest-dom, dados fictícios, API falsa
   tests/{abas.test.ts, Popup.test.tsx}
 ```
@@ -222,7 +223,7 @@ git commit -m "feat(api): property list, property detail and local registry PDF 
   - `POST /configuracao/simular` (mesmo formato do PUT) → `{"passam": int, "total": int}`, sem gravar
   - `POST /imoveis/{n}/acompanhar {"acompanhado": bool}`; `PUT /imoveis/{n}/valor-mercado {"valor": "200000.00" | null}` (`valor` > 0); `POST /imoveis/{n}/anotacoes {"data", "texto", "ocupacao"}`; `POST /imoveis/{n}/reverificar` — todas devolvem o detalhe atualizado; número desconhecido → `404`
   - Implementação: os modelos Pydantic de `adapters/configuracao.py` viraram públicos (`ModeloPreferencias`, `ModeloCustos`) e a API os reaproveita; o TOML segue igual. Números saem como texto com 2 casas. `PUT /configuracao` e `simular` não exigem configuração salva (o corpo traz tudo; o PUT cria); `perfil` e as rotas de imóvel dão `409` sem configuração. `simular` conta, entre os imóveis ativos, quantos passam na etapa 1.
-  - **Formato do `422` em todas as rotas:** `detail` é uma lista de `{campo, mensagem}`; `campo` é o caminho com pontos sem `body`/`query` (`preferencias.percentual_financiado`, `texto`, `valor`; erro do objeto inteiro, como faixa de preço invertida, nomeia a tabela: `preferencias`).
+  - **Formato do `422` em todas as rotas:** `detail` é uma lista de `{campo, mensagem}`; `campo` é o caminho com pontos sem `body`/`query` (`preferencias.percentual_financiado`, `texto`, `valor`; erro do objeto inteiro, como faixa de preço invertida, nomeia a tabela: `preferencias`). A `mensagem` sai em português (`MENSAGENS_DE_VALIDACAO` em `api/app.py`, pelo tipo do erro do Pydantic: "campo obrigatório", "deve ser no máximo 100", "número inválido"...); JSON malformado dá `{"campo": "corpo", "mensagem": "JSON inválido"}`; dinheiro com mais de 2 casas (`"250.000"`, mesmo como texto) dá "use no máximo 2 casas decimais (centavos)".
   - Anotação: texto aparado, 1 a 2.000 caracteres (só espaços é `422`); data ISO que não seja futura no dia local de São Paulo; `ocupacao` nula, `ocupado` ou `desocupado`. Valor de mercado: maior que zero, até 14 dígitos e 2 casas, ou `null` para apagar.
 
 - [ ] **Step 1: Escrever os testes que falham**

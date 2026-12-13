@@ -7,7 +7,8 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import type { ApiPagina, Configuracao, ErroCampo, Perfil, Regra, Simulacao } from "../api"
 import { Carregando, errosDoCampo, ErrosGerais, errosSemCampo, MensagensDoCampo, mensagemDe, Secao } from "../componentes"
-import { REGRAS_EM_ORDEM, rotuloRegra } from "../formato"
+import { dinheiroParaEditar, lerDinheiro } from "../dinheiro"
+import { formatarReais, REGRAS_EM_ORDEM, rotuloRegra } from "../formato"
 import { Erro } from "./Erro"
 
 interface Props {
@@ -38,6 +39,14 @@ const CAMPOS_REGRAS = [
   ["folga_caixa_percentual", "Folga no caixa (%)"],
   ["area_minima_m2", "Área mínima (m²)"],
 ] as const
+
+/** Campos em reais: na tela vão do jeito brasileiro ("30.000,00"); para a API, o valor canônico. */
+const CAMPOS_DINHEIRO = new Set<string>([
+  "preferencias.caixa_disponivel",
+  "preferencias.preco_minimo",
+  "preferencias.preco_maximo",
+  "custos.manutencao_mensal",
+])
 
 /** Todos os caminhos que têm lugar no formulário; erro de outro caminho aparece junto do "Salvar". */
 const CAMINHOS = [
@@ -80,6 +89,44 @@ function textoEmItbi(texto: string): Record<string, string> {
   return itbi
 }
 
+/** A configuração da API com os campos em reais no formato da tela. */
+function paraEditar(c: Configuracao): Configuracao {
+  const p = c.preferencias
+  return {
+    ...c,
+    preferencias: {
+      ...p,
+      caixa_disponivel: dinheiroParaEditar(p.caixa_disponivel),
+      preco_minimo: dinheiroParaEditar(p.preco_minimo),
+      preco_maximo: dinheiroParaEditar(p.preco_maximo),
+    },
+    custos: { ...c.custos, manutencao_mensal: dinheiroParaEditar(c.custos.manutencao_mensal) },
+  }
+}
+
+/** O formulário com os campos em reais lidos de volta; um campo que não lê vira erro de campo. */
+function paraApi(c: Configuracao): { config: Configuracao; erros: ErroCampo[] } {
+  const erros: ErroCampo[] = []
+  function ler(campo: string, texto: string): string {
+    const leitura = lerDinheiro(texto)
+    if (leitura.ok) return leitura.valor
+    erros.push({ campo, mensagem: leitura.erro })
+    return texto
+  }
+  const p = c.preferencias
+  const config = {
+    ...c,
+    preferencias: {
+      ...p,
+      caixa_disponivel: ler("preferencias.caixa_disponivel", p.caixa_disponivel),
+      preco_minimo: ler("preferencias.preco_minimo", p.preco_minimo),
+      preco_maximo: ler("preferencias.preco_maximo", p.preco_maximo),
+    },
+    custos: { ...c.custos, manutencao_mensal: ler("custos.manutencao_mensal", c.custos.manutencao_mensal) },
+  }
+  return { config, erros }
+}
+
 export function Configuracoes({ api, esperaMs = 300 }: Props) {
   const [form, setForm] = useState<Configuracao | null>(null)
   const [cidades, setCidades] = useState("")
@@ -93,7 +140,7 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
   const rodada = useRef(0)
 
   function carregar(c: Configuracao) {
-    setForm(c)
+    setForm(paraEditar(c))
     setCidades(cidadesEmTexto(c.preferencias.cidades))
     setItbi(itbiEmTexto(c.custos.itbi_por_cidade))
   }
@@ -102,14 +149,17 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
     api.lerConfiguracao().then(carregar, setErroCarga)
   }, [api])
 
-  const montada: Configuracao | null =
+  const leitura =
     form === null
       ? null
-      : {
+      : paraApi({
           ...form,
           preferencias: { ...form.preferencias, cidades: textoEmCidades(cidades) },
           custos: { ...form.custos, itbi_por_cidade: textoEmItbi(itbi) },
-        }
+        })
+  const errosLocais = leitura?.erros ?? []
+  // O que vai para a API; `null` enquanto algum campo em reais não lê (nem simula nem salva).
+  const montada: Configuracao | null = leitura === null || errosLocais.length ? null : leitura.config
   const chave = JSON.stringify(montada)
 
   // Contador ao vivo: simula a configuração da tela depois de `esperaMs` sem mudança; não grava nada.
@@ -138,9 +188,12 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
   }, [api, chave, esperaMs])
 
   if (erroCarga) return <Erro erro={erroCarga} />
-  if (form === null || montada === null) return <Carregando />
+  if (form === null) return <Carregando />
 
-  const erros = [...errosSalvar, ...errosSimulacao]
+  // Erro da página vale sobre o do servidor no mesmo campo (o do servidor é de um conteúdo antigo).
+  const locais = new Set(errosLocais.map((e) => e.campo))
+  const doServidor = [...errosSalvar, ...errosSimulacao].filter((e) => !locais.has(e.campo))
+  const erros = [...errosLocais, ...doServidor]
   const geral = errosSemCampo(erros, CAMINHOS)
 
   function mudar<S extends Parte>(secao: S, chave: keyof Configuracao[S], valor: unknown) {
@@ -156,7 +209,10 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
   }
 
   async function salvar() {
-    if (montada === null) return
+    if (montada === null) {
+      setAviso("Corrija os campos marcados antes de salvar.")
+      return
+    }
     try {
       carregar(await api.salvarConfiguracao(montada))
       setErrosSalvar([])
@@ -183,6 +239,8 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
     const caminho = `${secao}.${chave}`
     const id = caminho.replace(".", "-")
     const doCampo = errosDoCampo(erros, caminho)
+    const dinheiro = CAMPOS_DINHEIRO.has(caminho)
+    const lido = dinheiro ? lerDinheiro(valor) : null
     return (
       <div key={caminho} className="space-y-1">
         <Label htmlFor={id}>{rotulo}</Label>
@@ -194,6 +252,7 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
           aria-describedby={doCampo.length ? `${id}-erro` : undefined}
           onChange={(e) => mudar(secao, chave as never, e.target.value)}
         />
+        {lido?.ok && <p className="text-xs text-muted-foreground">{formatarReais(lido.valor)}</p>}
         <MensagensDoCampo id={`${id}-erro`} erros={doCampo} />
       </div>
     )
@@ -207,21 +266,24 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
     <div className="max-w-3xl space-y-4 p-6">
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-4 border-b bg-background py-3">
         <p className="font-medium">
-          {simulacao
-            ? `${simulacao.passam} de ${simulacao.total} imóveis passam`
-            : falhaSimulacao
-              ? `não deu para simular: ${falhaSimulacao}`
-              : errosSimulacao.length
-                ? "corrija os campos marcados para ver quantos passam"
-                : "simulando..."}
+          {errosLocais.length
+            ? "corrija os campos marcados para ver quantos passam"
+            : simulacao
+              ? `${simulacao.passam} de ${simulacao.total} imóveis passam`
+              : falhaSimulacao
+                ? `não deu para simular: ${falhaSimulacao}`
+                : errosSimulacao.length
+                  ? "corrija os campos marcados para ver quantos passam"
+                  : "simulando..."}
         </p>
         <Button onClick={() => void salvar()}>Salvar</Button>
         {aviso && <p className="text-sm">{aviso}</p>}
         <ErrosGerais erros={geral} />
       </div>
       <p className="text-sm text-muted-foreground">
-        O contador simula com o que está na tela e não grava nada; só o botão "Salvar" grava. Use ponto para os centavos
-        (ex.: 2.5).
+        O contador simula com o que está na tela e não grava nada; só o botão "Salvar" grava. Valores em reais do jeito
+        brasileiro, com vírgula nos centavos (ex.: 30.000,00). Percentuais e área com ponto na parte decimal (ex.: 2.5
+        para 2,5%).
       </p>
 
       <Secao titulo="Preferências">

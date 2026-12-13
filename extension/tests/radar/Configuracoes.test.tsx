@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ErroApi } from "../../src/api"
+import { MENSAGEM_DINHEIRO } from "../../src/radar/dinheiro"
 import { Configuracoes } from "../../src/radar/telas/Configuracoes"
 import type { Simulacao } from "../../src/radar/api"
 import { apiFalsa } from "./apiFalsa"
@@ -71,13 +72,13 @@ describe("Configuracoes", () => {
     const api = apiFalsa({
       configuracao: CONFIG,
       simulacao: { passam: 3, total: 10 },
-      erroSalvar: { campo: "preferencias.percentual_financiado", mensagem: "Input should be less than or equal to 100" },
+      erroSalvar: { campo: "preferencias.percentual_financiado", mensagem: "deve ser no máximo 100" },
     })
     render(<Configuracoes api={api} esperaMs={0} />)
     await userEvent.click(await screen.findByRole("button", { name: "Salvar" }))
-    expect(await screen.findByText(/less than or equal to 100/)).toBeInTheDocument()
+    expect(await screen.findByText(/no máximo 100/)).toBeInTheDocument()
     expect(screen.getByLabelText("Percentual financiado")).toHaveAccessibleDescription(
-      "Input should be less than or equal to 100",
+      "deve ser no máximo 100",
     )
   })
 
@@ -131,11 +132,59 @@ describe("Configuracoes", () => {
     await screen.findByText("3 de 10 imóveis passam")
     api.simular.mockRejectedValue(
       new ErroApi("o servidor respondeu com erro 422", 422, [
-        { campo: "custos.registro_percentual", mensagem: "Input should be greater than or equal to 0" },
+        { campo: "custos.registro_percentual", mensagem: "deve ser no mínimo 0" },
       ]),
     )
     await userEvent.type(screen.getByLabelText("Registro (%)"), "-")
-    expect(await screen.findByText("Input should be greater than or equal to 0")).toBeInTheDocument()
+    expect(await screen.findByText("deve ser no mínimo 0")).toBeInTheDocument()
     expect(screen.queryByText("3 de 10 imóveis passam")).toBeNull()
+  })
+
+  it("mostra os valores em reais no formato brasileiro", async () => {
+    const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 3, total: 10 } })
+    render(<Configuracoes api={api} esperaMs={0} />)
+    expect(await screen.findByLabelText("Caixa disponível")).toHaveValue("61.000,00")
+    expect(screen.getByLabelText("Preço mínimo")).toHaveValue("50.000,00")
+    expect(screen.getByLabelText("Preço máximo")).toHaveValue("300.000,00")
+    expect(screen.getByLabelText("Manutenção mensal")).toHaveValue("775,00")
+    expect(screen.getByLabelText("Desconto mínimo (%)")).toHaveValue("10.00")
+  })
+
+  it("250.000 é duzentos e cinquenta mil: simula e salva o valor canônico e mostra R$ ao lado", async () => {
+    const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 3, total: 10 } })
+    render(<Configuracoes api={api} esperaMs={0} />)
+    const campo = await screen.findByLabelText("Caixa disponível")
+    await userEvent.clear(campo)
+    await userEvent.type(campo, "250.000")
+    expect(await screen.findByText(/R\$\s250\.000,00/)).toBeInTheDocument()
+    const esperado = { ...CONFIG, preferencias: { ...CONFIG.preferencias, caixa_disponivel: "250000" } }
+    await vi.waitFor(() => expect(api.simular).toHaveBeenLastCalledWith(esperado))
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+    expect(api.salvarConfiguracao).toHaveBeenCalledWith(esperado)
+  })
+
+  it("dinheiro com ponto nos centavos é recusado na página: não simula nem salva", async () => {
+    const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 3, total: 10 } })
+    render(<Configuracoes api={api} esperaMs={0} />)
+    await screen.findByText("3 de 10 imóveis passam")
+    const chamadas = api.simular.mock.calls.length
+    const campo = screen.getByLabelText("Manutenção mensal")
+    await userEvent.clear(campo)
+    await userEvent.type(campo, "2.5")
+    expect(await screen.findByText(MENSAGEM_DINHEIRO)).toBeInTheDocument()
+    expect(campo).toHaveAttribute("aria-invalid", "true")
+    expect(campo).toHaveAccessibleDescription(MENSAGEM_DINHEIRO)
+    expect(screen.getByText("corrija os campos marcados para ver quantos passam")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+    expect(api.salvarConfiguracao).not.toHaveBeenCalled()
+    expect(JSON.stringify(api.simular.mock.calls.slice(chamadas))).not.toContain('"manutencao_mensal":"2.5"')
+  })
+
+  it("a dica dos percentuais fala de percentual, não de centavos", async () => {
+    const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 3, total: 10 } })
+    render(<Configuracoes api={api} esperaMs={0} />)
+    await screen.findByLabelText("Caixa disponível")
+    expect(screen.queryByText(/ponto para os centavos/)).toBeNull()
+    expect(screen.getByText(/2\.5 para 2,5%/)).toBeInTheDocument()
   })
 })

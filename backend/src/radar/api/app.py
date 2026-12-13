@@ -1,11 +1,11 @@
 import logging
 import secrets
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -59,17 +59,76 @@ MENSAGEM_SEM_CONFIGURACAO = "rode `radar configurar` primeiro"
 
 PREFIXO_DE_VALOR = "Value error, "
 
+_NUMERO_INVALIDO = "número inválido"
+_DATA_INVALIDA = "data inválida (use AAAA-MM-DD)"
+_FORMATO_INVALIDO = "formato inválido"
+_VERDADEIRO_OU_FALSO = "use verdadeiro ou falso"
+
+# Mensagens do Pydantic em português, pelo tipo do erro; `{...}` vem do `ctx` do erro. Tipo fora
+# desta lista mantém a mensagem original (os `ValueError` nossos já vêm em português).
+MENSAGENS_DE_VALIDACAO: dict[str, str] = {
+    "missing": "campo obrigatório",
+    "extra_forbidden": "campo desconhecido",
+    "less_than_equal": "deve ser no máximo {le}",
+    "less_than": "deve ser menor que {lt}",
+    "greater_than": "deve ser maior que {gt}",
+    "greater_than_equal": "deve ser no mínimo {ge}",
+    "decimal_parsing": _NUMERO_INVALIDO,
+    "decimal_type": _NUMERO_INVALIDO,
+    "float_parsing": _NUMERO_INVALIDO,
+    "float_type": _NUMERO_INVALIDO,
+    "finite_number": _NUMERO_INVALIDO,
+    "int_parsing": "use um número inteiro",
+    "int_type": "use um número inteiro",
+    "decimal_max_places": "use no máximo {decimal_places} casas decimais",
+    "decimal_max_digits": "número grande demais",
+    "decimal_whole_digits": "número grande demais",
+    "bool_parsing": _VERDADEIRO_OU_FALSO,
+    "bool_type": _VERDADEIRO_OU_FALSO,
+    "string_type": "deve ser texto",
+    "string_too_short": "deve ter pelo menos {min_length} caractere(s)",
+    "string_too_long": "deve ter no máximo {max_length} caracteres",
+    "too_short": "deve ter pelo menos {min_length} item(ns)",
+    "too_long": "deve ter no máximo {max_length} itens",
+    "enum": "valor inválido; use {expected}",
+    "literal_error": "valor inválido; use {expected}",
+    "list_type": "deve ser uma lista",
+    "dict_type": _FORMATO_INVALIDO,
+    "model_type": _FORMATO_INVALIDO,
+    "model_attributes_type": _FORMATO_INVALIDO,
+    "date_parsing": _DATA_INVALIDA,
+    "date_from_datetime_parsing": _DATA_INVALIDA,
+    "date_type": _DATA_INVALIDA,
+}
+
 logger = logging.getLogger(__name__)
+
+
+def _mensagem_de_validacao(item: Mapping[str, Any]) -> str:
+    modelo = MENSAGENS_DE_VALIDACAO.get(str(item["type"]))
+    if modelo is None:
+        return str(item["msg"]).removeprefix(PREFIXO_DE_VALOR)
+    # "'a', 'b' or 'c'": o "or" vem do Pydantic, em inglês.
+    contexto = {k: str(v).replace(" or ", " ou ") for k, v in (item.get("ctx") or {}).items()}
+    try:
+        return modelo.format(**contexto)
+    except KeyError:
+        return str(item["msg"])
 
 
 def _erro_de_validacao(_: Request, erro: RequestValidationError) -> JSONResponse:
     """422 com `detail` = lista de `{campo, mensagem}`; `campo` é o caminho com pontos
-    (`preferencias.percentual_financiado`), sem o prefixo `body`/`query`."""
+    (`preferencias.percentual_financiado`), sem o prefixo `body`/`query`. JSON malformado
+    aponta o `corpo` (o Pydantic poria a posição do caractere no caminho)."""
     detalhes = []
     for item in erro.errors():
+        if item["type"] == "json_invalid":
+            detalhes.append({"campo": "corpo", "mensagem": "JSON inválido"})
+            continue
         caminho = [str(p) for p in item["loc"][1:]]
-        mensagem = str(item["msg"]).removeprefix(PREFIXO_DE_VALOR)
-        detalhes.append({"campo": ".".join(caminho) or "corpo", "mensagem": mensagem})
+        detalhes.append(
+            {"campo": ".".join(caminho) or "corpo", "mensagem": _mensagem_de_validacao(item)}
+        )
     return JSONResponse(status_code=422, content={"detail": detalhes})
 
 

@@ -31,6 +31,7 @@ import {
   rotuloRegra,
   rotuloResultado,
 } from "../formato"
+import { dinheiroParaEditar, lerDinheiro } from "../dinheiro"
 import { hashDe } from "../rotas"
 import { Erro } from "./Erro"
 
@@ -91,15 +92,26 @@ function DadosDoEdital({ edital }: { edital: Edital | null }) {
 }
 
 function ValorDeMercado({ d, aoGravar }: { d: DetalheImovel; aoGravar: (valor: string | null) => Promise<ErroCampo[]> }) {
-  const [valor, setValor] = useState(d.valor_mercado ?? "")
+  const [valor, setValor] = useState(d.valor_mercado === null ? "" : dinheiroParaEditar(d.valor_mercado))
   const [erros, setErros] = useState<ErroCampo[]>([])
 
   async function gravar(v: string | null) {
-    setErros(await aoGravar(v))
-    if (v === null) setValor("")
+    if (v === null) {
+      setErros(await aoGravar(null))
+      setValor("")
+      return
+    }
+    // Só o jeito brasileiro ("250.000,00"); o que não lê nem vai para a API.
+    const leitura = lerDinheiro(v)
+    if (!leitura.ok) {
+      setErros([{ campo: "valor", mensagem: leitura.erro }])
+      return
+    }
+    setErros(await aoGravar(leitura.valor))
   }
 
   const doCampo = errosDoCampo(erros, "valor")
+  const lido = lerDinheiro(valor)
   return (
     <div className="space-y-2">
       {d.valor_mercado !== null && (
@@ -113,8 +125,10 @@ function ValorDeMercado({ d, aoGravar }: { d: DetalheImovel; aoGravar: (valor: s
           className="max-w-48"
           value={valor}
           onChange={(e) => setValor(e.target.value)}
+          aria-invalid={doCampo.length > 0 || undefined}
           aria-describedby={doCampo.length ? "valor-mercado-erro" : undefined}
         />
+        {lido.ok && <span className="self-center text-sm text-muted-foreground">{formatarReais(lido.valor)}</span>}
         <Button variant="outline" onClick={() => void gravar(valor)}>
           salvar valor
         </Button>
@@ -124,6 +138,7 @@ function ValorDeMercado({ d, aoGravar }: { d: DetalheImovel; aoGravar: (valor: s
           </Button>
         )}
       </div>
+      <p className="text-xs text-muted-foreground">em reais, com vírgula nos centavos (ex.: 250.000,00)</p>
       <MensagensDoCampo id="valor-mercado-erro" erros={doCampo} />
       <ErrosGerais erros={errosSemCampo(erros, ["valor"])} />
     </div>
