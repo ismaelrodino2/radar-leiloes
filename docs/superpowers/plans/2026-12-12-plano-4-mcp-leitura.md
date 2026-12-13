@@ -4,7 +4,7 @@
 
 **Goal:** `radar mcp` sobe um servidor MCP (stdio) com 5 ferramentas de consulta ao banco do radar, para um assistente de IA responder perguntas como "o que caiu de preço esta semana?". O servidor nunca escreve no banco e nunca aciona coleta.
 
-**Architecture:** Camada nova `radar/mcp/`, ao lado da `cli` e da futura `api`. Ela usa o SDK oficial `mcp` (FastMCP) e só chama funções de leitura do repositório e o serviço `avaliar_ativos` do plano 3. Três barreiras garantem a leitura: as ferramentas são funções fixas, sem SQL vindo de fora; a sessão do banco abre com `default_transaction_read_only=on`; e um teste falha se `radar.mcp` importar qualquer coisa que grave ou baixe.
+**Architecture:** Camada nova `radar/mcp/`, ao lado da `cli` e da futura `api`. Ela usa o SDK oficial `mcp` (FastMCP) e só chama funções de leitura do repositório e o serviço `avaliar_ativos` do plano 3. Três barreiras garantem a leitura: as ferramentas são funções fixas, sem SQL vindo de fora; a sessão do banco abre em modo só leitura (`SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY` a cada conexão nova); e um teste falha se `radar.mcp` importar qualquer coisa que grave ou baixe.
 
 **Tech Stack:** o dos planos anteriores mais o pacote `mcp` (SDK Python oficial do Model Context Protocol).
 
@@ -68,7 +68,7 @@ backend/tests/
   - `@dataclass(frozen=True) class QuedaPreco`: `imovel: Imovel` (estado depois da queda), `preco_antes: Decimal`, `quando: datetime`; propriedade `queda_percentual -> Decimal` = `(preco_antes − imovel.preco) / preco_antes × 100`, com 2 casas e `ROUND_HALF_UP`
   - `quedas_de_preco(sessao: Session, desde: datetime) -> list[QuedaPreco]` — eventos `mudou` e `voltou` desde `desde` cujo preço é menor que o do registro anterior do mesmo imóvel; mais recente primeiro
   - `sairam_desde(sessao: Session, desde: datetime) -> list[RegistroHistorico]` — eventos `saiu` desde `desde`, mais recente primeiro, só de imóveis que ainda estão fora da lista
-  - `criar_engine(url: str, somente_leitura: bool = False) -> Engine` — com `True`, acrescenta `options="-c default_transaction_read_only=on"` em `connect_args`
+  - `criar_engine(url: str, somente_leitura: bool = False) -> Engine` — com `True`, registra um evento `connect` que roda `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY` em cada conexão nova (o pg8000 não aceita `options` na conexão)
 
 - [ ] **Step 1: Escrever os testes que falham**
 

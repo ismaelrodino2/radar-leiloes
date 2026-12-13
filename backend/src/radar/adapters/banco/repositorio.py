@@ -16,7 +16,7 @@ from radar.adapters.banco.modelos import (
 )
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, VersaoCsv
 from radar.core.configuracao import Configuracao
-from radar.core.historico import Diferencas, EventoHistorico, RegistroHistorico
+from radar.core.historico import Diferencas, EventoHistorico, QuedaPreco, RegistroHistorico
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra
@@ -262,3 +262,48 @@ def gravar_configuracao(sessao: Session, configuracao: Configuracao, agora: date
     modelo.area_minima_m2 = regras.area_minima_m2
     modelo.atualizada_em = agora
     sessao.flush()
+
+
+def quedas_de_preco(sessao: Session, desde: datetime) -> list[QuedaPreco]:
+    """Mudanças e voltas desde `desde` em que o preço ficou menor que o registro anterior."""
+    h = HistoricoImovelModelo
+    anterior = func.lag(h.preco).over(partition_by=h.numero, order_by=(h.registrado_em, h.id))
+    sub = select(h.id.label("id"), anterior.label("preco_antes")).subquery()
+    linhas = sessao.execute(
+        select(h, sub.c.preco_antes)
+        .join(sub, sub.c.id == h.id)
+        .where(
+            h.registrado_em >= desde,
+            h.evento.in_([EventoHistorico.MUDOU.value, EventoHistorico.VOLTOU.value]),
+            sub.c.preco_antes.is_not(None),
+            h.preco < sub.c.preco_antes,
+        )
+        .order_by(h.registrado_em.desc(), h.id.desc())
+    )
+    return [
+        QuedaPreco(imovel=_para_imovel(m), preco_antes=antes, quando=m.registrado_em)
+        for m, antes in linhas
+    ]
+
+
+def sairam_desde(sessao: Session, desde: datetime) -> list[RegistroHistorico]:
+    """Eventos `saiu` desde `desde` de imóveis que continuam fora da lista."""
+    h = HistoricoImovelModelo
+    modelos = sessao.scalars(
+        select(h)
+        .join(ImovelModelo, ImovelModelo.numero == h.numero)
+        .where(
+            h.evento == EventoHistorico.SAIU.value,
+            h.registrado_em >= desde,
+            ImovelModelo.saiu_em.is_not(None),
+        )
+        .order_by(h.registrado_em.desc(), h.id.desc())
+    )
+    return [
+        RegistroHistorico(
+            registrado_em=m.registrado_em,
+            evento=EventoHistorico(m.evento),
+            imovel=_para_imovel(m),
+        )
+        for m in modelos
+    ]

@@ -1,12 +1,11 @@
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import (
     contar_downloads,
-    gravar_nova_versao,
     historico_do_imovel,
     imoveis_ativos,
     numeros_fora_da_lista,
@@ -15,29 +14,9 @@ from radar.adapters.banco.repositorio import (
     ultima_versao,
     ultimas_coletas,
 )
-from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, VersaoCsv
-from radar.core.historico import comparar_listas
-from radar.core.imovel import Imovel
+from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta
+from tests.adapters.banco import T1, _gravar, _versao
 from tests.fabricas import imovel
-
-T1 = datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
-
-
-def _versao(letra: str, quando: datetime) -> VersaoCsv:
-    return VersaoCsv(
-        hash=letra * 64,
-        data_geracao="11/12/2026",
-        arquivo=f"caixa/versoes/{letra * 64}.csv",
-        criada_em=quando,
-    )
-
-
-def _gravar(
-    fabrica: sessionmaker[Session], letra: str, quando: datetime, atuais: list[Imovel]
-) -> None:
-    with fabrica.begin() as s:
-        dif = comparar_listas(imoveis_ativos(s), numeros_fora_da_lista(s), atuais)
-        gravar_nova_versao(s, _versao(letra, quando), dif)
 
 
 def test_imovel_volta_do_banco_identico(fabrica: sessionmaker[Session]) -> None:
