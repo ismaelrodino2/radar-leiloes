@@ -59,11 +59,11 @@ def test_nomes_errados_listam_os_validos(
 def test_sem_configuracao_explica(fabrica: sessionmaker[Session], url_teste: str) -> None:
     for comando in ("funil", "configuracao"):
         r = _invocar_banco(url_teste, comando)
-        assert r.exit_code == 1 and "radar configurar --arquivo" in r.output
+        assert r.exit_code == 1 and "uv run python -m radar configurar`" in r.output
         assert "Traceback" not in r.output
     for args in (("perfil", "agressivo"), ("regra", "gravame", "--ligar")):
         r = _invocar_banco(url_teste, *args)
-        assert r.exit_code == 1 and "radar configurar --arquivo" in r.output
+        assert r.exit_code == 1 and "uv run python -m radar configurar`" in r.output
 
 
 def test_configurar_toml_invalido(
@@ -132,7 +132,7 @@ def test_agressivo_mostra_folga_e_alertas(
     assert len(linha_do_imovel) == 1
     assert "cabe só pela folga" in linha_do_imovel[0]
     assert "fracao_ideal" in linha_do_imovel[0]
-    assert "vaga não informada" in linha_do_imovel[0]
+    assert "vaga?" in linha_do_imovel[0]
 
     # Contraste: a mesma regra ligada tira o imóvel do funil e some da coluna de alertas.
     r = _invocar_banco(url_teste, "regra", "fracao_ideal", "--ligar")
@@ -141,3 +141,76 @@ def test_agressivo_mostra_folga_e_alertas(
     assert "0 de 1 imóveis passam" in r.output
     assert not [x for x in r.output.splitlines() if "1000000000001" in x]
     assert "fracao_ideal 1" in r.output
+
+
+def test_configuracao_marca_regras_ainda_nao_avaliadas(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
+    _invocar_banco(url_teste, "configurar", "--arquivo", config)
+    _invocar_banco(url_teste, "regra", "gravame", "--desligar")
+    saida = _invocar_banco(url_teste, "configuracao").output
+    assert "gravame: desligada (ainda não avaliada)" in saida
+    assert "ocupado: ligada (ainda não avaliada)" in saida
+    assert "condominio_tributos: ligada (ainda não avaliada)" in saida
+    assert "matricula_indisponivel: ligada (ainda não avaliada)" in saida
+    assert "fracao_ideal: ligada\n" in saida
+    assert "nao_aceita_financiamento: ligada\n" in saida
+
+
+def test_configuracao_rotula_folga_e_area_como_parametro_seu(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
+    _invocar_banco(url_teste, "configurar", "--arquivo", config)
+    saida = _invocar_banco(url_teste, "configuracao").output
+    assert "folga do caixa: 0% (parâmetro seu)" in saida
+    assert "área mínima: 30 m² (parâmetro seu)" in saida
+
+
+def test_nomes_aceitam_maiusculas(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
+    _invocar_banco(url_teste, "configurar", "--arquivo", config)
+    assert _invocar_banco(url_teste, "perfil", "Agressivo").exit_code == 0
+    r = _invocar_banco(url_teste, "regra", "GRAVAME", "--ligar")
+    assert r.exit_code == 0, r.output
+
+
+def test_configurar_sem_arquivo_usa_o_toml_padrao(
+    fabrica: sessionmaker[Session], url_teste: str
+) -> None:
+    r = _invocar_banco(url_teste, "configurar")
+    assert r.exit_code == 0, r.output
+    assert "Preferências e custos gravados no banco." in r.output
+
+
+def test_funil_mostra_perfil_e_alterado_do_banco(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    arquivo, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
+    _invocar_banco(url_teste, "configurar", "--arquivo", config)
+    _invocar_banco(url_teste, "coletar", "--arquivo", arquivo, "--dados-dir", tmp_path)
+    r = _invocar_banco(url_teste, "funil")
+    assert "Regras: perfil conservador · folga 0% (parâmetro seu)" in r.output
+    assert "alterado" not in r.output and "padrão do --arquivo" not in r.output
+    _invocar_banco(url_teste, "regra", "ocupado", "--desligar")
+    r = _invocar_banco(url_teste, "funil")
+    assert "Regras: perfil conservador (alterado) · folga 0% (parâmetro seu)" in r.output
+
+
+def test_funil_com_config_mantem_as_regras_agressivas_do_banco(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    toml = TOML_VALIDO.replace("caixa_disponivel = 61000", "caixa_disponivel = 58000")
+    arquivo, config = _arquivos(tmp_path, montar_csv(LINHA_OK), toml)
+    _invocar_banco(url_teste, "configurar", "--arquivo", config)
+    _invocar_banco(url_teste, "perfil", "agressivo")
+    _invocar_banco(url_teste, "coletar", "--arquivo", arquivo, "--dados-dir", tmp_path)
+    r = _invocar_banco(url_teste, "funil", "--config", config)
+    assert r.exit_code == 0, r.output
+    assert "1 de 1 imóveis passam" in r.output
+    assert "perfil agressivo" in r.output and "folga 10%" in r.output
+    linha_do_imovel = [x for x in r.output.splitlines() if "1000000000001" in x]
+    assert "cabe só pela folga" in linha_do_imovel[0]

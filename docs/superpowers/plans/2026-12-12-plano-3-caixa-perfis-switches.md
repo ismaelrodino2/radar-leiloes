@@ -16,7 +16,7 @@
 2. **A folga é um número próprio** (`folga_caixa_percentual`): 10 no Agressivo e 0 nos outros. Assim a regra do caixa não precisa saber o nome do perfil.
 3. **Regras da etapa 2 já existem nos switches** (gravame, condomínio e tributos, ocupado), mas só são avaliadas a partir dos planos 5 e 6. A regra "matrícula indisponível" também espera o plano 6. Até lá elas não eliminam ninguém.
 4. **Estados calculados na hora da leitura, nunca gravados.** Mudar preferências, perfil ou switch recalcula tudo sem nova coleta (spec 8.5). A lista do RS tem cerca de 1.300 imóveis, então isso é barato.
-5. **`preferencias.toml` vira só um arquivo de importação:** `radar configurar --arquivo backend/preferencias.toml` grava preferências e custos no banco. `radar funil --config` continua aceitando o TOML para testar sem mexer no banco.
+5. **`preferencias.toml` vira só um arquivo de importação:** `radar configurar` (em `backend/`; `--arquivo` é opcional e o padrão é `preferencias.toml`) grava preferências e custos no banco. `radar funil --config` continua aceitando o TOML para testar sem mexer no banco.
 6. **CI no GitHub Actions entra aqui** (spec, seção 13), com um Postgres de serviço para os testes de banco do plano 2.
 
 ## Global Constraints
@@ -46,7 +46,7 @@
 1. **Descrição do CSV sem área ou com área zerada** (`0.00 de área privativa`, comum em terreno e casa): área desconhecida não vira "área pequena"; zero é tratado como "não informado". Teste na Tarefa 2.
 2. **Usuário que não financia:** `nao_aceita_financiamento` nunca acha nada, mesmo ligada, e o caixa usa o preço à vista. Teste na Tarefa 3.
 3. **Imóvel que cabe só pela folga no Agressivo, e o mesmo imóvel no Conservador:** no Agressivo passa e fica marcado `so_pela_folga`; no Conservador sai pelo motivo `caixa`. Teste na Tarefa 3.
-4. **Banco sem configuração** (primeira execução depois do plano 3): `funil` e `configuracao` dizem para rodar `radar configurar --arquivo backend/preferencias.toml`, com código 1 e sem traceback. Teste na Tarefa 5.
+4. **Banco sem configuração** (primeira execução depois do plano 3): `funil` e `configuracao` dizem para rodar `uv run python -m radar configurar` (em `backend/`), com código 1 e sem traceback. Teste na Tarefa 5.
 5. **Nome de perfil ou de regra digitado errado** (`radar perfil agresivo`, `radar regra gravames --ligar`): erro que lista os nomes válidos, com código 1. Teste na Tarefa 5.
 
 ---

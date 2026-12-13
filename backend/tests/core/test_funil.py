@@ -131,3 +131,10 @@ def test_motivos_antigos_vem_antes_das_regras() -> None:
         MotivoReprovacao.CAIXA,
         Regra.NAO_ACEITA_FINANCIAMENTO,
     )
+
+
+def test_so_pela_folga_fica_falso_em_quem_foi_reprovado_por_outro_motivo() -> None:
+    prefs = preferencias(caixa_disponivel=Decimal("56000"), cidades=frozenset({"CANOAS"}))
+    r = aplicar_etapa1([imovel()], prefs, custos(), aplicar_perfil(Perfil.AGRESSIVO))[0]
+    assert r.motivos == (MotivoReprovacao.CIDADE,)
+    assert not r.so_pela_folga
