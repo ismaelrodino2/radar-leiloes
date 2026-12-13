@@ -127,3 +127,23 @@ class VisitaModelo(Base):
     site_leiloeiro: Mapped[str | None] = mapped_column(Text)
     fotos: Mapped[list[str] | None] = mapped_column(JSON)
     reprocessada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DocumentoModelo(Base):
+    """Cada tentativa de baixar uma matrícula ou um edital."""
+
+    __tablename__ = "documentos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    numero: Mapped[str] = mapped_column(ForeignKey("imoveis.numero"), index=True)
+    tipo: Mapped[str] = mapped_column(String(10))
+    codigo: Mapped[str | None] = mapped_column(String(40))
+    url: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(15))
+    arquivo: Mapped[str | None] = mapped_column(String(255))
+    tamanho: Mapped[int | None] = mapped_column(Integer)
+    tentado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status_http: Mapped[int | None] = mapped_column(Integer)
+    erro: Mapped[str | None] = mapped_column(Text)
+    texto: Mapped[str | None] = mapped_column(Text)
+    dados: Mapped[dict[str, Any] | None] = mapped_column(JSON)

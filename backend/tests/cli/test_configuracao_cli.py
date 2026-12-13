@@ -153,7 +153,7 @@ def test_configuracao_marca_regras_que_so_valem_para_visitados(
     assert "gravame: desligada (só nos imóveis visitados)" in saida
     assert "ocupado: ligada (ainda não avaliada)" in saida
     assert "condominio_tributos: ligada (só nos imóveis visitados)" in saida
-    assert "matricula_indisponivel: ligada (só nos imóveis visitados)" in saida
+    assert "matricula_indisponivel: ligada\n" in saida
     assert "fracao_ideal: ligada\n" in saida
     assert "nao_aceita_financiamento: ligada\n" in saida
 

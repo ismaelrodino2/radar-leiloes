@@ -2,6 +2,7 @@ from decimal import Decimal
 from typing import Any
 
 from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra
+from radar.core.documentos import StatusDocumento
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.regras import Perfil, Regra, aplicar_perfil
@@ -159,3 +160,47 @@ def test_alertas_incluem_os_achados_da_visita() -> None:
     assert alertas(r, desligadas, pagina) == (Regra.GRAVAME,)
     assert alertas(r, regras().ligadas, pagina) == ()  # ligada: vira estado, não alerta
     assert alertas(r, desligadas) == ()
+
+
+def test_matricula_indisponivel_tira_do_funil_quando_ligada() -> None:
+    r = aplicar_etapa1(
+        [imovel()],
+        preferencias(),
+        custos(),
+        regras(),
+        {"1000000000001": StatusDocumento.INDISPONIVEL},
+    )[0]
+    assert Regra.MATRICULA_INDISPONIVEL in r.motivos
+    achado = Achado(Regra.MATRICULA_INDISPONIVEL, ResultadoRegra.ACHOU, Fonte.DOWNLOAD)
+    assert achado in r.achados
+
+
+def test_matricula_indisponivel_desligada_so_avisa() -> None:
+    r = aplicar_etapa1(
+        [imovel()],
+        preferencias(),
+        custos(),
+        regras(ligadas=frozenset()),
+        {"1000000000001": StatusDocumento.INDISPONIVEL},
+    )[0]
+    assert r.passou
+    assert alertas(r, frozenset()) == (Regra.MATRICULA_INDISPONIVEL,)
+
+
+def test_matricula_baixada_passa() -> None:
+    r = aplicar_etapa1(
+        [imovel()], preferencias(), custos(), regras(), {"1000000000001": StatusDocumento.BAIXADO}
+    )[0]
+    assert r.passou
+    achado = Achado(Regra.MATRICULA_INDISPONIVEL, ResultadoRegra.PASSOU, Fonte.DOWNLOAD)
+    assert achado in r.achados
+
+
+def test_matricula_com_erro_ou_sem_registro_nao_gera_achado() -> None:
+    com_erro = aplicar_etapa1(
+        [imovel()], preferencias(), custos(), regras(), {"1000000000001": StatusDocumento.ERRO}
+    )[0]
+    sem = aplicar_etapa1([imovel()], preferencias(), custos(), regras(), {})[0]
+    for r in (com_erro, sem):
+        assert r.passou
+        assert all(a.regra is not Regra.MATRICULA_INDISPONIVEL for a in r.achados)

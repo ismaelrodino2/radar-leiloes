@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from radar.adapters.banco.modelos import (
     ColetaModelo,
     ConfiguracaoModelo,
+    DocumentoModelo,
     HistoricoImovelModelo,
     ImovelModelo,
     VersaoCsvModelo,
@@ -20,6 +21,7 @@ from radar.adapters.banco.modelos import (
 from radar.core.achados import Achado, Fonte, ResultadoRegra
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, VersaoCsv
 from radar.core.configuracao import Configuracao
+from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.estado import StatusVisita, Verificacao
 from radar.core.historico import Diferencas, EventoHistorico, QuedaPreco, RegistroHistorico
 from radar.core.imovel import Imovel, Modalidade
@@ -535,3 +537,53 @@ def atualizar_leitura(
         modelo.fotos,
     )
     return antes != depois
+
+
+def gravar_documento(sessao: Session, documento: RegistroDocumento) -> int:
+    modelo = DocumentoModelo(
+        numero=documento.numero,
+        tipo=documento.tipo.value,
+        codigo=documento.codigo,
+        url=documento.url,
+        status=documento.status.value,
+        arquivo=documento.arquivo,
+        tamanho=documento.tamanho,
+        tentado_em=documento.tentado_em,
+        status_http=documento.status_http,
+        erro=documento.erro,
+        texto=documento.texto,
+        dados=documento.dados,
+    )
+    sessao.add(modelo)
+    sessao.flush()
+    return modelo.id
+
+
+def ultimos_documentos(sessao: Session, tipo: TipoDocumento) -> dict[str, RegistroDocumento]:
+    """O registro mais recente de cada imóvel, para o tipo pedido."""
+    modelos = sessao.scalars(
+        select(DocumentoModelo)
+        .where(DocumentoModelo.tipo == tipo.value)
+        .order_by(DocumentoModelo.tentado_em, DocumentoModelo.id)
+    )
+    return {
+        m.numero: RegistroDocumento(
+            numero=m.numero,
+            tipo=TipoDocumento(m.tipo),
+            url=m.url,
+            status=StatusDocumento(m.status),
+            tentado_em=m.tentado_em,
+            codigo=m.codigo,
+            arquivo=m.arquivo,
+            tamanho=m.tamanho,
+            status_http=m.status_http,
+            erro=m.erro,
+            texto=m.texto,
+            dados=m.dados,
+        )
+        for m in modelos
+    }
+
+
+def status_matriculas(sessao: Session) -> dict[str, StatusDocumento]:
+    return {n: d.status for n, d in ultimos_documentos(sessao, TipoDocumento.MATRICULA).items()}
