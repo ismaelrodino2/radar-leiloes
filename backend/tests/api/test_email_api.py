@@ -13,6 +13,8 @@ from tests.paginas import LINKS_SFI
 
 
 class Gravador:
+    canal = "arquivo"
+
     def __init__(self, falhar: bool = False) -> None:
         self.mensagens: list[Mensagem] = []
         self.falhar = falhar

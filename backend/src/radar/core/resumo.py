@@ -221,6 +221,21 @@ def montar_resumo(
     )
 
 
+def red_flags_atuais(
+    avaliados: Sequence[ImovelAvaliado], ligadas: AbstractSet[Regra]
+) -> frozenset[tuple[str, Regra]]:
+    """(número, regra) de cada red flag dos imóveis em estado red flag.
+
+    O diário guarda esse conjunto; as novas são as de agora que não estavam no último envio.
+    """
+    return frozenset(
+        (a.resultado.imovel.numero, achado.regra)
+        for a in avaliados
+        if a.estado is EstadoImovel.RED_FLAG
+        for achado in a.red_flags(ligadas)
+    )
+
+
 def saude_do_radar(
     ultima: RegistroColeta | None, ultima_ok: RegistroColeta | None, agora: datetime
 ) -> SaudeRadar:

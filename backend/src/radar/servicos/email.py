@@ -9,6 +9,7 @@ from radar.adapters.banco.repositorio import (
     entraram_desde,
     horarios_das_visitas,
     ler_configuracao,
+    maior_id_do_historico,
     quedas_de_preco,
     registrar_envio,
     sairam_desde,
@@ -19,12 +20,12 @@ from radar.adapters.banco.repositorio import (
 )
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.adapters.notificacao.smtp import NotificadorSmtp
-from radar.core.estado import EstadoImovel
 from radar.core.notificacao import ErroEnvio, Mensagem, Notificador, RegistroEnvio
 from radar.core.regras import Regra
 from radar.core.resumo import (
     SaudeRadar,
     montar_resumo,
+    red_flags_atuais,
     renderizar_resumo,
     renderizar_verificacao,
     saude_do_radar,
@@ -90,12 +91,19 @@ def _entregar(
     tipo: str,
     mensagem: Mensagem,
     agora: datetime,
+    *,
+    historico_ate: int | None = None,
+    red_flags: frozenset[tuple[str, Regra]] | None = None,
 ) -> RegistroEnvio:
+    canal = notificador.canal
     try:
         notificador.enviar(mensagem)
-        registro = RegistroEnvio(tipo, agora, True, mensagem.assunto)
-    except ErroEnvio as erro:
-        registro = RegistroEnvio(tipo, agora, False, mensagem.assunto, str(erro))
+        ok, erro = True, None
+    except ErroEnvio as falha:
+        ok, erro = False, str(falha)
+    registro = RegistroEnvio(
+        tipo, agora, ok, mensagem.assunto, erro, canal, historico_ate, red_flags
+    )
     with fabrica.begin() as sessao:
         registrar_envio(sessao, registro)
     return registro
@@ -107,35 +115,48 @@ def enviar_resumo_diario(
     agora: datetime,
     link_radar: str | None,
 ) -> RegistroEnvio:
-    """Manda o que mudou desde o último diário que deu certo (ou nas últimas 24 h)."""
+    """Manda o que mudou desde o último diário que deu certo no mesmo canal.
+
+    Sem esse envio, cobre as últimas 24 h. O histórico é lido pelos ids (o marco guarda o maior
+    id lido), e as red flags novas são as de agora que o último envio não tinha.
+    """
     with fabrica() as sessao:
-        marco = ultimo_envio_ok(sessao, TIPO_DIARIO)
-        desde = marco if marco is not None else agora - JANELA_PRIMEIRO_ENVIO
+        # Lido antes de tudo: o que a coleta gravar depois fica para o próximo envio.
+        ate_id = maior_id_do_historico(sessao)
+        marco = ultimo_envio_ok(sessao, TIPO_DIARIO, notificador.canal)
+        apos_id = marco.historico_ate if marco is not None else None
+        if marco is not None and apos_id is not None:
+            desde, desde_consulta = marco.enviado_em, None
+        else:
+            desde = desde_consulta = agora - JANELA_PRIMEIRO_ENVIO
         configuracao = ler_configuracao(sessao)
         avaliados = (
             avaliar_com_estado(sessao, configuracao, agora) if configuracao is not None else []
         )
         ligadas = configuracao.regras.ligadas if configuracao is not None else frozenset[Regra]()
-        visitas_ok = ultimas_visitas(sessao, so_ok=True)
-        red_flags_novas = {
-            (a.resultado.imovel.numero, achado.regra)
-            for a in avaliados
-            if a.estado is EstadoImovel.RED_FLAG
-            and visitas_ok.get(a.resultado.imovel.numero, desde) > desde
-            for achado in a.red_flags(ligadas)
-        }
+        flags = red_flags_atuais(avaliados, ligadas)
+        vistas = marco.red_flags if marco is not None and marco.red_flags is not None else None
         resumo = montar_resumo(
             avaliados,
-            entraram_desde(sessao, desde),
-            quedas_de_preco(sessao, desde),
-            _um_por_numero(sairam_desde(sessao, desde), lambda r: r.imovel.numero),
-            red_flags_novas,
+            entraram_desde(sessao, desde_consulta, apos_id=apos_id, ate_id=ate_id),
+            quedas_de_preco(sessao, desde_consulta, apos_id=apos_id, ate_id=ate_id),
+            _um_por_numero(
+                sairam_desde(sessao, desde_consulta, apos_id=apos_id, ate_id=ate_id),
+                lambda r: r.imovel.numero,
+            ),
+            flags - vistas if vistas is not None else flags,
             _saude(sessao, agora),
             desde,
             ligadas=ligadas,
         )
     return _entregar(
-        fabrica, notificador, TIPO_DIARIO, renderizar_resumo(resumo, link_radar or None), agora
+        fabrica,
+        notificador,
+        TIPO_DIARIO,
+        renderizar_resumo(resumo, link_radar or None),
+        agora,
+        historico_ate=ate_id,
+        red_flags=flags,
     )
 
 

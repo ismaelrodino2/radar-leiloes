@@ -34,3 +34,18 @@ def test_migracao_0004_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None
         command.upgrade(configuracao, "head")
     with engine.connect() as conexao:
         assert compare_metadata(MigrationContext.configure(conexao), Base.metadata) == []
+
+
+def test_migracao_0008_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    novas = {"canal", "historico_ate", "red_flags"}
+    try:
+        command.downgrade(configuracao, "0007")
+        colunas = {c["name"] for c in inspect(engine).get_columns("envios")}
+        assert not novas & colunas and "assunto" in colunas
+        command.upgrade(configuracao, "head")
+        colunas = {c["name"] for c in inspect(engine).get_columns("envios")}
+        assert novas <= colunas
+    finally:
+        command.upgrade(configuracao, "head")

@@ -23,6 +23,8 @@ def montar_email(mensagem: Mensagem, remetente: str, destinatario: str) -> Email
 
 
 class NotificadorSmtp:
+    canal = "smtp"
+
     def __init__(
         self,
         host: str,

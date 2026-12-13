@@ -38,7 +38,15 @@ def test_email_teste_com_arquivo_diz_onde_gravou(url_teste: str, tmp_path: Path)
     assert r.exit_code == 0, r.output
     arquivos = list((tmp_path / "emails").glob("*.eml"))
     assert len(arquivos) == 1
-    assert "gravado em" in r.output and arquivos[0].name in r.output
+    assert f"gravado em {arquivos[0].resolve()}" in r.output
+
+
+def test_email_teste_usa_a_pasta_de_dados_do_env(url_teste: str, tmp_path: Path) -> None:
+    env = {**_env(url_teste), "RADAR_NOTIFICADOR": "arquivo", "RADAR_DADOS_DIR": str(tmp_path)}
+    r = runner.invoke(app, ["email", "teste"], env=env)
+    assert r.exit_code == 0, r.output
+    [arquivo] = (tmp_path / "emails").glob("*.eml")
+    assert f"gravado em {arquivo.resolve()}" in r.output
 
 
 def test_email_teste_com_smtp_falso_diz_para_quem_foi(
@@ -63,8 +71,9 @@ def test_email_diario_com_arquivo(
     env = {**_env(url_teste), "RADAR_NOTIFICADOR": "arquivo"}
     r = runner.invoke(app, ["email", "diario", "--dados-dir", str(tmp_path)], env=env)
     assert r.exit_code == 0, r.output
-    assert "e-mail enviado: Radar: nada mudou" in r.output
-    assert list((tmp_path / "emails").glob("*.eml"))
+    [arquivo] = (tmp_path / "emails").glob("*.eml")
+    assert f"e-mail gravado em {arquivo.resolve()} · Radar: nada mudou" in r.output
+    assert "e-mail enviado" not in r.output
     with fabrica() as sessao:
         assert [e.tipo for e in ultimos_envios(sessao)] == [TIPO_DIARIO]
 
@@ -96,6 +105,7 @@ def test_envios_lista_os_registros(
     r = runner.invoke(app, ["envios", "--limite", "5"], env=env)
     assert r.exit_code == 0, r.output
     assert "diario" in r.output and "Radar: nada mudou" in r.output
+    assert "Canal" in r.output and "arquivo" in r.output
 
 
 def test_envios_mostra_o_erro_e_nunca_a_senha(

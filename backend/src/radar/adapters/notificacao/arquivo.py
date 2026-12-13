@@ -15,14 +15,20 @@ def _nome_seguro(assunto: str) -> str:
 class NotificadorArquivo:
     """Grava o e-mail como `.eml`, para desenvolver sem mandar nada."""
 
+    canal = "arquivo"
+
     def __init__(self, pasta: Path) -> None:
         self._pasta = pasta
+        # Caminho completo do último `.eml` gravado (para a CLI dizer onde foi parar).
+        self.ultimo_arquivo: Path | None = None
 
     def enviar(self, mensagem: Mensagem) -> None:
         email = montar_email(mensagem, "radar@localhost", "voce@localhost")
         nome = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{_nome_seguro(mensagem.assunto)}.eml"
         try:
             self._pasta.mkdir(parents=True, exist_ok=True)
-            (self._pasta / nome).write_bytes(email.as_bytes())
+            caminho = self._pasta / nome
+            caminho.write_bytes(email.as_bytes())
         except OSError as erro:
             raise ErroEnvio(f"{type(erro).__name__} ao gravar o e-mail") from None
+        self.ultimo_arquivo = caminho.resolve()

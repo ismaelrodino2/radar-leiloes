@@ -15,7 +15,7 @@ from rich.table import Table
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
+from radar.adapters.ambiente import Ambiente, AmbienteInvalido, carregar_ambiente
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
 from radar.adapters.banco.repositorio import (
     contar_downloads,
@@ -34,6 +34,7 @@ from radar.adapters.banco.repositorio import (
 from radar.adapters.configuracao import ConfiguracaoInvalida, carregar_configuracao
 from radar.adapters.csv_caixa import CsvInvalido, ler_csv_caixa
 from radar.adapters.download_caixa import baixar_csv_caixa, criar_cliente
+from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.cli.formato import (
     ROTULO_RESULTADO,
     formatar_horario,
@@ -48,7 +49,7 @@ from radar.core.edital import FUSO, DadosEdital
 from radar.core.estado import EstadoImovel
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
 from radar.core.imovel import Modalidade
-from radar.core.notificacao import ErroEnvio, Mensagem
+from radar.core.notificacao import ErroEnvio, Mensagem, Notificador
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra, aplicar_perfil
 from radar.core.textos import (
@@ -843,43 +844,53 @@ email_app = typer.Typer(no_args_is_help=True)
 app.add_typer(email_app, name="email")
 
 
-def _onde_foi_parar(ambiente_smtp: bool, destinatario: str | None, pasta: Path) -> str:
-    if ambiente_smtp:
-        return f"enviado para {destinatario}"
-    arquivos = sorted(pasta.glob("*.eml"), key=lambda a: a.stat().st_mtime)
-    nome = arquivos[-1].name if arquivos else "?"
-    return f"gravado em dados/emails/{nome}"
+def _pasta_de_dados(dados_dir: Path | None, ambiente: Ambiente) -> Path:
+    """Como em `radar api`: a opção, senão `RADAR_DADOS_DIR`, senão a pasta padrão."""
+    return dados_dir or ambiente.dados_dir or DADOS_PADRAO
+
+
+def _arquivo_gravado(notificador: Notificador) -> Path | None:
+    """O `.eml` que o notificador de arquivo acabou de gravar (None para o SMTP)."""
+    return notificador.ultimo_arquivo if isinstance(notificador, NotificadorArquivo) else None
+
+
+OPCAO_DADOS_DIR = typer.Option(
+    help="Pasta dos dados (o .eml vai para <pasta>/emails). Padrão: RADAR_DADOS_DIR ou dados/."
+)
 
 
 @email_app.command("diario")
 def email_diario(
-    dados_dir: Annotated[Path, typer.Option(help="Pasta dos dados coletados.")] = DADOS_PADRAO,
+    dados_dir: Annotated[Path | None, OPCAO_DADOS_DIR] = None,
 ) -> None:
     """Manda o resumo do que mudou desde o último e-mail diário que deu certo."""
     prefixo = formatar_horario(datetime.now(UTC))
     with _erros_de_banco(prefixo):
         ambiente = carregar_ambiente()
-        notificador = criar_notificador(ambiente, dados_dir)
+        notificador = criar_notificador(ambiente, _pasta_de_dados(dados_dir, ambiente))
         fabrica = criar_fabrica(criar_engine(ambiente.database_url))
         registro = enviar_resumo_diario(
             fabrica, notificador, datetime.now(UTC), ambiente.link_radar or None
         )
-    if registro.ok:
+    if not registro.ok:
+        typer.echo(f"{prefixo} · falha no envio: {registro.erro}", err=True)
+        raise typer.Exit(code=1)
+    arquivo = _arquivo_gravado(notificador)
+    if arquivo is not None:
+        typer.echo(f"{prefixo} · e-mail gravado em {arquivo} · {registro.assunto}")
+    else:
         typer.echo(f"{prefixo} · e-mail enviado: {registro.assunto}")
-        return
-    typer.echo(f"{prefixo} · falha no envio: {registro.erro}", err=True)
-    raise typer.Exit(code=1)
 
 
 @email_app.command("teste")
 def email_teste(
-    dados_dir: Annotated[Path, typer.Option(help="Pasta dos dados coletados.")] = DADOS_PADRAO,
+    dados_dir: Annotated[Path | None, OPCAO_DADOS_DIR] = None,
 ) -> None:
     """Manda um e-mail de teste, para conferir o SMTP do .env (nada vai para o banco)."""
     prefixo = formatar_horario(datetime.now(UTC))
     with _erros_de_banco(prefixo):
         ambiente = carregar_ambiente()
-        notificador = criar_notificador(ambiente, dados_dir)
+        notificador = criar_notificador(ambiente, _pasta_de_dados(dados_dir, ambiente))
     mensagem = Mensagem(
         "Radar: teste de envio",
         "Se você leu isto, o envio de e-mail do radar está funcionando.\n",
@@ -890,9 +901,8 @@ def email_teste(
     except ErroEnvio as erro:
         typer.echo(f"{prefixo} · falha no envio: {erro}", err=True)
         raise typer.Exit(code=1) from erro
-    onde = _onde_foi_parar(
-        ambiente.notificador == "smtp", ambiente.email_destinatario, dados_dir / "emails"
-    )
+    arquivo = _arquivo_gravado(notificador)
+    onde = f"gravado em {arquivo}" if arquivo else f"enviado para {ambiente.email_destinatario}"
     typer.echo(f"{prefixo} · {onde}")
 
 
@@ -906,12 +916,13 @@ def envios(
         with fabrica() as sessao:
             registros = ultimos_envios(sessao, limite)
     tabela = Table(title="Últimos envios")
-    for titulo in ("Horário", "Tipo", "Ok", "Assunto ou erro"):
+    for titulo in ("Horário", "Tipo", "Canal", "Ok", "Assunto ou erro"):
         tabela.add_column(titulo)
     for r in registros:
         tabela.add_row(
             formatar_horario(r.enviado_em),
             r.tipo,
+            r.canal or "?",
             "sim" if r.ok else "não",
             escape(r.assunto if r.ok else (r.erro or "erro desconhecido")),
         )

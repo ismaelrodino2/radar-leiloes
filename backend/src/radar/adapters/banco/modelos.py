@@ -167,7 +167,11 @@ class AnotacaoModelo(Base):
 
 
 class EnvioModelo(Base):
-    """Cada tentativa de envio de e-mail; o próximo resumo começa no último que deu certo."""
+    """Cada tentativa de envio de e-mail.
+
+    O próximo diário parte do último que deu certo no mesmo canal: lê o histórico depois de
+    `historico_ate` e compara as red flags de agora com `red_flags`.
+    """
 
     __tablename__ = "envios"
 
@@ -177,3 +181,7 @@ class EnvioModelo(Base):
     ok: Mapped[bool] = mapped_column(Boolean)
     assunto: Mapped[str] = mapped_column(Text)
     erro: Mapped[str | None] = mapped_column(Text)
+    canal: Mapped[str | None] = mapped_column(String(10))
+    historico_ate: Mapped[int | None] = mapped_column(Integer)
+    # Lista de [número, regra].
+    red_flags: Mapped[list[list[str]] | None] = mapped_column(JSON)

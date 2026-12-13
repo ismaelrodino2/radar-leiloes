@@ -4,7 +4,7 @@
 
 **Goal:** Todo dia de manhã o radar manda um e-mail com o que mudou desde o último envio. Ele traz os imóveis novos que cabem no caixa, as quedas de preço, os imóveis que saíram da lista, as red flags novas e os acompanhados em destaque, cada um com o link da página da Caixa. Também existe um envio sob demanda com o resultado da última verificação, e um link "Abrir o Radar" que tenta abrir a página da extensão.
 
-**Architecture:** O `core` ganha a interface `Notificador` e a montagem do resumo (`resumo.py`: o que entra, em que ordem e com que texto), sem nada de SMTP. Os `adapters` ganham dois notificadores trocáveis: `NotificadorSmtp` (`smtplib`) e `NotificadorArquivo` (grava `.eml` em `dados/emails/`, para desenvolver sem mandar e-mail). A tabela `envios` registra cada envio; o próximo resumo começa no último envio que deu certo. O Agendador do Windows roda `radar email diario` às 07:00.
+**Architecture:** O `core` ganha a interface `Notificador` e a montagem do resumo (`resumo.py`: o que entra, em que ordem e com que texto), sem nada de SMTP. Os `adapters` ganham dois notificadores trocáveis: `NotificadorSmtp` (`smtplib`) e `NotificadorArquivo` (grava `.eml` em `dados/emails/`, para desenvolver sem mandar e-mail). A tabela `envios` registra cada envio (com o canal); o próximo resumo começa no último envio que deu certo no mesmo canal, pelos ids do histórico, e compara as red flags com as que aquele envio viu. O Agendador do Windows roda `radar email diario` às 07:00.
 
 **Tech Stack:** o dos planos anteriores; `smtplib` e `email` da biblioteca padrão.
 
@@ -13,7 +13,7 @@
 ## Decisões deste plano (o usuário confirma ao revisar)
 
 1. **Horário padrão 07:00**, escolhido no script de agendamento (`-Horario`).
-2. **O resumo cobre desde o último envio diário que deu certo**; sem nenhum, as últimas 24 h. Um envio que falhou não avança esse marco, então nada se perde.
+2. **O resumo cobre desde o último envio diário que deu certo no canal configurado** (`arquivo` e `smtp` têm marcos separados); sem nenhum, as últimas 24 h. O marco é o maior id de `historico_imoveis` que aquele envio leu (não o horário: a coleta carimba o início e grava no fim), mais o conjunto de red flags (número, regra) que havia; "red flags novas" = as de agora menos as daquele envio. Um envio que falhou não avança esse marco, então nada se perde.
 3. **Notificador por variável:** `RADAR_NOTIFICADOR=arquivo` (padrão) ou `smtp`. Com `arquivo`, o e-mail vira um `.eml` em `dados/emails/`, que abre no Outlook ou no navegador.
 4. **SMTP por `.env`:** `RADAR_SMTP_HOST`, `RADAR_SMTP_PORTA` (587, STARTTLS; 465 usa SSL direto), `RADAR_SMTP_USUARIO`, `RADAR_SMTP_SENHA`, `RADAR_EMAIL_REMETENTE` e `RADAR_EMAIL_DESTINATARIO`. No Gmail ou no Outlook, a senha é uma "senha de app", que o usuário cria na conta dele.
 5. **"Última verificação" = a última rodada do play:** as visitas seguidas, com no máximo 10 minutos entre uma e outra, terminando na visita mais recente.
@@ -46,6 +46,7 @@
 ```
 backend/
   migrations/versions/0007_envios.py
+  migrations/versions/0008_envios_marcos.py   # canal, historico_ate, red_flags
   scripts/agendar-email.ps1
   src/radar/
     core/avaliado.py                 # ImovelAvaliado (movido de servicos/avaliacao.py, que o reexporta)
@@ -78,7 +79,7 @@ extension/
 - Consumes: `ImovelAvaliado` (planos 5 a 7, agora em `core/avaliado.py`), `QuedaPreco` (plano 4), `RegistroHistorico`, `RegistroColeta` (plano 2), `motivos_de_interesse` (plano 7)
 - Produces:
   - `@dataclass(frozen=True) class Mensagem`: `assunto: str`, `texto: str`, `html: str`
-  - `class Notificador(Protocol)`: `def enviar(self, mensagem: Mensagem) -> None` (falha → `ErroEnvio`, exceção do `core` com mensagem sem segredo)
+  - `class Notificador(Protocol)`: `canal: str` (`"arquivo"` ou `"smtp"`) e `def enviar(self, mensagem: Mensagem) -> None` (falha → `ErroEnvio`, exceção do `core` com mensagem sem segredo)
   - `@dataclass(frozen=True) class ItemResumo`: `numero`, `cidade`, `bairro`, `preco: Decimal`, `rotulo_preco: str`, `caixa_necessario: Decimal`, `motivo: str`, `link: str`
   - `@dataclass(frozen=True) class SaudeRadar`: `texto: str`, `alerta: bool` (alerta vai para o topo, em negrito vermelho); `saude_do_radar(ultima: RegistroColeta | None, ultima_ok: RegistroColeta | None, agora: datetime) -> SaudeRadar` — falha diz quando foi a última coleta que deu certo; coleta certa com mais de 26 h também é alerta
   - `@dataclass(frozen=True) class ResumoDiario`: `desde: datetime`, `acompanhados`, `novos`, `quedas`, `red_flags`, `sairam` (todas `tuple[ItemResumo, ...]`), `saude: SaudeRadar`; propriedade `vazio -> bool`
@@ -155,11 +156,11 @@ git commit -m "feat(core): daily digest rules, rendering and notifier interface"
 - Produces:
   - `Ambiente` ganha `notificador: Literal["arquivo", "smtp"] = "arquivo"`, `smtp_host`, `smtp_porta: int = 587`, `smtp_usuario`, `smtp_senha: SecretStr | None`, `email_remetente`, `email_destinatario` (todos opcionais), e `link_radar: str = "http://radar.localhost/"` (vazio = sem link)
   - `NotificadorSmtp(host, porta, usuario, senha: SecretStr, remetente, destinatario, fabrica_smtp=smtplib.SMTP, fabrica_smtp_ssl=smtplib.SMTP_SSL)`; porta 465 → SSL direto, senão `starttls()`, os dois com `context=ssl.create_default_context()` (confere o certificado); qualquer `smtplib.SMTPException`, `OSError` ou `ValueError` (inclui `UnicodeError`) → `ErroEnvio` com o tipo do erro e o código SMTP, sem a senha
-  - `NotificadorArquivo(pasta: Path)` grava `<AAAAMMDD-HHMMSS>-<assunto sem acento>.eml`
+  - `NotificadorArquivo(pasta: Path)` grava `<AAAAMMDD-HHMMSS>-<assunto sem acento>.eml` e guarda o caminho completo em `ultimo_arquivo`
   - `criar_notificador(ambiente: Ambiente, dados_dir: Path) -> Notificador` — `smtp` sem algum campo obrigatório → `AmbienteInvalido` que nomeia as variáveis faltando
-  - Tabela `envios`: `id` PK, `tipo` String(15) (`diario` ou `verificacao`), `enviado_em` timestamptz, `ok` Boolean, `assunto` Text, `erro` Text nula
-  - Repositório: `registrar_envio(sessao, registro: RegistroEnvio) -> None`, `ultimo_envio_ok(sessao, tipo) -> datetime | None`, `ultimos_envios(sessao, limite=20) -> list[RegistroEnvio]`, `entraram_desde(sessao, desde) -> set[str]`, `horarios_das_visitas(sessao, desde) -> list[datetime]`. As red flags novas não vêm do repositório: `servicos/email.py` pega, de `avaliar_com_estado`, os imóveis em estado red flag cuja última visita `ok` (`ultimas_visitas(so_ok=True)`) é posterior a `desde`. Saídas repetidas do mesmo imóvel na janela são reduzidas a uma (a mais recente) antes de `montar_resumo`; as quedas repetidas, `montar_resumo` junta (primeiro preço da janela → preço atual). A saúde vem de `ultimas_coletas(1)` e `ultima_coleta_ok(sessao)`
-  - `RegistroEnvio(tipo, enviado_em, ok, assunto, erro=None)` no `core/notificacao.py`
+  - Tabela `envios`: `id` PK, `tipo` String(15) (`diario` ou `verificacao`), `enviado_em` timestamptz, `ok` Boolean, `assunto` Text, `erro` Text nula; a migração `0008` acrescenta `canal` String(10), `historico_ate` Integer e `red_flags` JSON (lista de `[número, regra]`), todos nulos (envios antigos ficam sem marco)
+  - Repositório: `registrar_envio(sessao, registro: RegistroEnvio) -> None`, `ultimo_envio_ok(sessao, tipo, canal) -> RegistroEnvio | None`, `ultimos_envios(sessao, limite=20) -> list[RegistroEnvio]`, `maior_id_do_historico(sessao) -> int`, `entraram_desde`/`quedas_de_preco`/`sairam_desde(sessao, desde=None, *, apos_id=None, ate_id=None)` (janela por horário e/ou por ids), `horarios_das_visitas(sessao, desde) -> list[datetime]`. O serviço lê `maior_id_do_historico` antes das consultas e o grava no envio; com marco, consulta `apos_id < id <= ate_id`; sem marco, as últimas 24 h até `ate_id`. As red flags novas vêm de `red_flags_atuais(avaliados, ligadas)` (core: pares (número, regra) dos imóveis em estado red flag) menos as do marco; sem marco, todas são novas. Saídas repetidas do mesmo imóvel na janela são reduzidas a uma (a mais recente) antes de `montar_resumo`; as quedas repetidas, `montar_resumo` junta (primeiro preço da janela → preço atual). A saúde vem de `ultimas_coletas(1)` e `ultima_coleta_ok(sessao)`
+  - `RegistroEnvio(tipo, enviado_em, ok, assunto, erro=None, canal=None, historico_ate=None, red_flags=None)` no `core/notificacao.py`
   - `enviar_resumo_diario(fabrica, notificador: Notificador, agora: datetime, link_radar: str | None) -> RegistroEnvio`
   - `enviar_verificacao(fabrica, notificador: Notificador, agora: datetime, link_radar: str | None) -> RegistroEnvio` — sem visitas → `RegistroEnvio(ok=False, erro="nenhuma verificação para enviar")`, sem enviar
 
@@ -246,10 +247,10 @@ git commit -m "feat: SMTP and file notifiers, send log and daily/on-demand email
 **Interfaces:**
 - Consumes: Task 2
 - Produces:
-  - `email diario` e `email teste` aceitam `--dados-dir` (padrão `DADOS_PADRAO`), usado pelo `NotificadorArquivo`
-  - `email diario` → envia e imprime `"12/12/2026 07:00 · e-mail enviado: Radar: 1 novo"` (código 0) ou `"... · falha no envio: <erro>"` (código 1)
-  - `email teste` → manda `Mensagem("Radar: teste de envio", ...)` e diz onde foi parar (`"enviado para <destinatário>"` ou `"gravado em dados/emails/<arquivo>"`)
-  - `envios [--limite 20]` → tabela com horário, tipo, ok e assunto ou erro
+  - `email diario` e `email teste` aceitam `--dados-dir` (padrão: `RADAR_DADOS_DIR`, senão `DADOS_PADRAO`, como `radar api`), usado pelo `NotificadorArquivo`
+  - `email diario` → envia e imprime `"12/12/2026 07:00 · e-mail enviado: Radar: 1 novo"` (SMTP) ou `"12/12/2026 07:00 · e-mail gravado em <pasta de dados>\emails\<arquivo>.eml · Radar: 1 novo"` (arquivo), código 0; ou `"... · falha no envio: <erro>"` (código 1)
+  - `email teste` → manda `Mensagem("Radar: teste de envio", ...)` e diz onde foi parar (`"enviado para <destinatário>"` ou `"gravado em <caminho completo do .eml>"`)
+  - `envios [--limite 20]` → tabela com horário, tipo, canal, ok e assunto ou erro
   - `POST /email/verificacao` → `{"ok": bool, "assunto": str | null, "erro": str | null}`
   - Botão "enviar por e-mail" na barra da Lista e do Detalhe; mostra "e-mail enviado" ou o erro
   - `agendar-email.ps1 [-Horario '07:00']`: igual ao `agendar-coleta.ps1` do plano 2 (mesmo `uv`, `PYTHONUTF8=1`, log em `dados\logs\email.log`, `-StartWhenAvailable`), com uma tarefa `'radar-leiloes email'` e um gatilho diário
