@@ -58,7 +58,7 @@ _COMPRADOR = r"(?:comprador\w*|adquirente\w*|arrematante\w*)"
 # Radicais, sem \b no fim: pegam plurais e flexões ("penhoras", "hipotecado", "usufrutuário").
 _TERMO_ONUS = re.compile(
     r"\b(?:gravame|gravad|penhor|indisponib|hipotec|usufrut|onus|onerad|aliena\w* fiduciari"
-    r"|arrest|sequestr|constric)"
+    r"|arrest|sequestr|constric|bloque(?:i|ad))"
 )
 # Hífen invisível e caracteres de largura zero quebrariam as palavras: saem antes de tudo.
 _INVISIVEIS = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"))
