@@ -8,8 +8,8 @@ from tests.fabricas import AGORA
 
 def test_url_da_matricula_completa_com_zeros() -> None:
     assert (
-        url_matricula("RS", "10007591")
-        == "https://venda-imoveis.caixa.gov.br/editais/matricula/RS/0000010007591.pdf"
+        url_matricula("RS", "10000001")
+        == "https://venda-imoveis.caixa.gov.br/editais/matricula/RS/0000010000001.pdf"
     )
 
 
