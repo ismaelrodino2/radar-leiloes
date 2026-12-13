@@ -27,7 +27,7 @@ from radar.core.estado import EstadoImovel
 from radar.core.funil import alertas
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.texto import normalizar_texto
-from radar.core.textos import MENSAGEM_BANCO, NAO_VERIFICADO, ROTULO_ESTADO
+from radar.core.textos import FICA_COM_VOCE, MENSAGEM_BANCO, NAO_VERIFICADO, ROTULO_ESTADO
 from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado
 
 AVISO = (
@@ -172,6 +172,7 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
             mensagem,
             total=len(aprovados),
             nao_verificado=NAO_VERIFICADO,
+            fica_com_voce=FICA_COM_VOCE,
             perfil=regras.perfil.value + (" (alterado)" if regras.alterado else ""),
             data_geracao=versao.data_geracao,
         )

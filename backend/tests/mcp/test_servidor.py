@@ -13,7 +13,7 @@ from radar.adapters.banco.conexao import criar_engine, criar_fabrica
 from radar.adapters.banco.repositorio import gravar_configuracao, sairam_desde
 from radar.core.configuracao import Configuracao
 from radar.core.regras import Perfil, Regra, aplicar_perfil
-from radar.core.textos import MENSAGEM_BANCO, NAO_VERIFICADO
+from radar.core.textos import FICA_COM_VOCE, MENSAGEM_BANCO, NAO_VERIFICADO
 from radar.mcp.servidor import AVISO, criar_servidor
 from radar.servicos.verificacao import registrar_visita as registrar
 from tests.fabricas import (
@@ -120,8 +120,11 @@ def test_imoveis_que_cabem_guarda_a_nota_do_que_passou(
 ) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK])
     registrar(fabrica, visita(texto=PAGINA_SEM_ONUS, links=LINKS_SFI), datetime.now(UTC))
-    item = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")["itens"][0]
-    assert item["estado"] == "verificado"
+    r = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")
+    item = r["itens"][0]
+    assert r["fica_com_voce"] == FICA_COM_VOCE
+    assert "perfeito" not in r["fica_com_voce"]
+    assert item["estado"] == "verificado pelo radar"
     notas = {a["regra"]: a for a in item["achados_da_visita"]}
     assert notas["gravame"]["nota"] == "a página não menciona; confira a matrícula"
     assert notas["gravame"]["resultado"] == "passou"

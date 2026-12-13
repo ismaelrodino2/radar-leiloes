@@ -3,7 +3,12 @@ from pathlib import Path
 
 import radar.mcp
 
-PROIBIDOS = {"radar.servicos.coleta", "radar.adapters.download_caixa", "radar.cli"}
+PROIBIDOS = {
+    "radar.servicos.coleta",
+    "radar.servicos.verificacao",
+    "radar.adapters.download_caixa",
+    "radar.cli",
+}
 
 
 def _modulo_proibido(nome: str) -> bool:
