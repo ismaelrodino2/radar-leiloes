@@ -2,6 +2,7 @@ from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
 from radar.core.imovel import Imovel
@@ -19,6 +20,18 @@ class RegistroHistorico:
     registrado_em: datetime
     evento: EventoHistorico
     imovel: Imovel
+
+
+@dataclass(frozen=True)
+class QuedaPreco:
+    imovel: Imovel  # estado depois da queda
+    preco_antes: Decimal
+    quando: datetime
+
+    @property
+    def queda_percentual(self) -> Decimal:
+        queda = (self.preco_antes - self.imovel.preco) / self.preco_antes * 100
+        return queda.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 @dataclass(frozen=True)
