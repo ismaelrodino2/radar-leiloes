@@ -9,6 +9,7 @@ from html import escape
 
 from radar.core.avaliado import ImovelAvaliado
 from radar.core.coleta import RegistroColeta, ResultadoColeta
+from radar.core.edital import FUSO
 from radar.core.estado import EstadoImovel
 from radar.core.formato import formatar_reais
 from radar.core.historico import QuedaPreco, RegistroHistorico
@@ -21,6 +22,16 @@ from radar.core.textos import ROTULO_ESTADO, ROTULO_REGRA
 AVISO_TRIAGEM = "Estudo e triagem, não assessoria jurídica nem financeira."
 AVISO_DESCONTO = "Desconto sobre a avaliação do banco; confira o valor de mercado."
 SEM_LINK_DO_RADAR = "Para abrir o Radar, clique no ícone do Radar no Chrome."
+# Coleta que deu certo há mais tempo que isso fica em destaque: o radar pode ter parado.
+COLETA_ATRASADA = timedelta(hours=26)
+
+
+@dataclass(frozen=True)
+class SaudeRadar:
+    """A linha da saúde do radar; `alerta` a põe no topo, em destaque."""
+
+    texto: str
+    alerta: bool
 
 
 @dataclass(frozen=True)
@@ -43,7 +54,7 @@ class ResumoDiario:
     quedas: tuple[ItemResumo, ...]
     red_flags: tuple[ItemResumo, ...]
     sairam: tuple[ItemResumo, ...]
-    ultima_coleta: RegistroColeta | None
+    saude: SaudeRadar
 
     @property
     def vazio(self) -> bool:
@@ -51,17 +62,21 @@ class ResumoDiario:
 
 
 def _horario(momento: datetime) -> str:
-    return momento.astimezone().strftime("%d/%m/%Y %H:%M")
+    return momento.astimezone(FUSO).strftime("%d/%m/%Y %H:%M")
 
 
-def _red_flag(avaliado: ImovelAvaliado, ligadas: AbstractSet[Regra]) -> str:
+def _red_flag_nova(numero: str, novas: AbstractSet[tuple[str, Regra]]) -> str:
+    """A primeira regra (na ordem das regras) que virou red flag desde o último envio."""
+    regras = {regra for n, regra in novas if n == numero}
+    primeira = next(regra for regra in Regra if regra in regras)
+    return f"red flag nova: {ROTULO_REGRA[primeira]}"
+
+
+def _motivo(avaliado: ImovelAvaliado, ligadas: AbstractSet[Regra]) -> str:
+    """Pelo estado do imóvel: red flag, senão o primeiro interesse, senão o primeiro alerta."""
     flags = avaliado.red_flags(ligadas)
-    if not flags:
-        return "red flag nova"
-    return f"red flag nova: {ROTULO_REGRA[flags[0].regra]}"
-
-
-def _motivo_de_interesse(avaliado: ImovelAvaliado, ligadas: AbstractSet[Regra]) -> str:
+    if flags:
+        return f"red flag: {ROTULO_REGRA[flags[0].regra]}"
     resultado = avaliado.resultado
     if resultado.passou:
         return motivos_de_interesse(resultado)[0]
@@ -70,11 +85,31 @@ def _motivo_de_interesse(avaliado: ImovelAvaliado, ligadas: AbstractSet[Regra]) 
 
 
 def _motivo_da_verificacao(avaliado: ImovelAvaliado, ligadas: AbstractSet[Regra]) -> str:
-    """Nada é novo numa verificação sob demanda: red flag, interesse, alerta ou o estado."""
-    flags = avaliado.red_flags(ligadas)
-    if flags:
-        return f"red flag: {ROTULO_REGRA[flags[0].regra]}"
-    return _motivo_de_interesse(avaliado, ligadas) or ROTULO_ESTADO[avaliado.estado]
+    """Nada é novo numa verificação sob demanda: o motivo, ou o estado se não houver."""
+    return _motivo(avaliado, ligadas) or ROTULO_ESTADO[avaliado.estado]
+
+
+def _quedas_na_janela(
+    quedas: Sequence[QuedaPreco], por_numero: dict[str, ImovelAvaliado]
+) -> dict[str, str]:
+    """Por imóvel, "caiu de <primeiro preço da janela> para <preço atual>".
+
+    Várias quedas do mesmo imóvel viram uma; quem voltou a subir até o preço de antes sai.
+    """
+    primeira: dict[str, QuedaPreco] = {}
+    for queda in sorted(quedas, key=lambda q: q.quando):
+        primeira.setdefault(queda.imovel.numero, queda)
+    textos: dict[str, str] = {}
+    for numero, queda in primeira.items():
+        av = por_numero.get(numero)
+        if av is None:
+            continue
+        atual = av.resultado.imovel.preco
+        if atual < queda.preco_antes:
+            textos[numero] = (
+                f"caiu de {formatar_reais(queda.preco_antes)} para {formatar_reais(atual)}"
+            )
+    return textos
 
 
 def _item(avaliado: ImovelAvaliado, motivo: str) -> ItemResumo:
@@ -97,8 +132,8 @@ def montar_resumo(
     entraram_desde: AbstractSet[str],
     quedas: Sequence[QuedaPreco],
     sairam: Sequence[RegistroHistorico],
-    red_flags_novas: AbstractSet[str],
-    ultima_coleta: RegistroColeta | None,
+    red_flags_novas: AbstractSet[tuple[str, Regra]],
+    saude: SaudeRadar,
     desde: datetime,
     *,
     ligadas: AbstractSet[Regra],
@@ -111,52 +146,65 @@ def montar_resumo(
     def ativo(a: ImovelAvaliado) -> bool:
         return a.estado is not EstadoImovel.SAIU_DA_LISTA
 
+    textos_quedas = _quedas_na_janela(quedas, por_numero)
+    # Quem ganhou red flag aparece só em "Red flags novas" (e o acompanhado, em "Acompanhados").
+    com_flag_nova = {
+        numero
+        for numero, _ in red_flags_novas
+        if numero in por_numero and interessa(por_numero[numero]) and ativo(por_numero[numero])
+    }
     # O que mudou em cada imóvel acompanhado, na ordem em que as seções aparecem.
     mudancas: dict[str, list[str]] = {}
+    # O que mais mudou em quem ganhou red flag (vai depois da red flag, na mesma linha).
+    extras: dict[str, list[str]] = {}
     novos: list[ItemResumo] = []
+    ja_nos_novos: set[str] = set()
     for a in avaliados:
         numero = a.resultado.imovel.numero
         if numero not in entraram_desde:
             continue
         if a.acompanhado:
             mudancas.setdefault(numero, []).append("entrou na lista")
+        elif numero in com_flag_nova:
+            extras.setdefault(numero, []).append("novo na lista")
         elif a.resultado.passou and ativo(a):
-            novos.append(_item(a, _motivo_de_interesse(a, ligadas)))
+            # Voltou mais barato: conta só como novo, com a queda no motivo.
+            motivo = "; ".join(m for m in (_motivo(a, ligadas), textos_quedas.get(numero)) if m)
+            novos.append(_item(a, motivo))
+            ja_nos_novos.add(numero)
 
     itens_quedas: list[ItemResumo] = []
-    for queda in quedas:
-        numero = queda.imovel.numero
-        av = por_numero.get(numero)
-        if av is None or not interessa(av):
+    for numero, texto_queda in textos_quedas.items():
+        av = por_numero[numero]
+        if not interessa(av) or numero in ja_nos_novos:
             continue
-        antes, depois = formatar_reais(queda.preco_antes), formatar_reais(queda.imovel.preco)
-        texto_queda = f"caiu de {antes} para {depois}"
         if av.acompanhado:
             mudancas.setdefault(numero, []).append(texto_queda)
+        elif numero in com_flag_nova:
+            extras.setdefault(numero, []).append(texto_queda)
         else:
-            motivo = "; ".join(m for m in (texto_queda, _motivo_de_interesse(av, ligadas)) if m)
+            motivo = "; ".join(m for m in (texto_queda, _motivo(av, ligadas)) if m)
             itens_quedas.append(_item(av, motivo))
 
     itens_flags: list[ItemResumo] = []
-    for numero in sorted(red_flags_novas):
-        av = por_numero.get(numero)
-        if av is None or not interessa(av) or not ativo(av):
-            continue
+    for numero in sorted(com_flag_nova):
+        av = por_numero[numero]
+        flag = _red_flag_nova(numero, red_flags_novas)
         if av.acompanhado:
-            mudancas.setdefault(numero, []).append(_red_flag(av, ligadas))
+            mudancas.setdefault(numero, []).append(flag)
         else:
-            itens_flags.append(_item(av, _red_flag(av, ligadas)))
+            itens_flags.append(_item(av, "; ".join([flag, *extras.get(numero, [])])))
 
     itens_sairam: list[ItemResumo] = []
     for registro in sairam:
         numero = registro.imovel.numero
-        av = por_numero.get(numero)
-        if av is None or not (av.acompanhado or av.resultado.passou):
+        saiu = por_numero.get(numero)
+        if saiu is None or not (saiu.acompanhado or saiu.resultado.passou):
             continue
-        if av.acompanhado:
+        if saiu.acompanhado:
             mudancas.setdefault(numero, []).append("saiu da lista")
         else:
-            itens_sairam.append(_item(av, _motivo_de_interesse(av, ligadas)))
+            itens_sairam.append(_item(saiu, _motivo(saiu, ligadas)))
 
     acompanhados = tuple(
         _item(por_numero[numero], "; ".join(motivos))
@@ -169,20 +217,32 @@ def montar_resumo(
         quedas=tuple(itens_quedas),
         red_flags=tuple(itens_flags),
         sairam=tuple(itens_sairam),
-        ultima_coleta=ultima_coleta,
+        saude=saude,
     )
 
 
-def _saude(coleta: RegistroColeta | None) -> str:
-    if coleta is None:
-        return "Ainda não houve nenhuma coleta."
-    if coleta.resultado is ResultadoColeta.FALHA:
-        detalhe = f" (status {coleta.status_http})" if coleta.status_http is not None else ""
-        return f"Atenção: a última coleta falhou{detalhe}."
-    quando = _horario(coleta.iniciada_em)
-    if coleta.resultado is ResultadoColeta.NOVA_VERSAO:
-        return f"Última coleta: {quando}, com mudança."
-    return f"Última coleta: {quando}, sem mudança."
+def saude_do_radar(
+    ultima: RegistroColeta | None, ultima_ok: RegistroColeta | None, agora: datetime
+) -> SaudeRadar:
+    """A última coleta e a última que deu certo; falha ou atraso de 26 h viram alerta."""
+    if ultima is None:
+        return SaudeRadar("Ainda não houve nenhuma coleta.", alerta=False)
+    if ultima.resultado is ResultadoColeta.FALHA:
+        detalhe = f" (status {ultima.status_http})" if ultima.status_http is not None else ""
+        certa = (
+            f"última coleta que deu certo: {_horario(ultima_ok.iniciada_em)}"
+            if ultima_ok is not None
+            else "nenhuma coleta deu certo ainda"
+        )
+        return SaudeRadar(f"Atenção: a última coleta falhou{detalhe}; {certa}.", alerta=True)
+    quando = _horario(ultima.iniciada_em)
+    if agora - ultima.iniciada_em > COLETA_ATRASADA:
+        return SaudeRadar(
+            f"Atenção: a última coleta que deu certo foi em {quando}, há mais de 26 horas.",
+            alerta=True,
+        )
+    mudanca = "com mudança" if ultima.resultado is ResultadoColeta.NOVA_VERSAO else "sem mudança"
+    return SaudeRadar(f"Última coleta: {quando}, {mudanca}.", alerta=False)
 
 
 def _plural(n: int, singular: str, plural: str) -> str:
@@ -259,21 +319,22 @@ def _montar(
     assunto: str,
     topo_texto: list[str],
     topo_html: list[str],
-    saude: str,
+    saude: SaudeRadar,
     link_radar: str | None,
 ) -> Mensagem:
-    falhou = saude.startswith("Atenção")
+    falhou = saude.alerta
     texto_radar = f"Abrir o Radar: {link_radar}" if link_radar else SEM_LINK_DO_RADAR
     html_radar = _link_html(link_radar) if link_radar else escape(SEM_LINK_DO_RADAR)
-    # Coleta que falhou vai para o topo, em destaque: é o que mostra que o radar parou.
-    texto = [saude, "", *topo_texto] if falhou else list(topo_texto)
-    texto += [texto_radar, ""] + ([] if falhou else [saude, ""]) + [AVISO_TRIAGEM, AVISO_DESCONTO]
-    aviso = f'<p><strong style="color:#b91c1c">{escape(saude)}</strong></p>'
+    # Coleta que falhou ou atrasou vai para o topo, em destaque: mostra que o radar parou.
+    texto = [saude.texto, "", *topo_texto] if falhou else list(topo_texto)
+    texto += [texto_radar, ""] + ([] if falhou else [saude.texto, ""])
+    texto += [AVISO_TRIAGEM, AVISO_DESCONTO]
+    aviso = f'<p><strong style="color:#b91c1c">{escape(saude.texto)}</strong></p>'
     html = [
         *([aviso] if falhou else []),
         *topo_html,
         f"<p>{html_radar}</p>",
-        *([] if falhou else [f"<p>{escape(saude)}</p>"]),
+        *([] if falhou else [f"<p>{escape(saude.texto)}</p>"]),
         f"<p><small>{escape(AVISO_TRIAGEM)}<br>{escape(AVISO_DESCONTO)}</small></p>",
     ]
     return Mensagem(
@@ -282,7 +343,6 @@ def _montar(
 
 
 def renderizar_resumo(resumo: ResumoDiario, link_radar: str | None) -> Mensagem:
-    saude = _saude(resumo.ultima_coleta)
     if resumo.vazio:
         linha = f"Nada mudou desde {_horario(resumo.desde)}."
         topo_texto, topo_html = [linha, ""], [f"<p>{escape(linha)}</p>"]
@@ -290,7 +350,7 @@ def renderizar_resumo(resumo: ResumoDiario, link_radar: str | None) -> Mensagem:
         secoes = _secoes(resumo)
         topo_texto = _texto_das_secoes(secoes)
         topo_html = _html_das_secoes(secoes)
-    return _montar(_assunto(resumo), topo_texto, topo_html, saude, link_radar)
+    return _montar(_assunto(resumo), topo_texto, topo_html, resumo.saude, link_radar)
 
 
 def renderizar_verificacao(
@@ -298,7 +358,7 @@ def renderizar_verificacao(
     link_radar: str | None,
     *,
     ligadas: AbstractSet[Regra],
-    ultima_coleta: RegistroColeta | None = None,
+    saude: SaudeRadar,
 ) -> Mensagem:
     """O resultado da última verificação (o botão "enviar por e-mail"): uma lista só."""
     itens = tuple(_item(a, _motivo_da_verificacao(a, ligadas)) for a in avaliados)
@@ -311,7 +371,7 @@ def renderizar_verificacao(
             ["Nenhum imóvel na verificação.", ""],
             ["<p>Nenhum imóvel na verificação.</p>"],
         )
-    return _montar(assunto, topo_texto, topo_html, _saude(ultima_coleta), link_radar)
+    return _montar(assunto, topo_texto, topo_html, saude, link_radar)
 
 
 def ultima_rodada(
