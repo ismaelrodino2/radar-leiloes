@@ -26,7 +26,7 @@ from radar.core.analise import (
     RegistroAnalise,
 )
 from radar.core.documentos import TipoDocumento
-from radar.servicos.avaliacao import avaliar_ativos
+from radar.servicos.avaliacao import avaliar_ativos, codigos_de_edital_vigente
 from radar.servicos.documentos import caminho_seguro
 
 # Menos que isso é página em branco ou PDF ruim: o modelo não é chamado.
@@ -50,8 +50,15 @@ class _SemArquivo(Exception):
     pass
 
 
-def _pendentes(fabrica: sessionmaker[Session]) -> list[DocumentoParaAnalise]:
-    """Matrículas e editais `baixados` de quem passa na etapa 1 sem análise `ok`.
+@dataclass(frozen=True)
+class _Pendente:
+    documento: DocumentoParaAnalise
+    endereco: str
+
+
+def _pendentes(fabrica: sessionmaker[Session]) -> list[_Pendente]:
+    """A matrícula atual e o edital vigente, `baixados`, de quem passa na etapa 1 sem análise
+    `ok` desse documento.
 
     Primeiro os nunca tentados; dentro de cada grupo, quem cabe no caixa com mais folga.
     """
@@ -62,16 +69,20 @@ def _pendentes(fabrica: sessionmaker[Session]) -> list[DocumentoParaAnalise]:
             return []
         passam = sorted((r for r in avaliacao.resultados if r.passou), key=lambda r: r.caixa.total)
         posicao = {r.imovel.numero: i for i, r in enumerate(passam)}
+        enderecos = {r.imovel.numero: r.imovel.endereco for r in passam}
+        vigentes = codigos_de_edital_vigente(sessao, (r.imovel for r in passam))
         documentos = documentos_para_analise(sessao, posicao)
         tentativas = tentativas_de_analise(sessao)
     fila: list[tuple[bool, int, int, DocumentoParaAnalise]] = []
     for doc in documentos:
+        if doc.tipo is TipoDocumento.EDITAL and doc.codigo != vigentes.get(doc.numero):
+            continue
         feitas = tentativas.get(doc.id, [])
         if any(ok or erro == TEXTO_CURTO[doc.tipo] for ok, erro in feitas):
             continue
         fila.append((bool(feitas), posicao[doc.numero], _ORDEM_DOS_TIPOS.index(doc.tipo), doc))
     fila.sort(key=lambda item: item[:3])
-    return [item[3] for item in fila]
+    return [_Pendente(item[3], enderecos[item[3].numero]) for item in fila]
 
 
 def _ler_texto(
@@ -92,13 +103,14 @@ def _ler_texto(
 
 def _analisar(
     fabrica: sessionmaker[Session],
-    doc: DocumentoParaAnalise,
+    pendente: _Pendente,
     ocr: Ocr,
     analisador: DocumentAnalyzer,
     dados_dir: Path,
     agora: datetime,
     relogio: Callable[[], float],
 ) -> RegistroAnalise:
+    doc = pendente.documento
     inicio = relogio()
     analise: AnaliseMatricula | AnaliseEdital | None = None
     erro: str | None = None
@@ -110,7 +122,7 @@ def _analisar(
         elif doc.tipo is TipoDocumento.MATRICULA:
             analise = analisador.analisar_matricula(texto)
         else:
-            analise = analisador.analisar_edital(texto)
+            analise = analisador.analisar_edital(texto, doc.numero, pendente.endereco)
     except (OcrFalhou, AnaliseFalhou, _SemArquivo) as falha:
         erro = str(falha)
     registro = RegistroAnalise(
@@ -149,12 +161,13 @@ def analisar_pendentes(
     """
     fila = _pendentes(fabrica)
     analisadas = erros = 0
-    for doc in fila[:limite]:
-        registro = _analisar(fabrica, doc, ocr, analisador, dados_dir, agora, relogio)
+    for pendente in fila[:limite]:
+        registro = _analisar(fabrica, pendente, ocr, analisador, dados_dir, agora, relogio)
         if registro.ok:
             analisadas += 1
         else:
             erros += 1
         if ao_registrar is not None:
             ao_registrar(registro)
-    return ResumoAnalise(analisadas, erros, len(fila) - analisadas - erros)
+    # Pendentes: o que entra na próxima execução, inclusive o que deu erro agora (volta).
+    return ResumoAnalise(analisadas, erros, len(_pendentes(fabrica)))

@@ -57,6 +57,8 @@ class AnaliseMatricula:
     fracao_ideal: bool | None
     data_certidao: date | None
     modelo: str
+    # Trecho que mostra a fração ideal (ou o imóvel inteiro); sem ele, a regra não é verificada.
+    trecho_fracao: str | None = None
 
 
 @dataclass(frozen=True)
@@ -74,7 +76,9 @@ class DocumentAnalyzer(Protocol):
 
     def analisar_matricula(self, texto: str) -> AnaliseMatricula: ...
 
-    def analisar_edital(self, texto: str) -> AnaliseEdital: ...
+    def analisar_edital(self, texto: str, numero: str, endereco: str) -> AnaliseEdital:
+        """O edital pode ter vários lotes: o modelo responde sobre o imóvel `numero`/`endereco`."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -94,3 +98,5 @@ class RegistroAnalise:
     erro: str | None
     duracao_ms: int
     confianca_ocr: float | None = None
+    # Código do edital lido (só no edital): a análise só vale para o edital vigente.
+    codigo: str | None = None

@@ -1,10 +1,12 @@
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import (
+    analises_do_imovel,
     gravar_documento,
     ler_configuracao,
     ultimas_analises,
@@ -23,11 +25,12 @@ from radar.core.anotacoes import Ocupacao
 from radar.core.avaliado import ImovelAvaliado
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.estado import EstadoImovel
+from radar.core.pagina import Link
 from radar.core.regras import Regra
 from radar.servicos.analise import analisar_pendentes
 from radar.servicos.avaliacao import avaliar_com_estado
 from radar.servicos.verificacao import registrar_visita
-from tests.fabricas import AGORA, HORA, LINHA_OK, _preparar, visita
+from tests.fabricas import AGORA, HORA, LINHA_OK, _coletar_arquivo, _preparar, visita
 from tests.ia_exemplos import (
     EDITAL_OCUPADO,
     EDITAL_OCUPADO_LONGO,
@@ -39,6 +42,8 @@ from tests.paginas import LINKS_SFI, PAGINA_SEM_ONUS
 NUMERO = "1000000000001"
 OUTRO = "1000000000002"
 LINHA_OUTRO = LINHA_OK.replace(NUMERO, OUTRO).replace("150.000,00", "120.000,00")
+LINHA_LEILAO = LINHA_OK.replace("Venda Direta Online", "Leilão SFI")
+CODIGO = "EL00000000CPAEX"
 CERTIDAO = date(2026, 8, 28)
 
 
@@ -64,7 +69,7 @@ class AnalisadorFalso:
     ) -> None:
         self.analise, self.erro, self.chamadas = analise, erro, 0
         self.edital = edital or AnaliseEdital(None, None, "dublê")
-        self.textos_de_edital: list[str] = []
+        self.editais: list[tuple[str, str, str]] = []
 
     def analisar_matricula(self, texto: str) -> AnaliseMatricula:
         self.chamadas += 1
@@ -73,8 +78,8 @@ class AnalisadorFalso:
         assert self.analise is not None
         return self.analise
 
-    def analisar_edital(self, texto: str) -> AnaliseEdital:
-        self.textos_de_edital.append(texto)
+    def analisar_edital(self, texto: str, numero: str, endereco: str) -> AnaliseEdital:
+        self.editais.append((texto, numero, endereco))
         return self.edital
 
 
@@ -99,16 +104,21 @@ def _gravar_doc(fabrica: sessionmaker[Session], numero: str = NUMERO, **campos: 
 
 
 def _preparar_com_matricula(
-    fabrica: sessionmaker[Session], tmp_path: Path, linhas: list[str]
+    fabrica: sessionmaker[Session], tmp_path: Path, linhas: list[str], **pref: Any
 ) -> None:
     """Coleta, configura e grava a matrícula baixada (com o PDF na pasta) de cada linha."""
-    _preparar(fabrica, tmp_path, linhas)
+    _preparar(fabrica, tmp_path, linhas, **pref)
     pasta = tmp_path / "caixa" / "matriculas"
     pasta.mkdir(parents=True, exist_ok=True)
     for linha in linhas:
         numero = linha.split(";")[0].strip()
         (pasta / f"{numero}.pdf").write_bytes(b"%PDF-1.4 exemplo")
         _gravar_doc(fabrica, numero)
+
+
+def _erros(fabrica: sessionmaker[Session], numero: str = NUMERO) -> list[str | None]:
+    with fabrica() as s:
+        return [a.erro for a in analises_do_imovel(s, numero) if not a.ok]
 
 
 def _avaliado(fabrica: sessionmaker[Session], numero: str = NUMERO) -> ImovelAvaliado:
@@ -144,6 +154,7 @@ def test_ocr_curto_nao_chama_o_modelo(fabrica: sessionmaker[Session], tmp_path: 
     analisador = AnalisadorFalso()
     r = analisar_pendentes(fabrica, OcrFalso("pouco texto"), analisador, tmp_path, AGORA)
     assert r.erros == 1 and analisador.chamadas == 0
+    assert _erros(fabrica) == ["OCR sem texto suficiente"]
     av = _avaliado(fabrica)
     assert av.estado == EstadoImovel.CABE_NO_CAIXA
     assert not [a for a in av.achados_por_fonte if a.fonte == Fonte.MATRICULA_IA]
@@ -159,7 +170,9 @@ def test_ocr_nao_e_refeito(fabrica: sessionmaker[Session], tmp_path: Path) -> No
     ocr = OcrFalso(MATRICULA_COM_PENHORA)
     fora = AnalisadorFalso(erro=AnaliseFalhou("Ollama fora do ar: rode `ollama serve`"))
     r = analisar_pendentes(fabrica, ocr, fora, tmp_path, AGORA)
-    assert (r.analisadas, r.erros, r.pendentes) == (0, 1, 0)
+    # O documento com erro volta na próxima execução: continua pendente.
+    assert (r.analisadas, r.erros, r.pendentes) == (0, 1, 1)
+    assert _erros(fabrica) == ["Ollama fora do ar: rode `ollama serve`"]
     r = analisar_pendentes(fabrica, ocr, AnalisadorFalso(_analise()), tmp_path, AGORA + HORA)
     assert (r.analisadas, r.erros) == (1, 0)
     assert ocr.chamadas == 1
@@ -182,7 +195,9 @@ def test_falha_num_imovel_nao_para_a_leva(fabrica: sessionmaker[Session], tmp_pa
 
     ocr = OcrQueFalhaNoPrimeiro(MATRICULA_COM_PENHORA)
     r = analisar_pendentes(fabrica, ocr, AnalisadorFalso(_analise()), tmp_path, AGORA)
-    assert (r.analisadas, r.erros, r.pendentes) == (1, 1, 0)
+    assert (r.analisadas, r.erros, r.pendentes) == (1, 1, 1)
+    erros = _erros(fabrica, OUTRO) + _erros(fabrica, NUMERO)
+    assert erros == ["O OCR falhou (código 1): erro de exemplo"]
 
 
 def test_limite_deixa_o_resto_pendente(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
@@ -208,6 +223,8 @@ def test_arquivo_que_sumiu_vira_erro(fabrica: sessionmaker[Session], tmp_path: P
     ocr = OcrFalso(MATRICULA_COM_PENHORA)
     r = analisar_pendentes(fabrica, ocr, AnalisadorFalso(_analise()), tmp_path, AGORA)
     assert r.erros == 1 and ocr.chamadas == 0
+    [erro] = _erros(fabrica)
+    assert erro is not None and erro.startswith("PDF não encontrado na pasta de dados")
 
 
 def test_alienacao_fiduciaria_vira_informativo(
@@ -224,22 +241,107 @@ def test_alienacao_fiduciaria_vira_informativo(
     assert av.estado == EstadoImovel.CABE_NO_CAIXA
 
 
-def test_edital_baixado_e_lido_sem_ocr(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+DADOS_EDITAL = {
+    "data_1o_leilao": "2027-02-01T10:00:00-03:00",
+    "data_2o_leilao": None,
+    "site_leilao": None,
+    "leiloeiro": None,
+}
+OCUPADO = AnaliseEdital(Ocupacao.OCUPADO, EDITAL_OCUPADO[:60], "dublê")
+
+
+def _preparar_leilao_com_edital(
+    fabrica: sessionmaker[Session], tmp_path: Path, codigo: str = CODIGO
+) -> None:
+    # No leilão entra a comissão do leiloeiro: um caixa maior para passar na etapa 1.
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_LEILAO], caixa_disponivel=Decimal("80000"))
+    _gravar_doc(
+        fabrica,
+        tipo=TipoDocumento.EDITAL,
+        codigo=codigo,
+        arquivo=f"caixa/editais/{codigo}.pdf",
+        texto=EDITAL_OCUPADO_LONGO,
+        dados=DADOS_EDITAL,
+    )
+
+
+def _ocupado_por_ia(fabrica: sessionmaker[Session]) -> bool:
+    return any(a.fonte == Fonte.EDITAL_IA for a in _avaliado(fabrica).achados_por_fonte)
+
+
+def test_edital_vigente_e_lido_sem_ocr_e_sobre_o_imovel(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_leilao_com_edital(fabrica, tmp_path)
+    ocr = OcrFalso(MATRICULA_COM_PENHORA)
+    analisador = AnalisadorFalso(_analise(), edital=OCUPADO)
+    r = analisar_pendentes(fabrica, ocr, analisador, tmp_path, AGORA)
+    assert (r.analisadas, r.erros) == (2, 0)
+    assert ocr.chamadas == 1  # só a matrícula: o edital já tem texto
+    # O edital pode ter vários lotes: o modelo recebe o número e o endereço do imóvel.
+    assert analisador.editais == [(EDITAL_OCUPADO_LONGO, NUMERO, "RUA EXEMPLO, N. 10")]
+    av = _avaliado(fabrica)
+    assert av.achados[Regra.OCUPADO].fonte == Fonte.EDITAL_IA
+    assert av.achados[Regra.OCUPADO].resultado == ResultadoRegra.ACHOU
+
+
+def test_edital_deixa_de_valer_quando_a_modalidade_vira_venda_direta(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_leilao_com_edital(fabrica, tmp_path)
+    analisar_pendentes(
+        fabrica,
+        OcrFalso(MATRICULA_COM_PENHORA),
+        AnalisadorFalso(_analise(), edital=OCUPADO),
+        tmp_path,
+        AGORA,
+    )
+    assert _ocupado_por_ia(fabrica), _erros(fabrica)
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_OK], AGORA + HORA)
+    assert not _ocupado_por_ia(fabrica)
+
+
+def test_visita_com_edital_novo_ignora_a_analise_do_antigo(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_leilao_com_edital(fabrica, tmp_path)
+    analisar_pendentes(
+        fabrica,
+        OcrFalso(MATRICULA_COM_PENHORA),
+        AnalisadorFalso(_analise(), edital=OCUPADO),
+        tmp_path,
+        AGORA,
+    )
+    assert _ocupado_por_ia(fabrica), _erros(fabrica)
+    novo = "https://venda-imoveis.caixa.gov.br/editais/EL00000000CPAEY.PDF"
+    links = tuple(Link(x.texto, novo) if x.href.endswith(f"{CODIGO}.PDF") else x for x in LINKS_SFI)
+    registrar_visita(fabrica, visita(texto=PAGINA_SEM_ONUS, links=links), AGORA + HORA)
+    assert not _ocupado_por_ia(fabrica)
+
+
+def test_so_o_edital_vigente_entra_na_fila(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _preparar_leilao_com_edital(fabrica, tmp_path)
+    # A última visita leu outro código: o edital guardado não é o vigente.
+    novo = "https://venda-imoveis.caixa.gov.br/editais/EL00000000CPAEY.PDF"
+    links = tuple(Link(x.texto, novo) if x.href.endswith(f"{CODIGO}.PDF") else x for x in LINKS_SFI)
+    registrar_visita(fabrica, visita(texto=PAGINA_SEM_ONUS, links=links), AGORA)
+    analisador = AnalisadorFalso(_analise(), edital=OCUPADO)
+    r = analisar_pendentes(fabrica, OcrFalso(MATRICULA_COM_PENHORA), analisador, tmp_path, AGORA)
+    assert (r.analisadas, r.erros, r.pendentes) == (1, 0, 0)
+    assert analisador.editais == []
+
+
+def test_edital_de_venda_direta_nao_entra_na_fila(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
     _preparar_com_matricula(fabrica, tmp_path, [LINHA_OK])
     _gravar_doc(
         fabrica,
         tipo=TipoDocumento.EDITAL,
-        codigo="EL00000000CPAEX",
-        arquivo="caixa/editais/EL00000000CPAEX.pdf",
+        codigo=CODIGO,
         texto=EDITAL_OCUPADO_LONGO,
+        dados=DADOS_EDITAL,
     )
-    ocr = OcrFalso(MATRICULA_COM_PENHORA)
-    ocupado = AnaliseEdital(Ocupacao.OCUPADO, EDITAL_OCUPADO[:60], "dublê")
-    analisador = AnalisadorFalso(_analise(), edital=ocupado)
-    r = analisar_pendentes(fabrica, ocr, analisador, tmp_path, AGORA)
-    assert (r.analisadas, r.erros) == (2, 0)
-    assert ocr.chamadas == 1  # só a matrícula: o edital já tem texto
-    assert analisador.textos_de_edital == [EDITAL_OCUPADO_LONGO]
-    av = _avaliado(fabrica)
-    assert av.achados[Regra.OCUPADO].fonte == Fonte.EDITAL_IA
-    assert av.achados[Regra.OCUPADO].resultado == ResultadoRegra.ACHOU
+    analisador = AnalisadorFalso(_analise(), edital=OCUPADO)
+    analisar_pendentes(fabrica, OcrFalso(MATRICULA_COM_PENHORA), analisador, tmp_path, AGORA)
+    assert analisador.editais == []

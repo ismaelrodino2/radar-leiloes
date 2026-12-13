@@ -44,6 +44,7 @@ def _env_ia(url_teste: str, **extra: str) -> dict[str, str | None]:
         "RADAR_IA_PERMITE_EXTERNO": "false",
         "RADAR_OLLAMA_URL": "http://127.0.0.1:11434",
         "RADAR_OCR_COMANDO": "tesseract",
+        "RADAR_OLLAMA_NUM_CTX": "16384",
         **extra,
     }
 
@@ -81,6 +82,7 @@ def test_ia_analisar_resume(
     )
     assert r.exit_code == 0, r.output
     assert "IA: 3 analisadas, 1 com erro; 4 pendentes." in r.output
+    assert "Os documentos com erro de OCR ou do modelo voltam na próxima execução" in r.output
     assert "confira no PDF" in r.output and AVISO in " ".join(r.output.split())
     [chamada] = chamadas
     assert chamada["limite"] == 2 and chamada["args"][3] == tmp_path
@@ -209,7 +211,8 @@ def test_ia_ver_mostra_onus_fracao_certidao_e_modelo(
     assert TRECHO_PENHORA in saida
     assert "R-9 · hipoteca · cancelado" in saida
     assert "trecho não encontrado no texto da matrícula" in saida
-    assert "Fração ideal: não" in saida
+    assert "Fração ideal: não (trecho não encontrado no texto da matrícula)" in saida
+    assert "Edital EL00000000CPAEX, lido por IA" in saida
     assert "Data da certidão: 28/08/2026" in saida
     assert "Modelo: ollama:qwen3:8b" in saida and "61 s" in saida
     assert "Ocupação: ocupado" in saida
@@ -251,8 +254,10 @@ class _OcrFalso:
 
 
 class _AnalisadorFalso:
-    def __init__(self, modelo: str, permite_externo: bool, ollama_url: str) -> None:
-        self.modelo, self.ollama_url = modelo, ollama_url
+    def __init__(
+        self, modelo: str, permite_externo: bool, ollama_url: str, ollama_num_ctx: int
+    ) -> None:
+        self.modelo, self.ollama_url, self.ollama_num_ctx = modelo, ollama_url, ollama_num_ctx
 
     def conferir(self) -> None:
         pass
@@ -261,7 +266,7 @@ class _AnalisadorFalso:
         penhora = Onus(TipoOnus.PENHORA, "R-4", False, TRECHO_PENHORA)
         return AnaliseMatricula((penhora,), False, date(2026, 8, 28), self.modelo)
 
-    def analisar_edital(self, texto: str) -> AnaliseEdital:
+    def analisar_edital(self, texto: str, numero: str, endereco: str) -> AnaliseEdital:
         return AnaliseEdital(None, None, self.modelo)
 
 
@@ -289,17 +294,20 @@ def test_ia_analisar_de_ponta_a_ponta_diz_o_numero_de_cada_imovel(
         )
     criados: list[_AnalisadorFalso] = []
 
-    def criar(modelo: str, permite_externo: bool, ollama_url: str) -> _AnalisadorFalso:
-        criados.append(_AnalisadorFalso(modelo, permite_externo, ollama_url))
+    def criar(
+        modelo: str, permite_externo: bool, ollama_url: str, ollama_num_ctx: int
+    ) -> _AnalisadorFalso:
+        criados.append(_AnalisadorFalso(modelo, permite_externo, ollama_url, ollama_num_ctx))
         return criados[-1]
 
     monkeypatch.setattr("radar.cli.main.OcrTesseract", _OcrFalso)
     monkeypatch.setattr("radar.adapters.ia.langchain_analyzer.LangChainAnalyzer", criar)
-    env = _env_ia(url_teste, RADAR_OLLAMA_URL="http://localhost:11434")
+    env = _env_ia(url_teste, RADAR_OLLAMA_URL="http://localhost:11434", RADAR_OLLAMA_NUM_CTX="8192")
     r = runner.invoke(app, ["ia", "analisar", "--dados-dir", str(tmp_path)], env=env)
     assert r.exit_code == 0, r.output
     assert f"{NUMERO} · matrícula · lida" in r.output
     assert "IA: 1 analisada, 0 com erro; 0 pendentes." in r.output
     assert criados[0].ollama_url == "http://localhost:11434"
+    assert criados[0].ollama_num_ctx == 8192
     r = runner.invoke(app, ["ia", "ver", NUMERO], env=env)
     assert "R-4 · penhora · não cancelado" in " ".join(r.output.split())

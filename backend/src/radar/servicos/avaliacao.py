@@ -1,4 +1,4 @@
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -19,6 +19,7 @@ from radar.adapters.banco.repositorio import (
     status_matriculas,
     ultima_versao,
     ultimas_analises,
+    ultimas_analises_de_edital,
     ultimas_mudancas,
     ultimas_verificacoes,
 )
@@ -34,7 +35,7 @@ from radar.core.estado import EstadoImovel, StatusVisita, decidir_estado
 from radar.core.fila import verificacao_antiga
 from radar.core.funil import ResultadoEtapa1, aplicar_etapa1
 from radar.core.historico import RegistroHistorico
-from radar.core.imovel import Modalidade
+from radar.core.imovel import Imovel, Modalidade
 from radar.core.pendencias import motivos_de_interesse, pendencias
 from radar.core.regras import Regra
 
@@ -91,20 +92,38 @@ class _LidoPorIa:
     analise_matricula: AnaliseMatricula | None = None
 
 
-def _lido_por_ia(por_tipo: dict[TipoDocumento, RegistroAnalise]) -> _LidoPorIa:
-    """Os achados das últimas análises `ok`, já conferidos contra o texto do documento."""
+def _lido_por_ia(
+    numero: str, matricula: RegistroAnalise | None, edital: RegistroAnalise | None
+) -> _LidoPorIa:
+    """Os achados das análises que valem (matrícula atual, edital vigente), já conferidos contra
+    o texto do documento."""
     achados: list[Achado] = []
     informativos: tuple[Informativo, ...] = ()
-    matricula = por_tipo.get(TipoDocumento.MATRICULA)
     analise_matricula = None
     if matricula is not None and isinstance(matricula.analise, AnaliseMatricula):
         analise_matricula = matricula.analise
         da_matricula, informativos = achados_da_matricula(analise_matricula, matricula.texto or "")
         achados.extend(da_matricula)
-    edital = por_tipo.get(TipoDocumento.EDITAL)
     if edital is not None and isinstance(edital.analise, AnaliseEdital):
-        achados.extend(achados_do_edital(edital.analise, edital.texto or ""))
+        achados.extend(achados_do_edital(edital.analise, edital.texto or "", numero))
     return _LidoPorIa(tuple(achados), informativos, analise_matricula)
+
+
+def codigos_de_edital_vigente(sessao: Session, imoveis: Iterable[Imovel]) -> dict[str, str]:
+    """O código do edital que vale hoje para cada imóvel (mesma regra das datas do leilão)."""
+    editais = dados_dos_editais(sessao)
+    codigos_visitados = codigos_de_edital_visitados(sessao)
+    vigentes: dict[str, str] = {}
+    for imovel in imoveis:
+        guardado = _dados_do_edital_vigente(
+            imovel.modalidade,
+            editais.get(imovel.numero),
+            imovel.numero in codigos_visitados,
+            codigos_visitados.get(imovel.numero),
+        )
+        if guardado is not None:
+            vigentes[imovel.numero] = guardado[0]
+    return vigentes
 
 
 def avaliar_com_estado(
@@ -137,13 +156,25 @@ def avaliar_com_estado(
     mudancas = ultimas_mudancas(sessao)
     anotacoes = anotacoes_de_todos(sessao)
     marcas = marcas_do_usuario(sessao)
-    analises = ultimas_analises(sessao)
+    analises = ultimas_analises(sessao, numeros)
+    analises_de_edital = ultimas_analises_de_edital(sessao, numeros)
     avaliados: list[ImovelAvaliado] = []
     for resultado in resultados:
         numero = resultado.imovel.numero
         verificacao = verificacoes.get(numero)
         ocupacao = achado_ocupacao(anotacoes.get(numero, []))
-        ia = _lido_por_ia(analises.get(numero, {}))
+        guardado = _dados_do_edital_vigente(
+            resultado.imovel.modalidade,
+            editais.get(numero),
+            numero in codigos_visitados,
+            codigos_visitados.get(numero),
+        )
+        codigo, dados = guardado if guardado is not None else (None, None)
+        # A leitura por IA do edital só vale para o edital vigente (como as datas do leilão).
+        edital_lido = analises_de_edital.get(numero, {}).get(codigo) if codigo else None
+        ia = _lido_por_ia(
+            numero, analises.get(numero, {}).get(TipoDocumento.MATRICULA), edital_lido
+        )
         if ia.informativos:
             resultado = replace(resultado, informativos=(*resultado.informativos, *ia.informativos))
         estado = decidir_estado(
@@ -159,13 +190,6 @@ def avaliar_com_estado(
             and verificacao.status is StatusVisita.OK
             and mudancas[numero] > verificacao.visitada_em
         )
-        guardado = _dados_do_edital_vigente(
-            resultado.imovel.modalidade,
-            editais.get(numero),
-            numero in codigos_visitados,
-            codigos_visitados.get(numero),
-        )
-        codigo, dados = guardado if guardado is not None else (None, None)
         edital = DadosEdital.de_json(dados) if dados is not None else None
         if edital is not None and numero not in fora and leilao_encerrado(edital, agora):
             resultado = replace(

@@ -726,32 +726,45 @@ class DocumentoParaAnalise:
     id: int
     numero: str
     tipo: TipoDocumento
+    codigo: str | None
     arquivo: str | None
     texto: str | None
     confianca_ocr: float | None
 
 
+def _documentos_atuais(
+    sessao: Session, numeros: Iterable[str] | None = None
+) -> list[DocumentoModelo]:
+    """Os downloads `baixados` que valem hoje: a última matrícula de cada imóvel e o último
+    edital de cada código de cada imóvel (qual código vale é a regra do edital vigente)."""
+    filtros = [DocumentoModelo.status == StatusDocumento.BAIXADO.value]
+    if numeros is not None:
+        filtros.append(DocumentoModelo.numero.in_(set(numeros)))
+    modelos = sessao.scalars(
+        select(DocumentoModelo)
+        .where(*filtros)
+        .order_by(DocumentoModelo.tentado_em, DocumentoModelo.id)
+    )
+    atuais: dict[tuple[str, str, str | None], DocumentoModelo] = {}
+    for m in modelos:
+        codigo = m.codigo if m.tipo == TipoDocumento.EDITAL.value else None
+        atuais[(m.numero, m.tipo, codigo)] = m
+    return list(atuais.values())
+
+
 def documentos_para_analise(sessao: Session, numeros: Iterable[str]) -> list[DocumentoParaAnalise]:
-    """De cada imóvel pedido, a última matrícula e o último edital `baixados` (nessa ordem)."""
+    """De cada imóvel pedido, a última matrícula e o último edital de cada código, `baixados`."""
     pedidos = set(numeros)
     if not pedidos:
         return []
-    modelos = sessao.scalars(
-        select(DocumentoModelo)
-        .where(
-            DocumentoModelo.numero.in_(pedidos),
-            DocumentoModelo.status == StatusDocumento.BAIXADO.value,
-        )
-        .order_by(DocumentoModelo.tentado_em, DocumentoModelo.id)
-    )
-    ultimos: dict[tuple[str, TipoDocumento], DocumentoParaAnalise] = {}
-    for m in modelos:
-        tipo = TipoDocumento(m.tipo)
-        ultimos[(m.numero, tipo)] = DocumentoParaAnalise(
-            m.id, m.numero, tipo, m.arquivo, m.texto, m.confianca_ocr
-        )
     ordem = list(TipoDocumento)
-    return [ultimos[c] for c in sorted(ultimos, key=lambda c: (c[0], ordem.index(c[1])))]
+    documentos = [
+        DocumentoParaAnalise(
+            m.id, m.numero, TipoDocumento(m.tipo), m.codigo, m.arquivo, m.texto, m.confianca_ocr
+        )
+        for m in _documentos_atuais(sessao, pedidos)
+    ]
+    return sorted(documentos, key=lambda d: (d.numero, ordem.index(d.tipo), d.id))
 
 
 def gravar_texto_ocr(
@@ -835,7 +848,9 @@ def gravar_analise(sessao: Session, registro: RegistroAnalise) -> int:
     return modelo.id
 
 
-def _registro_analise(m: AnaliseModelo, texto: str | None) -> RegistroAnalise:
+def _registro_analise(
+    m: AnaliseModelo, texto: str | None, codigo: str | None = None
+) -> RegistroAnalise:
     tipo = TipoDocumento(m.tipo)
     return RegistroAnalise(
         documento_id=m.documento_id,
@@ -849,27 +864,54 @@ def _registro_analise(m: AnaliseModelo, texto: str | None) -> RegistroAnalise:
         erro=m.erro,
         duracao_ms=m.duracao_ms,
         confianca_ocr=m.confianca_ocr,
+        codigo=codigo if tipo is TipoDocumento.EDITAL else None,
     )
 
 
-def _com_texto(*filtros: ColumnElement[bool]) -> Select[AnaliseModelo, str | None]:
+def _com_texto(*filtros: ColumnElement[bool]) -> Select[AnaliseModelo, str | None, str | None]:
     return (
-        select(AnaliseModelo, DocumentoModelo.texto)
+        select(AnaliseModelo, DocumentoModelo.texto, DocumentoModelo.codigo)
         .join(DocumentoModelo, DocumentoModelo.id == AnaliseModelo.documento_id)
         .where(*filtros)
     )
 
 
-def ultimas_analises(sessao: Session) -> dict[str, dict[TipoDocumento, RegistroAnalise]]:
-    """Por imóvel e tipo de documento, a última análise `ok`, com o texto lido do documento."""
-    linhas = sessao.execute(
-        _com_texto(AnaliseModelo.ok.is_(True)).order_by(AnaliseModelo.criada_em, AnaliseModelo.id)
-    )
+def ultimas_analises(
+    sessao: Session, numeros: Iterable[str] | None = None
+) -> dict[str, dict[TipoDocumento, RegistroAnalise]]:
+    """Por imóvel e tipo, a última análise `ok` de um documento que ainda vale (a última
+    matrícula baixada; no edital, o último download de cada código), com o texto e o código.
+
+    Com editais de vários códigos, fica a análise mais recente; para escolher a do edital
+    vigente, use `ultimas_analises_de_edital`. `numeros` restringe a esses imóveis.
+    """
     resultado: dict[str, dict[TipoDocumento, RegistroAnalise]] = {}
-    for m, texto in linhas:
-        registro = _registro_analise(m, texto)
+    for registro in _analises_atuais(sessao, numeros):
         resultado.setdefault(registro.numero, {})[registro.tipo] = registro
     return resultado
+
+
+def ultimas_analises_de_edital(
+    sessao: Session, numeros: Iterable[str] | None = None
+) -> dict[str, dict[str, RegistroAnalise]]:
+    """Por imóvel e código de edital, a última análise `ok` do último download desse código."""
+    resultado: dict[str, dict[str, RegistroAnalise]] = {}
+    for registro in _analises_atuais(sessao, numeros):
+        if registro.tipo is TipoDocumento.EDITAL and registro.codigo is not None:
+            resultado.setdefault(registro.numero, {})[registro.codigo] = registro
+    return resultado
+
+
+def _analises_atuais(sessao: Session, numeros: Iterable[str] | None) -> list[RegistroAnalise]:
+    pedidos = set(numeros) if numeros is not None else None
+    atuais = [m.id for m in _documentos_atuais(sessao, pedidos)]
+    if not atuais:
+        return []
+    filtros = [AnaliseModelo.ok.is_(True), AnaliseModelo.documento_id.in_(atuais)]
+    linhas = sessao.execute(
+        _com_texto(*filtros).order_by(AnaliseModelo.criada_em, AnaliseModelo.id)
+    )
+    return [_registro_analise(m, texto, codigo) for m, texto, codigo in linhas]
 
 
 def analises_do_imovel(sessao: Session, numero: str) -> list[RegistroAnalise]:
@@ -879,7 +921,7 @@ def analises_do_imovel(sessao: Session, numero: str) -> list[RegistroAnalise]:
             AnaliseModelo.criada_em.desc(), AnaliseModelo.id.desc()
         )
     )
-    return [_registro_analise(m, texto) for m, texto in linhas]
+    return [_registro_analise(m, texto, codigo) for m, texto, codigo in linhas]
 
 
 def tentativas_de_analise(sessao: Session) -> dict[int, list[tuple[bool, str | None]]]:

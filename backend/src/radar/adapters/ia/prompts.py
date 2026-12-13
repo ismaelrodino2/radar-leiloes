@@ -17,11 +17,17 @@ nem resumir. Esse trecho será conferido contra o texto original.
 - Não invente nada. O que não estiver no texto fica null.
 - fracao_ideal: verdadeiro só se a matrícula indica que o imóvel é fração ideal ou cota-parte; \
 falso se indica imóvel inteiro; null se não der para saber.
+- trecho_fracao: copie do texto, exatamente como está, o pedaço que mostra a fração ideal ou o \
+imóvel inteiro. Sem esse pedaço, fracao_ideal e trecho_fracao ficam null.
 - data_certidao: a data de emissão da certidão, no formato AAAA-MM-DD, ou null.
 """
 
 PROMPT_EDITAL = """Você lê o texto de um edital de venda de imóvel e procura o que ele diz sobre \
-a ocupação do imóvel. Responda somente no formato pedido.
+a ocupação de um imóvel. Responda somente no formato pedido.
+
+O edital pode ter vários lotes. Responda só sobre este imóvel: número {numero}, endereço \
+{endereco}. Use só o que o edital diz sobre o lote desse imóvel; se não achar o lote, a ocupação \
+fica null.
 
 - ocupacao: "ocupado" se o edital diz que o imóvel está ocupado; "desocupado" se diz que está \
 desocupado ou vago; null se não fala no assunto.

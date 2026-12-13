@@ -45,7 +45,7 @@ from radar.cli.formato import (
     formatar_reais,
 )
 from radar.core.achados import Informativo
-from radar.core.achados_ia import cancelamento_confere, trecho_confere
+from radar.core.achados_ia import cancelamento_confere, numero_perto_do_trecho, trecho_confere
 from radar.core.analise import (
     AnaliseEdital,
     AnaliseFalhou,
@@ -987,7 +987,11 @@ def _linha_do_andamento(registro: RegistroAnalise) -> str:
 @ia_app.command("analisar")
 def ia_analisar(
     limite: Annotated[
-        int, typer.Option(min=1, help="Máximo de documentos desta execução (o modelo é lento).")
+        int,
+        typer.Option(
+            min=1,
+            help="Máximo de documentos (matrícula ou edital) desta execução; o modelo é lento.",
+        ),
     ] = 5,
     dados_dir: Annotated[
         Path | None, typer.Option(help="Pasta dos dados. Padrão: RADAR_DADOS_DIR ou dados/.")
@@ -1014,7 +1018,10 @@ def ia_analisar(
     from radar.adapters.ia import langchain_analyzer
 
     analisador = langchain_analyzer.LangChainAnalyzer(
-        ambiente.modelo_ia, ambiente.ia_permite_externo, ollama_url=ambiente.ollama_url
+        ambiente.modelo_ia,
+        ambiente.ia_permite_externo,
+        ollama_url=ambiente.ollama_url,
+        ollama_num_ctx=ambiente.ollama_num_ctx,
     )
     try:
         analisador.conferir()
@@ -1037,6 +1044,11 @@ def ia_analisar(
     analisadas = _plural(resumo.analisadas, "analisada", "analisadas")
     pendentes = _plural(resumo.pendentes, "pendente", "pendentes")
     console.print(f"IA: {analisadas}, {resumo.erros} com erro; {pendentes}.")
+    if resumo.erros:
+        console.print(
+            "Os documentos com erro de OCR ou do modelo voltam na próxima execução "
+            "(já contam nos pendentes); texto curto demais não volta."
+        )
     if resumo.analisadas or resumo.erros:
         console.print("Veja o que foi lido com `radar ia ver NÚMERO`.")
     console.print(LEMBRETE_IA)
@@ -1069,8 +1081,14 @@ def _linhas_da_matricula(registro: RegistroAnalise, analise: AnaliseMatricula) -
             if not cancelamento_confere(onus, texto):
                 linhas.append("      (cancelamento não encontrado no texto da matrícula)")
     certidao = analise.data_certidao
+    fracao = f"  Fração ideal: {_sim_nao(analise.fracao_ideal, 'não informada')}"
+    if analise.fracao_ideal is not None:
+        if analise.trecho_fracao is None or not trecho_confere(analise.trecho_fracao, texto):
+            fracao += " (trecho não encontrado no texto da matrícula)"
+        else:
+            fracao += f' · trecho: "{escape(analise.trecho_fracao)}"'
     linhas += [
-        f"  Fração ideal: {_sim_nao(analise.fracao_ideal, 'não informada')}",
+        fracao,
         "  Data da certidão: "
         + (certidao.strftime("%d/%m/%Y") if certidao is not None else "não encontrada"),
     ]
@@ -1084,10 +1102,13 @@ def _linhas_do_edital(registro: RegistroAnalise, analise: AnaliseEdital) -> list
     if analise.ocupacao is None:
         return ["  Ocupação: o edital não fala nisso (segundo o modelo)"]
     linhas = [f"  Ocupação: {ROTULO_OCUPACAO[analise.ocupacao]}"]
+    texto = registro.texto or ""
     if analise.trecho:
         linhas.append(f'    trecho: "{escape(analise.trecho)}"')
-    if analise.trecho is None or not trecho_confere(analise.trecho, registro.texto or ""):
+    if analise.trecho is None or not trecho_confere(analise.trecho, texto):
         linhas.append("    (trecho não encontrado no texto do edital)")
+    elif not numero_perto_do_trecho(analise.trecho, texto, registro.numero):
+        linhas.append("    (não deu para ligar o trecho a este imóvel)")
     return linhas
 
 
@@ -1109,7 +1130,11 @@ def _linhas_da_analise(tipo: TipoDocumento, analises: list[RegistroAnalise]) -> 
     detalhes = [f"Modelo: {escape(boa.modelo)}", _segundos(boa.duracao_ms)]
     if boa.confianca_ocr is not None:
         detalhes.append(f"confiança do OCR {boa.confianca_ocr:.0f}%")
-    linhas.append(f"{rotulo}, lida por IA em {formatar_horario(boa.criada_em)}")
+    if tipo is TipoDocumento.EDITAL:
+        nome = f"Edital {escape(boa.codigo)}" if boa.codigo else "Edital"
+        linhas.append(f"{nome}, lido por IA em {formatar_horario(boa.criada_em)}")
+    else:
+        linhas.append(f"{rotulo}, lida por IA em {formatar_horario(boa.criada_em)}")
     linhas.append(f"  {' · '.join(detalhes)}")
     if isinstance(boa.analise, AnaliseMatricula):
         linhas += _linhas_da_matricula(boa, boa.analise)

@@ -99,8 +99,21 @@ def achados_da_matricula(
 ) -> tuple[tuple[Achado, ...], tuple[Informativo, ...]]:
     achados = [_achado_gravame(analise, texto_ocr)]
     if analise.fracao_ideal is not None:
-        resultado = ResultadoRegra.ACHOU if analise.fracao_ideal else ResultadoRegra.PASSOU
-        achados.append(Achado(Regra.FRACAO_IDEAL, resultado, Fonte.MATRICULA_IA, _NOTA_CONFIRA_PDF))
+        trecho = analise.trecho_fracao
+        if trecho is None or not trecho_confere(trecho, texto_ocr):
+            achados.append(
+                Achado(
+                    Regra.FRACAO_IDEAL,
+                    ResultadoRegra.NAO_VERIFICADO,
+                    Fonte.MATRICULA_IA,
+                    _NOTA_NAO_ENCONTRADO,
+                )
+            )
+        else:
+            resultado = ResultadoRegra.ACHOU if analise.fracao_ideal else ResultadoRegra.PASSOU
+            achados.append(
+                Achado(Regra.FRACAO_IDEAL, resultado, Fonte.MATRICULA_IA, _NOTA_CONFIRA_PDF)
+            )
     informativos: tuple[Informativo, ...] = ()
     if any(
         o.tipo == TipoOnus.ALIENACAO_FIDUCIARIA
@@ -112,19 +125,45 @@ def achados_da_matricula(
     return tuple(achados), informativos
 
 
-def achados_do_edital(analise: AnaliseEdital, texto: str) -> tuple[Achado, ...]:
+# Num edital de vários lotes, o trecho só vale para o imóvel cujo número aparece perto dele.
+DISTANCIA_MAXIMA_DO_NUMERO = 2000
+_NOTA_SEM_LIGACAO = "não deu para ligar o trecho a este imóvel"
+_NUMERO_NO_TEXTO = re.compile(r"\d(?:[.\-/]?\d)*")
+
+
+def _so_digitos(numero: str) -> str:
+    return re.sub(r"\D", "", numero).lstrip("0")
+
+
+def numero_perto_do_trecho(trecho: str, texto: str, numero: str) -> bool:
+    """O número do imóvel (só os dígitos, sem zeros à esquerda) aparece no texto a até
+    `DISTANCIA_MAXIMA_DO_NUMERO` caracteres antes ou depois de alguma ocorrência do trecho?"""
+    procurado, colapsado, alvo = _colapsar(trecho), _colapsar(texto), _so_digitos(numero)
+    if len(procurado) < _TAMANHO_MINIMO_TRECHO or not alvo:
+        return False
+    inicio = colapsado.find(procurado)
+    while inicio >= 0:
+        janela = colapsado[
+            max(0, inicio - DISTANCIA_MAXIMA_DO_NUMERO) : inicio
+            + len(procurado)
+            + DISTANCIA_MAXIMA_DO_NUMERO
+        ]
+        if any(_so_digitos(m.group()) == alvo for m in _NUMERO_NO_TEXTO.finditer(janela)):
+            return True
+        inicio = colapsado.find(procurado, inicio + 1)
+    return False
+
+
+def achados_do_edital(analise: AnaliseEdital, texto: str, numero: str) -> tuple[Achado, ...]:
     if analise.ocupacao is None:
         return ()
     if analise.trecho is None or not trecho_confere(analise.trecho, texto):
-        return (
-            Achado(
-                Regra.OCUPADO,
-                ResultadoRegra.NAO_VERIFICADO,
-                Fonte.EDITAL_IA,
-                "trecho não encontrado no texto do edital",
-            ),
+        nota = "trecho não encontrado no texto do edital"
+    elif not numero_perto_do_trecho(analise.trecho, texto, numero):
+        nota = _NOTA_SEM_LIGACAO
+    else:
+        resultado = (
+            ResultadoRegra.ACHOU if analise.ocupacao == Ocupacao.OCUPADO else ResultadoRegra.PASSOU
         )
-    resultado = (
-        ResultadoRegra.ACHOU if analise.ocupacao == Ocupacao.OCUPADO else ResultadoRegra.PASSOU
-    )
-    return (Achado(Regra.OCUPADO, resultado, Fonte.EDITAL_IA, _NOTA_CONFIRA_EDITAL),)
+        return (Achado(Regra.OCUPADO, resultado, Fonte.EDITAL_IA, _NOTA_CONFIRA_EDITAL),)
+    return (Achado(Regra.OCUPADO, ResultadoRegra.NAO_VERIFICADO, Fonte.EDITAL_IA, nota),)
