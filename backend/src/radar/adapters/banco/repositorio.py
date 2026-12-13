@@ -1,6 +1,7 @@
 """Consultas e gravações no banco. Nada aqui dá commit: quem chama controla a transação."""
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, select
@@ -8,13 +9,17 @@ from sqlalchemy.orm import Session
 
 from radar.adapters.banco.modelos import (
     ColetaModelo,
+    ConfiguracaoModelo,
     HistoricoImovelModelo,
     ImovelModelo,
     VersaoCsvModelo,
 )
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, VersaoCsv
+from radar.core.configuracao import Configuracao
 from radar.core.historico import Diferencas, EventoHistorico, RegistroHistorico
 from radar.core.imovel import Imovel, Modalidade
+from radar.core.preferencias import ParametrosCusto, Preferencias
+from radar.core.regras import ConfiguracaoRegras, Perfil, Regra
 
 _CAMPOS_IMOVEL = (
     "uf",
@@ -201,3 +206,59 @@ def contar_downloads(sessao: Session, desde: datetime) -> tuple[int, int]:
         )
     ).one()
     return linha[0], linha[1]
+
+
+def ler_configuracao(sessao: Session) -> Configuracao | None:
+    m = sessao.get(ConfiguracaoModelo, 1)
+    if m is None:
+        return None
+    return Configuracao(
+        preferencias=Preferencias(
+            caixa_disponivel=m.caixa_disponivel,
+            cidades=frozenset(m.cidades),
+            preco_minimo=m.preco_minimo,
+            preco_maximo=m.preco_maximo,
+            desconto_minimo=m.desconto_minimo,
+            financiar=m.financiar,
+            percentual_financiado=m.percentual_financiado,
+        ),
+        custos=ParametrosCusto(
+            itbi_percentual_padrao=m.itbi_percentual_padrao,
+            itbi_por_cidade={c: Decimal(v) for c, v in m.itbi_por_cidade.items()},
+            registro_percentual=m.registro_percentual,
+            comissao_leiloeiro_percentual=m.comissao_leiloeiro_percentual,
+            manutencao_mensal=m.manutencao_mensal,
+        ),
+        regras=ConfiguracaoRegras(
+            perfil=Perfil(m.perfil),
+            ligadas=frozenset(Regra(r) for r in m.regras_ligadas),
+            folga_caixa_percentual=m.folga_caixa_percentual,
+            area_minima_m2=m.area_minima_m2,
+        ),
+    )
+
+
+def gravar_configuracao(sessao: Session, configuracao: Configuracao, agora: datetime) -> None:
+    pref, custos, regras = configuracao.preferencias, configuracao.custos, configuracao.regras
+    modelo = sessao.get(ConfiguracaoModelo, 1)
+    if modelo is None:
+        modelo = ConfiguracaoModelo(id=1)
+        sessao.add(modelo)
+    modelo.caixa_disponivel = pref.caixa_disponivel
+    modelo.cidades = sorted(pref.cidades)
+    modelo.preco_minimo = pref.preco_minimo
+    modelo.preco_maximo = pref.preco_maximo
+    modelo.desconto_minimo = pref.desconto_minimo
+    modelo.financiar = pref.financiar
+    modelo.percentual_financiado = pref.percentual_financiado
+    modelo.itbi_percentual_padrao = custos.itbi_percentual_padrao
+    modelo.itbi_por_cidade = {c: str(v) for c, v in custos.itbi_por_cidade.items()}
+    modelo.registro_percentual = custos.registro_percentual
+    modelo.comissao_leiloeiro_percentual = custos.comissao_leiloeiro_percentual
+    modelo.manutencao_mensal = custos.manutencao_mensal
+    modelo.perfil = regras.perfil.value
+    modelo.regras_ligadas = sorted(r.value for r in regras.ligadas)
+    modelo.folga_caixa_percentual = regras.folga_caixa_percentual
+    modelo.area_minima_m2 = regras.area_minima_m2
+    modelo.atualizada_em = agora
+    sessao.flush()
