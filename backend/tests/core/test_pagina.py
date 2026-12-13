@@ -112,6 +112,18 @@ def test_plurais_flexoes_e_caracteres_invisiveis_nao_escapam(frase: str) -> None
     assert _resultado(_pagina(frase), Regra.GRAVAME) != ResultadoRegra.PASSOU
 
 
+@pytest.mark.parametrize(
+    "frase",
+    [
+        "Consta bloqueio judicial na matrícula.",
+        "Imóvel bloqueado por ordem judicial.",
+        "Há bloqueios registrados.",
+    ],
+)
+def test_bloqueio_judicial_nunca_passa(frase: str) -> None:
+    assert _resultado(_pagina(frase), Regra.GRAVAME) == ResultadoRegra.NAO_VERIFICADO
+
+
 def test_gravame_por_conta_do_comprador() -> None:
     assert _resultado(PAGINA_GRAVAME_COMPRADOR, Regra.GRAVAME) == ResultadoRegra.ACHOU
 
