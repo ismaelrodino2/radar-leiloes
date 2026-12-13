@@ -12,7 +12,7 @@ from radar.adapters.ia import langchain_analyzer
 from radar.adapters.ia.langchain_analyzer import LangChainAnalyzer, separar_modelo
 from radar.adapters.ia.prompts import VERSAO_PROMPT
 from radar.core.analise import AnaliseFalhou, AnaliseMatricula, Onus, TipoOnus, UsoModelo
-from radar.core.anonimizar import anonimizar
+from radar.core.anonimizar import TextoAnonimo, anonimizar
 from radar.core.anotacoes import Ocupacao
 from tests.ia_exemplos import EDITAL_OCUPADO, MATRICULA_COM_PENHORA
 
@@ -125,6 +125,36 @@ def test_externo_bloqueado_por_padrao() -> None:
     with pytest.raises(AnaliseFalhou, match="RADAR_IA_PERMITE_EXTERNO"):
         analisador.analisar_matricula("x")
     assert falso.recebido == []
+
+
+def test_externo_recusa_texto_que_ainda_parece_ter_cpf(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Uma anonimização que deixasse escapar o número: a última checagem segura o envio.
+    def sem_anonimizar(texto: str, manter: str | None = None) -> TextoAnonimo:
+        return TextoAnonimo(texto, 0)
+
+    monkeypatch.setattr(langchain_analyzer, "anonimizar", sem_anonimizar)
+    falso = ModeloFalso(RESPOSTA)
+    analisador = _analisador(falso, "anthropic:claude-haiku-5-5", True)
+    mensagem = "texto anonimizado ainda parece ter CPF/CNPJ: documento não enviado"
+    with pytest.raises(AnaliseFalhou, match=f"^{mensagem}$"):
+        analisador.analisar_matricula(MATRICULA_COM_PENHORA)
+    with pytest.raises(AnaliseFalhou, match=f"^{mensagem}$"):
+        analisador.analisar_edital("Edital. Arrematante com CPF 000,111,222-33.", NUMERO, ENDERECO)
+    assert falso.recebido == []
+
+
+def test_edital_externo_mantem_o_numero_do_imovel() -> None:
+    falso = ModeloFalso({"ocupacao": None, "trecho": None})
+    analisador = _analisador(falso, "anthropic:claude-haiku-5-5", True)
+    analisador.analisar_edital(f"Lote 1: imóvel nº {NUMERO}, CPF 000,111,222-33.", NUMERO, ENDERECO)
+    [(_, _prompt), (_, enviado)] = falso.recebido[0]
+    assert NUMERO in enviado and "000,111,222-33" not in enviado
+
+
+def test_ollama_local_nao_passa_pela_checagem_de_cpf() -> None:
+    falso = ModeloFalso(RESPOSTA)
+    _analisador(falso).analisar_matricula(MATRICULA_COM_PENHORA)
+    assert len(falso.recebido) == 1
 
 
 def test_externo_recebe_texto_anonimizado() -> None:

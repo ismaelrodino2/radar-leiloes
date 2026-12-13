@@ -1,6 +1,7 @@
 import pytest
 
 from radar.core.anonimizar import TextoAnonimo, anonimizar, contem_dado_pessoal
+from tests.ia_exemplos import MATRICULA_COM_CERTIDAO, MATRICULA_PENHORA_COM_CNPJ
 
 
 def test_anonimiza_cpf_cnpj_e_nomes() -> None:
@@ -52,10 +53,73 @@ def test_cnpj_com_ruido_de_ocr(cnpj: str) -> None:
 
 
 def test_numeros_comuns_ficam() -> None:
-    texto = (
-        "processo 0001234-56.2010.8.21.0001, valor R$ 123.456,78, área 50,00 m2, matrícula 12.345"
-    )
+    texto = "processo 0000000, valor R$ 123.456,78, área 50,00 m2, matrícula 12.345, R-4, AV-12"
     assert anonimizar(texto) == TextoAnonimo(texto, 0)
+
+
+def test_numero_longo_de_processo_vira_numero() -> None:
+    # Mais de 10 dígitos seguidos (com separadores folgados) podem ser um CPF ou CNPJ mal lido:
+    # mascarar demais é o lado seguro.
+    r = anonimizar("processo 0001234-56.2010.8.21.0001, em execução")
+    assert r.texto == "processo [NUMERO], em execução" and r.substituicoes == 1
+
+
+def test_datas_atos_e_matricula_curta_ficam() -> None:
+    texto = anonimizar(MATRICULA_COM_CERTIDAO).texto
+    for trecho in ("28/08/2026", "04/04/2012", "R-4", "AV-3", "MATRÍCULA Nº 00.000", "nº 0000000"):
+        assert trecho in texto
+    assert "[NUMERO]" not in texto
+
+
+# CPFs (fictícios) com separadores que o OCR inventa e que as regras de CPF e CNPJ não pegam.
+CPF_MAL_LIDOS = [
+    "CPF 000 . 111 . 222 - 33",
+    "CPF 000,111,222-33",
+    "CPF n 000.111.222/33",
+    "cpf 0001112223 3",
+]
+
+
+@pytest.mark.parametrize("texto", CPF_MAL_LIDOS)
+def test_contem_dado_pessoal_acha_cpf_com_separador_estranho(texto: str) -> None:
+    assert contem_dado_pessoal(texto)
+
+
+@pytest.mark.parametrize("texto", CPF_MAL_LIDOS)
+def test_cpf_com_separador_estranho_e_mascarado(texto: str) -> None:
+    r = anonimizar(f"{texto}, brasileiro")
+    assert not any(d in r.texto for d in "0123") and "[NUMERO]" in r.texto
+    assert not contem_dado_pessoal(r.texto)
+
+
+@pytest.mark.parametrize("texto", ["CPF 1234", "C.N.P.J.: 0001", "cnpj - 12"])
+def test_digitos_logo_depois_de_cpf_ou_cnpj_contam_e_sao_mascarados(texto: str) -> None:
+    assert contem_dado_pessoal(texto)
+    r = anonimizar(texto)
+    assert "[NUMERO]" in r.texto and not contem_dado_pessoal(r.texto)
+
+
+@pytest.mark.parametrize("numero", ["1000000000001", "0.1000.0000000-01"])
+def test_numero_do_imovel_pedido_fica(numero: str) -> None:
+    # O número do imóvel na Caixa não é dado pessoal, e a conferência do edital precisa dele.
+    texto = f"Imóvel nº {numero}, arrematante com CPF 000,111,222-33."
+    r = anonimizar(texto, manter="1000000000001")
+    assert r.texto == f"Imóvel nº {numero}, arrematante com CPF [NUMERO]."
+    assert not contem_dado_pessoal(r.texto, manter="1000000000001")
+    assert contem_dado_pessoal(r.texto)
+    assert "[NUMERO]" in anonimizar(texto).texto.split(",")[0]
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        MATRICULA_COM_CERTIDAO,
+        MATRICULA_PENHORA_COM_CNPJ,
+        "Proprietário: FULANO, CPF 000.000.000-00 0, RG 0000000 e CNPJ 00.000.000/0001-00 12",
+    ],
+)
+def test_texto_anonimizado_sempre_passa_na_checagem(texto: str) -> None:
+    assert not contem_dado_pessoal(anonimizar(texto).texto)
 
 
 @pytest.mark.parametrize(
@@ -192,4 +256,5 @@ def test_contem_dado_pessoal_acha_cpf_e_cnpj(texto: str) -> None:
 
 def test_contem_dado_pessoal_nao_acusa_texto_anonimizado() -> None:
     assert not contem_dado_pessoal("R-4 PENHORA")
+    assert not contem_dado_pessoal("Data: 04/04/2012. Matrícula 12.345, processo nº 0000000.")
     assert not contem_dado_pessoal(anonimizar("Adquirente: FULANO, CPF 000.000.000-00").texto)

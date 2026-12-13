@@ -19,7 +19,7 @@ from radar.core.analise import (
     TipoOnus,
     UsoModelo,
 )
-from radar.core.anonimizar import anonimizar
+from radar.core.anonimizar import anonimizar, contem_dado_pessoal
 from radar.core.anotacoes import Ocupacao
 
 OLLAMA_URL_PADRAO = "http://127.0.0.1:11434"
@@ -27,6 +27,7 @@ OLLAMA_URL_PADRAO = "http://127.0.0.1:11434"
 OLLAMA_NUM_CTX_PADRAO = 16384
 # Quanto esperar a resposta do modelo (RADAR_IA_TIMEOUT_S).
 TIMEOUT_PADRAO_S = 600
+TEXTO_COM_CPF_CNPJ = "texto anonimizado ainda parece ter CPF/CNPJ: documento não enviado"
 
 
 class _EsquemaOnus(BaseModel):
@@ -177,7 +178,7 @@ class LangChainAnalyzer:
 
     def analisar_edital(self, texto: str, numero: str, endereco: str) -> AnaliseEdital:
         prompt = PROMPT_EDITAL.format(numero=numero, endereco=endereco)
-        resposta, enviado, _ = self._invocar(prompt, texto, _EsquemaEdital)
+        resposta, enviado, _ = self._invocar(prompt, texto, _EsquemaEdital, manter=numero)
         return AnaliseEdital(
             resposta.ocupacao,
             resposta.trecho,
@@ -211,11 +212,15 @@ class LangChainAnalyzer:
         return provedor, nome, externo
 
     def _invocar[T: BaseModel](
-        self, prompt: str, texto: str, esquema: type[T]
+        self, prompt: str, texto: str, esquema: type[T], manter: str | None = None
     ) -> tuple[T, _TextoEnviado, UsoModelo]:
+        """`manter`: o número do imóvel, que fica no texto anonimizado do edital."""
         provedor, nome, externo = self._destino()
         if externo:
-            texto = anonimizar(texto).texto
+            texto = anonimizar(texto, manter=manter).texto
+            # Última checagem, independente da anonimização: na dúvida, nada sai da máquina.
+            if contem_dado_pessoal(texto, manter=manter):
+                raise AnaliseFalhou(TEXTO_COM_CPF_CNPJ)
         enviado = _TextoEnviado(anonimizado=externo, tamanho=len(texto))
         # Montar o modelo é configuração (provedor, chave): o erro dela não é "fora do formato".
         try:
