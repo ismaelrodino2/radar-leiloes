@@ -40,6 +40,7 @@ class Informativo(StrEnum):
     AREA_PEQUENA = "área pequena"
     VAGA_NAO_INFORMADA = "vaga não informada: confirme se existe e se tem matrícula própria"
     LEILAO_ENCERRADO = "leilão encerrado, aguardando atualização da Caixa"
+    ALIENACAO_FIDUCIARIA = "alienação fiduciária na matrícula (comum em imóvel retomado pelo banco)"
 
 
 def combinar(achados: Iterable[Achado]) -> dict[Regra, Achado]:

@@ -96,6 +96,7 @@ ROTULO_INFORMATIVO = {
     Informativo.AREA_PEQUENA: "área < {area} m²",
     Informativo.VAGA_NAO_INFORMADA: "vaga?",
     Informativo.LEILAO_ENCERRADO: "encerrado?",
+    Informativo.ALIENACAO_FIDUCIARIA: "alienação fiduciária",
 }
 
 
