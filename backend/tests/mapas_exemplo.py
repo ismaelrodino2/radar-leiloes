@@ -1,0 +1,124 @@
+"""Um pedaço de mapa inventado, perto de lon -51,2 e lat -30,0, para os testes de banco.
+
+Nada aqui é dado real: os municípios, as ruas e as geometrias são inventados.
+
+- `PONTO` fica no setor A (urbano, renda 1.400; a mediana da cidade é 2.000, então 0,7),
+  dentro da mancha de enchente e a 0,0008° (89 m) ao sul de uma favela.
+- Perto dele há 2 lojas e 1 shopping (peso 10) a menos de 1 km, e mais uma loja a 2 km.
+- `PONTO_SEM_ENCHENTE` fica no setor B, fora da área coberta pelo mapa da enchente.
+"""
+
+import json
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+
+from sqlalchemy import Engine
+
+from radar.adapters.mapas.carga import (
+    NOMES_FONTES,
+    LinhaCnefe,
+    carregar_comercio,
+    carregar_enchente,
+    carregar_enderecos,
+    carregar_favelas,
+    carregar_municipios,
+    carregar_renda_setores,
+    carregar_setores,
+    registrar_fonte,
+)
+from radar.core.localizacao import Ponto
+
+PONTO = Ponto(-51.2, -30.0)
+PONTO_SEM_ENCHENTE = Ponto(-50.99, -30.0)
+MUNICIPIO = "4300001"
+CIDADE = "CIDADE INVENTADA"
+CARREGADO_EM = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+
+
+def _quadrado(lon1: float, lat1: float, lon2: float, lat2: float) -> str:
+    return f'"POLYGON(({lon1} {lat1},{lon1} {lat2},{lon2} {lat2},{lon2} {lat1},{lon1} {lat1}))"'
+
+
+def _agregado(caminho: Path, series: Sequence[tuple[str, str, str]]) -> Path:
+    dados = [
+        {
+            "resultados": [
+                {
+                    "series": [
+                        {"localidade": {"id": codigo, "nome": nome}, "serie": {"2022": valor}}
+                        for codigo, nome, valor in series
+                    ]
+                }
+            ]
+        }
+    ]
+    caminho.write_text(json.dumps(dados), encoding="utf-8")
+    return caminho
+
+
+ENDERECOS = [
+    LinhaCnefe(MUNICIPIO, "rua das flores", 10, "centro", -51.2000, -30.0000),
+    LinhaCnefe(MUNICIPIO, "rua das flores", 12, "centro", -51.2000, -30.0002),
+    LinhaCnefe(MUNICIPIO, "rua das flores", 15, "centro", -51.2003, -30.0001),
+]
+
+
+def carregar_exemplo(engine: Engine, pasta: Path, sem: Sequence[str] = ()) -> None:
+    """Carrega o mapa inventado; as fontes em `sem` ficam de fora de `mapas.fontes`."""
+    setores = pasta / "setores.csv"
+    setores.write_text(
+        "WKT,codigo,municipio,situacao\n"
+        f"{_quadrado(-51.21, -30.01, -51.19, -29.99)},430000000000001,{MUNICIPIO},Urbana\n"
+        f"{_quadrado(-51.00, -30.01, -50.98, -29.99)},430000000000002,{MUNICIPIO},Urbana\n"
+        f"{_quadrado(-51.40, -30.01, -51.38, -29.99)},430000000000003,{MUNICIPIO},Rural\n",
+        encoding="utf-8",
+    )
+    favelas = pasta / "favelas.csv"
+    favelas.write_text(f"WKT\n{_quadrado(-51.201, -29.9992, -51.199, -29.998)}\n", encoding="utf-8")
+    manchas = pasta / "manchas.csv"
+    manchas.write_text(f"WKT\n{_quadrado(-51.205, -30.005, -51.195, -29.995)}\n", encoding="utf-8")
+    cobertura = pasta / "cobertura.csv"
+    cobertura.write_text(f"WKT\n{_quadrado(-51.3, -30.1, -51.1, -29.9)}\n", encoding="utf-8")
+    comercio = pasta / "comercio.csv"
+    comercio.write_text(
+        "WKT,shop,amenity,leisure\n"
+        '"POINT (-51.2 -29.997)",bakery,,\n'
+        '"POINT (-51.2 -30.004)",,pharmacy,\n'
+        '"POINT (-51.195 -30.0)",mall,,\n'
+        '"POINT (-51.2 -30.018)",bakery,,\n',
+        encoding="utf-8",
+    )
+    crescimento = _agregado(
+        pasta / "crescimento.json",
+        [
+            ("43", "Rio Grande do Sul", "0.15"),
+            (MUNICIPIO, "Cidade Inventada - RS", "1.20"),
+            ("4300002", "Sant'Ana do Inventado - RS", "-0.40"),
+        ],
+    )
+    ocasional = _agregado(
+        pasta / "ocasional.json",
+        [(MUNICIPIO, "Cidade Inventada - RS", "25.5"), ("4300002", "Sant'Ana do Inventado", "3")],
+    )
+    with engine.begin() as c:
+        carregar_municipios(
+            c, crescimento, ocasional, [(MUNICIPIO, Decimal(3000)), ("4300002", Decimal(1000))]
+        )
+        carregar_setores(c, setores)
+        carregar_renda_setores(
+            c,
+            [
+                ("430000000000001", Decimal(1400)),
+                ("430000000000002", Decimal(2000)),
+                ("430000000000003", Decimal(2600)),
+            ],
+        )
+        carregar_enderecos(c, ENDERECOS)
+        carregar_favelas(c, [favelas])
+        carregar_enchente(c, manchas, cobertura)
+        carregar_comercio(c, [comercio])
+        for nome in NOMES_FONTES:
+            if nome not in sem:
+                registrar_fonte(c, nome, f"{nome}.csv", 1, CARREGADO_EM)
