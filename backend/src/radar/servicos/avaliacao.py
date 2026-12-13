@@ -1,8 +1,6 @@
 from collections.abc import Collection
-from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from datetime import datetime
-from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -23,13 +21,13 @@ from radar.adapters.banco.repositorio import (
     ultimas_mudancas,
     ultimas_verificacoes,
 )
-from radar.core.achados import Achado, Informativo, ResultadoRegra, combinar
+from radar.core.achados import Achado, Informativo
 from radar.core.anotacoes import Anotacao, achado_ocupacao, desconto_real
+from radar.core.avaliado import ImovelAvaliado as ImovelAvaliado
 from radar.core.configuracao import Configuracao
-from radar.core.documentos import StatusDocumento
 from radar.core.edital import DadosEdital, leilao_encerrado
-from radar.core.estado import EstadoImovel, StatusVisita, Verificacao, decidir_estado
-from radar.core.fila import pode_entrar_na_fila, verificacao_antiga
+from radar.core.estado import EstadoImovel, StatusVisita, decidir_estado
+from radar.core.fila import verificacao_antiga
 from radar.core.funil import ResultadoEtapa1, aplicar_etapa1
 from radar.core.historico import RegistroHistorico
 from radar.core.imovel import Modalidade
@@ -60,73 +58,6 @@ def avaliar_ativos(sessao: Session, configuracao: Configuracao) -> Avaliacao | N
         status_matriculas(sessao),
     )
     return Avaliacao(resultados=resultados, data_geracao=versao.data_geracao)
-
-
-@dataclass(frozen=True)
-class ImovelAvaliado:
-    resultado: ResultadoEtapa1
-    estado: EstadoImovel
-    verificacao: Verificacao | None
-    verificacao_antiga: bool
-    # O CSV mudou depois da leitura `ok`: o imóvel voltou para a fila, e o estado ainda é o da
-    # página velha.
-    dados_mudaram: bool = False
-    # Último download da matrícula (None: nunca tentado) e dados lidos do edital baixado.
-    status_matricula: StatusDocumento | None = None
-    edital: DadosEdital | None = None
-    # Código do edital que `edital` veio (None sem edital).
-    codigo_edital: str | None = None
-    # O que o usuário anotou: acompanhar, valor de mercado (e o desconto real que ele gera) e o
-    # achado de ocupação da anotação mais recente que marcou algo.
-    acompanhado: bool = False
-    valor_mercado: Decimal | None = None
-    desconto_real: Decimal | None = None
-    achado_ocupacao: Achado | None = None
-
-    @property
-    def achados_da_visita(self) -> tuple[Achado, ...]:
-        return self.verificacao.achados if self.verificacao is not None else ()
-
-    @property
-    def achados_do_usuario(self) -> tuple[Achado, ...]:
-        return (self.achado_ocupacao,) if self.achado_ocupacao is not None else ()
-
-    @property
-    def achados(self) -> dict[Regra, Achado]:
-        """Etapa 1, visita e anotações, combinados: por regra, o achado mais grave."""
-        return combinar(
-            (*self.resultado.achados, *self.achados_da_visita, *self.achados_do_usuario)
-        )
-
-    @property
-    def pode_verificar(self) -> bool:
-        """O pedido de "verificar de novo" só vale para quem a fila visita (mesma regra)."""
-        return pode_entrar_na_fila(
-            passou=self.resultado.passou,
-            ativo=self.estado is not EstadoImovel.SAIU_DA_LISTA,
-            link=self.resultado.imovel.link,
-        )
-
-    def _acharam(self) -> list[Achado]:
-        """Achados combinados que acharam problema, na ordem das regras.
-
-        Combinar fica com o mais grave: uma anotação "desocupado" nunca apaga o "ocupado" de uma
-        fonte (R6); a anotação fica ao lado, nos achados do detalhe.
-        """
-        achados = self.achados
-        return [
-            achados[regra]
-            for regra in Regra
-            if regra in achados and achados[regra].resultado is ResultadoRegra.ACHOU
-        ]
-
-    def red_flags(self, ligadas: AbstractSet[Regra]) -> tuple[Achado, ...]:
-        """Regras ligadas que acharam problema (etapa 1, visita e anotações), com fonte e nota."""
-        return tuple(a for a in self._acharam() if a.regra in ligadas)
-
-    def alertas(self, ligadas: AbstractSet[Regra]) -> tuple[Regra, ...]:
-        """Regras desligadas que acharam problema: avisam, mas não reprovam (spec 8.3)."""
-        return tuple(a.regra for a in self._acharam() if a.regra not in ligadas)
 
 
 def _dados_do_edital_vigente(

@@ -47,7 +47,8 @@ backend/
   migrations/versions/0007_envios.py
   scripts/agendar-email.ps1
   src/radar/
-    core/notificacao.py              # Mensagem, Notificador
+    core/avaliado.py                 # ImovelAvaliado (movido de servicos/avaliacao.py, que o reexporta)
+    core/notificacao.py              # Mensagem, Notificador, ErroEnvio
     core/resumo.py                   # ItemResumo, ResumoDiario, montar_resumo, renderizar_resumo, renderizar_verificacao, ultima_rodada
     adapters/notificacao/{__init__.py, smtp.py, arquivo.py}
     adapters/ambiente.py             # (muda) SMTP, notificador e link do Radar
@@ -69,19 +70,19 @@ extension/
 ### Task 1: Resumo diário (core)
 
 **Files:**
-- Create: `backend/src/radar/core/{notificacao.py, resumo.py}`
+- Create: `backend/src/radar/core/{avaliado.py, notificacao.py, resumo.py}`; `ImovelAvaliado` sai de `servicos/avaliacao.py` (que o reexporta) porque o `core` não importa `servicos`
 - Test: `backend/tests/core/test_resumo.py`
 
 **Interfaces:**
-- Consumes: `ImovelAvaliado` (planos 5 a 7), `QuedaPreco` (plano 4), `RegistroHistorico`, `RegistroColeta` (plano 2), `motivos_de_interesse` (plano 7)
+- Consumes: `ImovelAvaliado` (planos 5 a 7, agora em `core/avaliado.py`), `QuedaPreco` (plano 4), `RegistroHistorico`, `RegistroColeta` (plano 2), `motivos_de_interesse` (plano 7)
 - Produces:
   - `@dataclass(frozen=True) class Mensagem`: `assunto: str`, `texto: str`, `html: str`
   - `class Notificador(Protocol)`: `def enviar(self, mensagem: Mensagem) -> None` (falha → `ErroEnvio`, exceção do `core` com mensagem sem segredo)
   - `@dataclass(frozen=True) class ItemResumo`: `numero`, `cidade`, `bairro`, `preco: Decimal`, `rotulo_preco: str`, `caixa_necessario: Decimal`, `motivo: str`, `link: str`
   - `@dataclass(frozen=True) class ResumoDiario`: `desde: datetime`, `acompanhados`, `novos`, `quedas`, `red_flags`, `sairam` (todas `tuple[ItemResumo, ...]`), `ultima_coleta: RegistroColeta | None`; propriedade `vazio -> bool`
-  - `montar_resumo(avaliados: Sequence[ImovelAvaliado], entraram_desde: AbstractSet[str], quedas: Sequence[QuedaPreco], sairam: Sequence[RegistroHistorico], red_flags_novas: AbstractSet[str], ultima_coleta: RegistroColeta | None, desde: datetime) -> ResumoDiario` — "novos" = entraram (ou voltaram) desde então e passam na etapa 1; "quedas" e "red flags" = só de quem passa ou é acompanhado; "saíram" = só de quem passava ou era acompanhado; acompanhados saem das outras seções e vão para "Acompanhados", com o motivo da mudança (`"caiu de R$ 150.000,00 para R$ 140.000,00"`, `"saiu da lista"`, `"red flag nova: gravame"`)
+  - `montar_resumo(avaliados: Sequence[ImovelAvaliado], entraram_desde: AbstractSet[str], quedas: Sequence[QuedaPreco], sairam: Sequence[RegistroHistorico], red_flags_novas: AbstractSet[str], ultima_coleta: RegistroColeta | None, desde: datetime, *, ligadas: AbstractSet[Regra]) -> ResumoDiario` — `ligadas` são as regras ligadas (dão o `motivo` de cada item: a primeira red flag nas seções de red flag e no acompanhado com red flag nova; senão o primeiro motivo de interesse; senão o primeiro alerta, `"alerta: <regra>"`; senão vazio); "novos" = entraram (ou voltaram) desde então e passam na etapa 1; "quedas" e "red flags" = só de quem passa ou é acompanhado; "saíram" = só de quem passava ou era acompanhado; acompanhados saem das outras seções e vão para "Acompanhados", com o motivo da mudança (`"caiu de R$ 150.000,00 para R$ 140.000,00"`, `"saiu da lista"`, `"red flag nova: gravame"`)
   - `renderizar_resumo(resumo: ResumoDiario, link_radar: str | None) -> Mensagem`
-  - `renderizar_verificacao(avaliados: Sequence[ImovelAvaliado], link_radar: str | None) -> Mensagem`
+  - `renderizar_verificacao(avaliados: Sequence[ImovelAvaliado], link_radar: str | None, *, ligadas: AbstractSet[Regra], ultima_coleta: RegistroColeta | None = None) -> Mensagem` (o motivo é a primeira red flag ou o rótulo do estado)
   - `ultima_rodada(horarios: Sequence[datetime], intervalo: timedelta = timedelta(minutes=10)) -> tuple[datetime, datetime] | None` — início e fim da última sequência
 
 - [ ] **Step 1: Escrever os testes que falham**
@@ -89,7 +90,7 @@ extension/
 ```python
 def test_nada_mudou_vira_uma_linha_com_saude():
     coleta = RegistroColeta(T1, OrigemColeta.DOWNLOAD, ResultadoColeta.FALHA, status_http=302)
-    m = renderizar_resumo(montar_resumo([], set(), [], [], set(), coleta, DESDE), None)
+    m = renderizar_resumo(montar_resumo([], set(), [], [], set(), coleta, DESDE, ligadas=LIGADAS), None)
     assert m.assunto == "Radar: nada mudou"
     assert "Nada mudou desde 11/12/2026 07:00." in m.texto
     assert "Atenção: a última coleta falhou (status 302)." in m.texto
@@ -98,27 +99,27 @@ def test_nada_mudou_vira_uma_linha_com_saude():
 def test_novos_e_quedas_com_contagem_no_assunto():
     novo = avaliado(numero="1"); caiu = avaliado(numero="2", preco=Decimal("140000.00"))
     queda = QuedaPreco(caiu.resultado.imovel, Decimal("150000.00"), T1)
-    r = montar_resumo([novo, caiu], {"1"}, [queda], [], set(), None, DESDE)
+    r = montar_resumo([novo, caiu], {"1"}, [queda], [], set(), None, DESDE, ligadas=LIGADAS)
     assert [i.numero for i in r.novos] == ["1"] and [i.numero for i in r.quedas] == ["2"]
     assert renderizar_resumo(r, None).assunto == "Radar: 1 novo, 1 queda de preço"
 
 def test_acompanhado_vai_para_o_destaque():
     caiu = avaliado(numero="2", acompanhado=True, preco=Decimal("140000.00"))
-    r = montar_resumo([caiu], set(), [QuedaPreco(caiu.resultado.imovel, Decimal("150000.00"), T1)], [], set(), None, DESDE)
+    r = montar_resumo([caiu], set(), [QuedaPreco(caiu.resultado.imovel, Decimal("150000.00"), T1)], [], set(), None, DESDE, ligadas=LIGADAS)
     assert r.quedas == () and r.acompanhados[0].motivo == "caiu de R$ 150.000,00 para R$ 140.000,00"
 
 def test_quem_nao_passa_nao_entra():
     fora = avaliado(numero="3", passou=False)
-    assert montar_resumo([fora], {"3"}, [], [], set(), None, DESDE).vazio
+    assert montar_resumo([fora], {"3"}, [], [], set(), None, DESDE, ligadas=LIGADAS).vazio
 
 def test_html_escapa_texto_do_csv():
     novo = avaliado(numero="1", bairro="VILA <A> & CIA")
-    m = renderizar_resumo(montar_resumo([novo], {"1"}, [], [], set(), None, DESDE), "http://radar.localhost/")
+    m = renderizar_resumo(montar_resumo([novo], {"1"}, [], [], set(), None, DESDE, ligadas=LIGADAS), "http://radar.localhost/")
     assert "VILA &lt;A&gt; &amp; CIA" in m.html and "VILA <A> & CIA" in m.texto
     assert 'href="http://radar.localhost/"' in m.html
 
 def test_sem_link_do_radar_explica_o_icone():
-    m = renderizar_resumo(montar_resumo([], set(), [], [], set(), None, DESDE), None)
+    m = renderizar_resumo(montar_resumo([], set(), [], [], set(), None, DESDE, ligadas=LIGADAS), None)
     assert "clique no ícone do Radar no Chrome" in m.texto
 
 def test_ultima_rodada():
@@ -127,7 +128,7 @@ def test_ultima_rodada():
     assert ultima_rodada([]) is None
 ```
 
-`avaliado(**campos)` é uma fábrica nova em `tests/fabricas.py` que monta um `ImovelAvaliado` (com `aplicar_etapa1` sobre `imovel(...)` e o estado coerente com `passou`).
+`avaliado(**campos)` é uma fábrica nova em `tests/fabricas.py` que monta um `ImovelAvaliado` (com `aplicar_etapa1` sobre `imovel(...)` e o estado coerente com `passou`; aceita também `acompanhado`, `achados` e `estado`). Os testes de verdade, com mais casos (ordem das seções, red flag, saiu da lista, verificação), estão em `tests/core/test_resumo.py`; o horário sai em hora local (`astimezone()`), como na CLI.
 
 - [ ] **Step 2: Rodar e ver falhar** — `uv run python -m pytest tests/core/test_resumo.py -v` → FAIL
 - [ ] **Step 3: Implementar**
