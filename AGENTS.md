@@ -34,7 +34,7 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 - LangChain só na camada de modelo, atrás da interface `DocumentAnalyzer`. Nenhum outro módulo importa LangChain.
 - Coleta com `httpx` mais um parser de HTML, sempre com rate limit e User-Agent identificável. Playwright só quando o site exigir.
 - O MCP só lê: `radar.mcp` não grava, não coleta e não importa `cli`, `servicos.coleta` nem `download_caixa`; a sessão do banco dele é só leitura. Nada no `stdout` além do protocolo.
-- A página do Radar usa shadcn/ui no tema neutro. Vermelho só para risco: red flag, alerta e "cabe só pela folga".
+- A página do Radar usa shadcn/ui no tema neutro. Vermelho só para risco (red flag, alertas, "cabe só pela folga"); a única exceção são os erros de validação dos formulários.
 - A página não calcula regra de negócio: mostra o que a API devolve. Dinheiro chega como texto e é só formatado.
 - A notificação fica atrás de uma interface trocável. WhatsApp só pela API oficial da Meta, nunca Telegram.
 

@@ -22,7 +22,7 @@ No popup, o botão "abrir o Radar" abre `radar.html` numa aba. Ela só funciona 
 
 As telas são endereçadas por hash, então dá para guardar o link: `#/` (lista), `#/imovel/<número>` (detalhe) e `#/configuracoes`.
 
-- **Lista (`#/`)**: os imóveis em abas por estado (todos, verificado pelo radar, cabe no caixa, não verificado, red flag, fora do funil, saiu da lista), com a chave "só acompanhados". Cada linha mostra preço, caixa necessário, sobra, desconto, estado e o motivo (o que não passou, alertas, avisos). Clicar abre o detalhe.
+- **Lista (`#/`)**: os imóveis em abas por estado (todos, verificado pelo radar, cabe no caixa, não verificado, red flag, fora do funil, saiu da lista), com a chave "só acompanhados". Cada linha mostra preço, caixa necessário, sobra, desconto, estado e o motivo (o que não passou na etapa 1 e os alertas). Clicar abre o detalhe.
 - **Detalhe (`#/imovel/<número>`)**: por que interessa, preço e desconto (o da Caixa e, se você anotou o valor de mercado, o desconto real ao lado), o caixa decomposto com a origem de cada parcela, as regras conferidas, "o que continua com você", dados do edital (datas do leilão, leiloeiro, site, link do PDF do edital), link da página e da matrícula, histórico de preço, fotos e anotações. Dá para:
   - "acompanhar" ou "deixar de acompanhar" o imóvel (um imóvel que saiu da lista abre com o estado "saiu da lista", com histórico e anotações);
   - anotar o valor de mercado, ou apagá-lo;
@@ -32,7 +32,7 @@ As telas são endereçadas por hash, então dá para guardar o link: `#/` (lista
 - **Configurações (`#/configuracoes`)**: preferências (caixa, faixa de preço, desconto mínimo, cidades, financiamento), custos (ITBI, registro, comissão, manutenção), perfil (conservador, equilibrado, agressivo) e regras ligadas ou desligadas. O contador "N de M imóveis passam" simula a configuração da tela uns 300 ms depois da última mudança e nunca grava; só o botão "Salvar" grava. Erro de campo aparece ao lado do campo.
 - **Tela de erro**: se a API estiver fora do ar, o token estiver errado ou faltar configuração, a página diz o que deu errado e o que fazer (subir a API, conferir o token nas opções, rodar `uv run python -m radar configurar`), em vez de ficar em branco.
 
-Vermelho só aparece para risco: red flag, alerta e "cabe só pela folga".
+Vermelho só para risco (red flag, alertas, "cabe só pela folga"); a única exceção são os erros de validação dos formulários.
 
 ## O que ela faz
 
