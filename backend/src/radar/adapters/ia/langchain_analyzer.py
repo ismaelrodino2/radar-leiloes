@@ -119,11 +119,14 @@ def _criar_modelo_padrao(
     def criar(provedor: str, nome: str) -> Any:
         if provedor == "ollama":
             # base_url sempre explícito (OLLAMA_HOST é ignorado) e sem proxy do ambiente.
+            # reasoning=False: ler a matrícula é extrair, não deduzir; o "pensar" do qwen3
+            # gera milhares de tokens e, num CPU sem placa de vídeo, custa dezenas de minutos.
             return init_chat_model(
                 nome,
                 model_provider=provedor,
                 base_url=ollama_url,
                 num_ctx=num_ctx,
+                reasoning=False,
                 client_kwargs={"trust_env": False, "timeout": timeout_s},
             )
         extras: dict[str, Any] = {"timeout": timeout_s}
