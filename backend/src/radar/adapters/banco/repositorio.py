@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from radar.adapters.banco.modelos import (
+    AnotacaoModelo,
     ColetaModelo,
     ConfiguracaoModelo,
     DocumentoModelo,
@@ -19,6 +20,7 @@ from radar.adapters.banco.modelos import (
     VisitaModelo,
 )
 from radar.core.achados import Achado, Fonte, ResultadoRegra
+from radar.core.anotacoes import Anotacao, Ocupacao
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, VersaoCsv
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
@@ -44,6 +46,10 @@ _CAMPOS_IMOVEL = (
     "descricao",
     "link",
 )
+
+
+class ImovelDesconhecido(Exception):
+    """O número citado não é de nenhum imóvel que o radar coletou."""
 
 
 def _campos(imovel: Imovel) -> dict[str, Any]:
@@ -685,3 +691,73 @@ def status_matriculas(sessao: Session) -> dict[str, StatusDocumento]:
             continue
         resultado[m.numero] = status
     return resultado
+
+
+def _imovel_ou_erro(sessao: Session, numero: str) -> ImovelModelo:
+    modelo = sessao.get(ImovelModelo, numero)
+    if modelo is None:
+        raise ImovelDesconhecido(numero)
+    return modelo
+
+
+def _anotacao(m: AnotacaoModelo) -> Anotacao:
+    ocupacao = Ocupacao(m.ocupacao) if m.ocupacao is not None else None
+    return Anotacao(m.id, m.data, m.texto, ocupacao, m.criada_em)
+
+
+def anotacoes_do_imovel(sessao: Session, numero: str) -> list[Anotacao]:
+    modelos = sessao.scalars(
+        select(AnotacaoModelo)
+        .where(AnotacaoModelo.numero == numero)
+        .order_by(AnotacaoModelo.data, AnotacaoModelo.criada_em, AnotacaoModelo.id)
+    )
+    return [_anotacao(m) for m in modelos]
+
+
+def anotacoes_de_todos(sessao: Session) -> dict[str, list[Anotacao]]:
+    modelos = sessao.scalars(
+        select(AnotacaoModelo).order_by(
+            AnotacaoModelo.data, AnotacaoModelo.criada_em, AnotacaoModelo.id
+        )
+    )
+    por_numero: dict[str, list[Anotacao]] = {}
+    for m in modelos:
+        por_numero.setdefault(m.numero, []).append(_anotacao(m))
+    return por_numero
+
+
+def criar_anotacao(
+    sessao: Session,
+    numero: str,
+    data: date,
+    texto: str,
+    ocupacao: Ocupacao | None,
+    agora: datetime,
+) -> Anotacao:
+    _imovel_ou_erro(sessao, numero)
+    modelo = AnotacaoModelo(
+        numero=numero,
+        data=data,
+        texto=texto,
+        ocupacao=ocupacao.value if ocupacao is not None else None,
+        criada_em=agora,
+    )
+    sessao.add(modelo)
+    sessao.flush()
+    return _anotacao(modelo)
+
+
+def marcar_acompanhado(sessao: Session, numero: str, acompanhado: bool) -> None:
+    _imovel_ou_erro(sessao, numero).acompanhado = acompanhado
+
+
+def gravar_valor_mercado(
+    sessao: Session, numero: str, valor: Decimal | None, agora: datetime
+) -> None:
+    modelo = _imovel_ou_erro(sessao, numero)
+    modelo.valor_mercado = valor
+    modelo.valor_mercado_em = agora if valor is not None else None
+
+
+def pedir_reverificacao(sessao: Session, numero: str, agora: datetime) -> None:
+    _imovel_ou_erro(sessao, numero).reverificar_em = agora

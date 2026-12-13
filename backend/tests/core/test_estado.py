@@ -75,3 +75,25 @@ def test_sem_verificacao_saiu_e_fora_do_funil() -> None:
     assert decidir_estado(passou, False, None, regras()) == EstadoImovel.CABE_NO_CAIXA
     assert decidir_estado(passou, True, v, regras()) == EstadoImovel.SAIU_DA_LISTA
     assert decidir_estado(fora, False, v, regras()) == EstadoImovel.FORA_DO_FUNIL
+
+
+def test_anotacao_ocupado_tira_mesmo_sem_visita() -> None:
+    passou = aplicar_etapa1([imovel()], preferencias(), custos(), regras())[0]
+    ocupado = Achado(Regra.OCUPADO, ResultadoRegra.ACHOU, Fonte.ANOTACAO)
+    estado = decidir_estado(passou, False, None, regras(), achados_extra=[ocupado])
+    assert estado == EstadoImovel.RED_FLAG
+
+
+def test_anotacao_desocupado_nao_muda_o_estado_sem_visita() -> None:
+    passou = aplicar_etapa1([imovel()], preferencias(), custos(), regras())[0]
+    livre = Achado(Regra.OCUPADO, ResultadoRegra.PASSOU, Fonte.ANOTACAO)
+    estado = decidir_estado(passou, False, None, regras(), achados_extra=[livre])
+    assert estado == EstadoImovel.CABE_NO_CAIXA
+
+
+def test_extra_de_regra_desligada_nao_conta() -> None:
+    passou = aplicar_etapa1([imovel()], preferencias(), custos(), regras())[0]
+    ocupado = Achado(Regra.OCUPADO, ResultadoRegra.ACHOU, Fonte.ANOTACAO)
+    desligada = regras(ligadas=regras().ligadas - {Regra.OCUPADO})
+    estado = decidir_estado(passou, False, None, desligada, achados_extra=[ocupado])
+    assert estado == EstadoImovel.CABE_NO_CAIXA
