@@ -8,14 +8,18 @@ gravou; quem chama abre a transação.
 
 import csv
 import io
+import json
 import zipfile
 from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import IO, Any
 
 from sqlalchemy import Connection, text
+
+from radar.core.geocodificacao import chave_cidade, chave_logradouro
 
 NOMES_FONTES = ("enderecos", "municipios", "setores", "renda", "favelas", "enchente", "comercio")
 
@@ -193,3 +197,133 @@ def carregar_comercio(conexao: Connection, csvs: Sequence[Path]) -> int:
             )
         ).rowcount
     return total
+
+
+# CNEFE 2022 (dicionário `Dicionario_CNEFE_Censo_2022.xls`). Separador e encoding conferidos no
+# arquivo real (plano 11, Task 11).
+ENCODING_CNEFE = "utf-8"
+SEPARADOR_CNEFE = ";"
+# NV_GEO_COORD: 1 original, 2 apartamentos do mesmo número, 3 estimada; 4 a 6 são a face de
+# quadra, a localidade ou o setor: largos demais para dizer se o imóvel fica perto de uma vila.
+NIVEL_MAXIMO_CNEFE = 3
+
+
+@dataclass(frozen=True)
+class LinhaCnefe:
+    municipio: str
+    logradouro: str
+    numero: int | None
+    localidade: str
+    lon: float
+    lat: float
+
+
+def _inteiro(valor: str) -> int | None:
+    try:
+        return int(valor.strip()) or None
+    except ValueError:
+        return None
+
+
+def _real(valor: str) -> float | None:
+    try:
+        return float(valor.strip().replace(",", "."))
+    except ValueError:
+        return None
+
+
+def ler_cnefe(zip_csv: Path) -> Iterator[LinhaCnefe]:
+    """Endereços do CNEFE com coordenada precisa, lidos em fluxo de dentro do zip."""
+    for linha in _csv_do_zip(zip_csv, ENCODING_CNEFE, SEPARADOR_CNEFE):
+        nivel = _inteiro(linha.get("NV_GEO_COORD") or "")
+        lon, lat = _real(linha.get("LONGITUDE") or ""), _real(linha.get("LATITUDE") or "")
+        if nivel is None or nivel > NIVEL_MAXIMO_CNEFE or lon is None or lat is None:
+            continue
+        nome = " ".join(
+            linha.get(c) or "" for c in ("NOM_TIPO_SEGLOGR", "NOM_TITULO_SEGLOGR", "NOM_SEGLOGR")
+        )
+        logradouro = chave_logradouro(nome)
+        if not logradouro:
+            continue
+        yield LinhaCnefe(
+            linha["COD_MUNICIPIO"].strip(),
+            logradouro,
+            _inteiro(linha.get("NUM_ENDERECO") or ""),
+            chave_cidade(linha.get("DSC_LOCALIDADE") or ""),
+            lon,
+            lat,
+        )
+
+
+def carregar_enderecos(conexao: Connection, linhas: Iterable[LinhaCnefe]) -> int:
+    """Um ponto por número: os apartamentos do mesmo número viram a média deles."""
+    _copiar_linhas(
+        conexao,
+        "_enderecos",
+        ("municipio", "logradouro", "numero", "localidade", "lon", "lat"),
+        ((e.municipio, e.logradouro, e.numero, e.localidade, e.lon, e.lat) for e in linhas),
+    )
+    conexao.execute(text("DELETE FROM mapas.enderecos"))
+    return conexao.execute(
+        text(
+            "INSERT INTO mapas.enderecos (municipio, logradouro, numero, localidade, lon, lat) "
+            "SELECT municipio, logradouro, NULLIF(numero, '')::integer, localidade, "
+            "avg(lon::float8), avg(lat::float8) FROM _enderecos GROUP BY 1, 2, 3, 4"
+        )
+    ).rowcount
+
+
+def ler_ibge_agregado(caminho: Path) -> dict[str, tuple[str, Decimal | None]]:
+    """Código da localidade → (nome sem " - RS", valor de 2022), da API de agregados do IBGE."""
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    valores: dict[str, tuple[str, Decimal | None]] = {}
+    for serie in dados[0]["resultados"][0]["series"]:
+        localidade = serie["localidade"]
+        nome = str(localidade["nome"]).removesuffix(" - RS")
+        valores[str(localidade["id"])] = (nome, _decimal(str(serie["serie"].get("2022") or "")))
+    return valores
+
+
+def carregar_municipios(
+    conexao: Connection,
+    crescimento: Path,
+    ocasional: Path,
+    renda: Iterable[tuple[str, Decimal | None]],
+) -> int:
+    """Municípios do RS (nome, chave, crescimento, uso ocasional, renda) e as réguas do RS."""
+    taxas = ler_ibge_agregado(crescimento)
+    ocasionais = ler_ibge_agregado(ocasional)
+    rendas = dict(renda)
+    municipios = [
+        (codigo, nome, chave_cidade(nome), taxa, ocasionais.get(codigo, ("", None))[1])
+        for codigo, (nome, taxa) in taxas.items()
+        if len(codigo) == 7
+    ]
+    _copiar_linhas(
+        conexao,
+        "_municipios",
+        ("codigo", "nome", "chave", "crescimento", "ocasional", "renda"),
+        ((*m, rendas.get(m[0])) for m in municipios),
+    )
+    conexao.execute(text("DELETE FROM mapas.municipios"))
+    gravados = conexao.execute(
+        text(
+            "INSERT INTO mapas.municipios (codigo, nome, chave, crescimento_pct, "
+            "uso_ocasional_pct, renda_media) SELECT codigo, nome, chave, "
+            "NULLIF(crescimento, '')::numeric, NULLIF(ocasional, '')::numeric, "
+            "NULLIF(renda, '')::numeric FROM _municipios"
+        )
+    ).rowcount
+    uf = next((taxa for codigo, (_, taxa) in taxas.items() if len(codigo) == 2), None)
+    conexao.execute(text("DELETE FROM mapas.referencias"))
+    conexao.execute(
+        text(
+            "INSERT INTO mapas.referencias (chave, valor) VALUES "
+            "('crescimento_uf_pct', :uf), ('mediana_renda_municipios', ("
+            " SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY renda_media)"
+            " FROM mapas.municipios WHERE renda_media IS NOT NULL))"
+        ),
+        {"uf": uf},
+    )
+    atualizar_medianas(conexao)
+    return gravados

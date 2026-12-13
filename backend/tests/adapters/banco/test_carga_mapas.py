@@ -1,18 +1,25 @@
 """Carga dos mapas no schema `mapas`, com arquivos e geometrias inventados (minúsculos)."""
 
+import json
 import zipfile
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from sqlalchemy import Engine, text
 
 from radar.adapters.mapas.carga import (
+    LinhaCnefe,
     carregar_comercio,
     carregar_enchente,
+    carregar_enderecos,
     carregar_favelas,
+    carregar_municipios,
     carregar_renda_setores,
     carregar_setores,
+    ler_cnefe,
+    ler_ibge_agregado,
     ler_renda,
     registrar_fonte,
 )
@@ -136,3 +143,121 @@ def test_registrar_fonte_atualiza(mapas_vazios: Engine) -> None:
         registrar_fonte(c, "setores", "RS_setores_CD2022.gpkg", 12, depois)
         linhas = c.execute(text("SELECT nome, linhas, carregada_em FROM mapas.fontes")).all()
     assert linhas == [("setores", 12, depois)]
+
+
+CABECALHO_CNEFE = (
+    "COD_UNICO_ENDERECO;COD_UF;COD_MUNICIPIO;COD_SETOR;DSC_LOCALIDADE;NOM_TIPO_SEGLOGR;"
+    "NOM_TITULO_SEGLOGR;NOM_SEGLOGR;NUM_ENDERECO;LATITUDE;LONGITUDE;NV_GEO_COORD"
+)
+
+
+def cnefe_zip(tmp_path: Path, linhas: list[str]) -> Path:
+    arquivo = tmp_path / "43_RS.zip"
+    with zipfile.ZipFile(arquivo, "w") as z:
+        z.writestr("43_RS.csv", "\n".join([CABECALHO_CNEFE, *linhas]) + "\n")
+    return arquivo
+
+
+def test_le_cnefe_e_pula_coordenada_larga(tmp_path: Path) -> None:
+    arquivo = cnefe_zip(
+        tmp_path,
+        [
+            "1;43;4300001;430000000000001;CENTRO;RUA;CORONEL;INVENTADO;10;-30.0;-51.2;1",
+            "2;43;4300001;430000000000001;CENTRO;RUA;;DAS FLORES;0;-30.0;-51.2;1",
+            "3;43;4300001;430000000000001;CENTRO;RUA;;DAS FLORES;20;-30.0;-51.2;5",
+            "4;43;4300001;430000000000001;CENTRO;RUA;;DAS FLORES;22;;;1",
+        ],
+    )
+    assert list(ler_cnefe(arquivo)) == [
+        LinhaCnefe("4300001", "rua coronel inventado", 10, "centro", -51.2, -30.0),
+        LinhaCnefe("4300001", "rua das flores", None, "centro", -51.2, -30.0),
+    ]
+
+
+def test_apartamentos_do_mesmo_numero_viram_um_ponto(mapas_vazios: Engine) -> None:
+    linhas = [
+        LinhaCnefe("4300001", "rua das flores", 10, "centro", -51.2000, -30.0),
+        LinhaCnefe("4300001", "rua das flores", 10, "centro", -51.2002, -30.0),
+        LinhaCnefe("4300001", "rua das flores", 12, "centro", -51.2010, -30.0),
+    ]
+    with mapas_vazios.begin() as c:
+        assert carregar_enderecos(c, linhas) == 2
+        dez = c.execute(text("SELECT lon FROM mapas.enderecos WHERE numero = 10")).scalar()
+    assert dez == pytest.approx(-51.2001)
+
+
+def agregado_json(caminho: Path, variavel: str, series: list[tuple[str, str, str]]) -> Path:
+    resultado = [
+        {
+            "id": variavel,
+            "resultados": [
+                {
+                    "classificacoes": [],
+                    "series": [
+                        {
+                            "localidade": {"id": codigo, "nivel": {"id": nivel}, "nome": nome},
+                            "serie": {"2022": valor},
+                        }
+                        for codigo, nome, valor in series
+                        for nivel in ["N3" if len(codigo) == 2 else "N6"]
+                    ],
+                }
+            ],
+        }
+    ]
+    caminho.write_text(json.dumps(resultado), encoding="utf-8")
+    return caminho
+
+
+def test_le_agregado_do_ibge(tmp_path: Path) -> None:
+    arquivo = agregado_json(
+        tmp_path / "crescimento.json",
+        "10605",
+        [("43", "Rio Grande do Sul", "0.15"), ("4300001", "Cidade Inventada - RS", "-")],
+    )
+    assert ler_ibge_agregado(arquivo) == {
+        "43": ("Rio Grande do Sul", Decimal("0.15")),
+        "4300001": ("Cidade Inventada", None),
+    }
+
+
+def test_carrega_municipios_e_referencias(mapas_vazios: Engine, tmp_path: Path) -> None:
+    crescimento = agregado_json(
+        tmp_path / "c.json",
+        "10605",
+        [
+            ("43", "Rio Grande do Sul", "0.15"),
+            ("4300001", "Sant'Ana Inventada - RS", "1.20"),
+            ("4300002", "Vila Parada - RS", "-0.40"),
+        ],
+    )
+    ocasional = agregado_json(
+        tmp_path / "o.json",
+        "1000617",
+        [("4300001", "Sant'Ana Inventada - RS", "25.5"), ("4300002", "Vila Parada - RS", "3.1")],
+    )
+    renda = [("4300001", Decimal("3000")), ("4300002", Decimal("1000"))]
+    with mapas_vazios.begin() as c:
+        assert carregar_municipios(c, crescimento, ocasional, renda) == 2
+        municipios = c.execute(
+            text(
+                "SELECT codigo, nome, chave, crescimento_pct, uso_ocasional_pct, renda_media "
+                "FROM mapas.municipios ORDER BY codigo"
+            )
+        ).all()
+        referencias: dict[str, Decimal] = {
+            chave: valor
+            for chave, valor in c.execute(text("SELECT chave, valor FROM mapas.referencias"))
+        }
+    assert municipios[0] == (
+        "4300001",
+        "Sant'Ana Inventada",
+        "santana inventada",
+        Decimal("1.20"),
+        Decimal("25.50"),
+        Decimal("3000.00"),
+    )
+    assert referencias == {
+        "crescimento_uf_pct": Decimal("0.15"),
+        "mediana_renda_municipios": Decimal("2000"),
+    }
