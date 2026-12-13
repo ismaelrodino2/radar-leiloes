@@ -141,7 +141,17 @@ def baixar_edital(
     (baixado, ou erro/indisponível recente), não faz pedido e devolve o status que já existe.
     Código fora do padrão não gera pedido. Toda falha vira uma linha `erro`: nunca levanta.
     """
-    if _CODIGO_EDITAL.fullmatch(codigo) is None:
+    valido = _CODIGO_EDITAL.fullmatch(codigo) is not None
+    guardado = codigo[:40] or None  # a coluna `codigo` tem 40 caracteres
+    with fabrica() as sessao:
+        ultimo = ultimo_documento(sessao, numero, TipoDocumento.EDITAL)
+    if (
+        ultimo is not None
+        and ultimo.codigo == guardado
+        and not precisa_baixar(ultimo.status, ultimo.tentado_em, agora)
+    ):
+        return ultimo.status
+    if not valido:
         return _gravar_edital(
             fabrica,
             RegistroDocumento(
@@ -150,17 +160,10 @@ def baixar_edital(
                 url="",
                 status=StatusDocumento.ERRO,
                 tentado_em=agora,
+                codigo=guardado,
                 erro="código do edital fora do padrão (só letras e dígitos, até 40 caracteres)",
             ),
         )
-    with fabrica() as sessao:
-        ultimo = ultimo_documento(sessao, numero, TipoDocumento.EDITAL)
-    if (
-        ultimo is not None
-        and ultimo.codigo == codigo
-        and not precisa_baixar(ultimo.status, ultimo.tentado_em, agora)
-    ):
-        return ultimo.status
 
     url = url_edital(codigo)
     relativo = PASTA_EDITAIS / f"{codigo}.pdf"

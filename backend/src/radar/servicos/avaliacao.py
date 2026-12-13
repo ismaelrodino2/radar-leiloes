@@ -102,7 +102,7 @@ def avaliar_com_estado(
         )
         guardado = editais.get(numero)
         edital = DadosEdital.de_json(guardado) if guardado is not None else None
-        if edital is not None and leilao_encerrado(edital, agora):
+        if edital is not None and numero not in fora and leilao_encerrado(edital, agora):
             resultado = replace(
                 resultado, informativos=(*resultado.informativos, Informativo.LEILAO_ENCERRADO)
             )

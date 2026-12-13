@@ -205,3 +205,24 @@ def test_documentos_imovel_desconhecido(
 
 def test_todo_informativo_tem_rotulo() -> None:
     assert set(ROTULO_INFORMATIVO) == set(Informativo)
+
+
+def test_documentos_erro_novo_ainda_mostra_as_datas_do_ultimo_baixado(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    dados = DadosEdital(datetime(2027, 1, 15, 10, 0, tzinfo=SP), None, None, "LEILOEIRO EXEMPLO")
+    _doc(fabrica, tipo=TipoDocumento.EDITAL, codigo="EL1", dados=dados.para_json())
+    _doc(
+        fabrica,
+        tipo=TipoDocumento.EDITAL,
+        codigo="EL2",
+        status=StatusDocumento.ERRO,
+        erro="PDF sem texto extraível",
+        tentado_em=datetime(2026, 12, 13, 15, 0, tzinfo=UTC),
+    )
+    _, saida = _documentos(url_teste)
+    assert "Edital EL2: erro" in saida
+    assert "Último edital baixado (EL1)" in saida
+    assert "1º leilão: 15/01/2027 10:00" in saida
+    assert "Leiloeiro: LEILOEIRO EXEMPLO" in saida

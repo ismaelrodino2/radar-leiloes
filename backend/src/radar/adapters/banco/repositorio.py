@@ -586,11 +586,16 @@ def ultimos_documentos(sessao: Session, tipo: TipoDocumento) -> dict[str, Regist
     return {m.numero: _registro(m) for m in modelos}
 
 
-def ultimo_documento(sessao: Session, numero: str, tipo: TipoDocumento) -> RegistroDocumento | None:
-    """A tentativa mais recente de um imóvel, para o tipo pedido."""
+def ultimo_documento(
+    sessao: Session, numero: str, tipo: TipoDocumento, so_baixado: bool = False
+) -> RegistroDocumento | None:
+    """A tentativa mais recente de um imóvel, para o tipo pedido (`so_baixado`: a última boa)."""
+    filtros = [DocumentoModelo.numero == numero, DocumentoModelo.tipo == tipo.value]
+    if so_baixado:
+        filtros.append(DocumentoModelo.status == StatusDocumento.BAIXADO.value)
     modelo = sessao.scalars(
         select(DocumentoModelo)
-        .where(DocumentoModelo.numero == numero, DocumentoModelo.tipo == tipo.value)
+        .where(*filtros)
         .order_by(DocumentoModelo.tentado_em.desc(), DocumentoModelo.id.desc())
         .limit(1)
     ).first()
@@ -598,21 +603,22 @@ def ultimo_documento(sessao: Session, numero: str, tipo: TipoDocumento) -> Regis
 
 
 def dados_dos_editais(sessao: Session) -> dict[str, dict[str, Any]]:
-    """Os dados lidos do último edital de cada imóvel, quando essa tentativa foi `baixado`.
+    """Os dados lidos do último edital `baixado` de cada imóvel.
+
+    Uma tentativa mais nova com `erro` ou `indisponivel` não apaga esses dados.
 
     Não traz o texto do edital, que é grande.
     """
     linhas = sessao.execute(
-        select(DocumentoModelo.numero, DocumentoModelo.status, DocumentoModelo.dados)
-        .where(DocumentoModelo.tipo == TipoDocumento.EDITAL.value)
+        select(DocumentoModelo.numero, DocumentoModelo.dados)
+        .where(
+            DocumentoModelo.tipo == TipoDocumento.EDITAL.value,
+            DocumentoModelo.status == StatusDocumento.BAIXADO.value,
+            DocumentoModelo.dados.is_not(None),
+        )
         .order_by(DocumentoModelo.tentado_em, DocumentoModelo.id)
     )
-    ultimos = {numero: (status, dados) for numero, status, dados in linhas}
-    return {
-        numero: dados
-        for numero, (status, dados) in ultimos.items()
-        if status == StatusDocumento.BAIXADO.value and dados is not None
-    }
+    return {numero: dados for numero, dados in linhas}
 
 
 def status_matriculas(sessao: Session) -> dict[str, StatusDocumento]:
