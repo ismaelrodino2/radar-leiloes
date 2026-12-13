@@ -10,16 +10,19 @@ from typing import Annotated, Any
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import (
     criar_anotacao,
+    evitar_lugar,
     gravar_configuracao,
     gravar_valor_mercado,
     ler_configuracao,
+    lugares_evitados,
     marcar_acompanhado,
     pedir_reverificacao,
+    remover_lugar_evitado,
 )
 from radar.adapters.download_caixa import criar_cliente
 from radar.api.esquemas import (
@@ -32,6 +35,8 @@ from radar.api.esquemas import (
     EnvioSaida,
     ImovelSaida,
     ItemFilaSaida,
+    LugarEvitadoEntrada,
+    LugarEvitadoSaida,
     PerfilEntrada,
     Saude,
     SimulacaoSaida,
@@ -48,9 +53,11 @@ from radar.api.montagem import (
 )
 from radar.core.configuracao import Configuracao
 from radar.core.estado import EstadoImovel
+from radar.core.localizacao import ParametrosLocalizacao
 from radar.core.notificacao import Notificador
 from radar.core.pagina import Link
 from radar.core.regras import aplicar_perfil
+from radar.core.regras_localizacao import LugarEvitado
 from radar.core.texto import normalizar_texto
 from radar.servicos.avaliacao import avaliar_ativos, avaliar_com_estado, detalhar_imovel
 from radar.servicos.documentos import baixar_edital, caminho_da_matricula
@@ -154,6 +161,17 @@ def _exigir_configuracao(sessao: Session) -> Configuracao:
     if configuracao is None:
         raise HTTPException(status_code=409, detail=MENSAGEM_SEM_CONFIGURACAO)
     return configuracao
+
+
+def _localizacao_gravada(sessao: Session) -> ParametrosLocalizacao:
+    atual = ler_configuracao(sessao)
+    return atual.localizacao if atual is not None else ParametrosLocalizacao()
+
+
+def _lugar(lugar: LugarEvitado) -> LugarEvitadoSaida:
+    return LugarEvitadoSaida(
+        id=lugar.id, cidade=lugar.cidade, bairro=lugar.bairro, criado_em=lugar.criado_em.isoformat()
+    )
 
 
 @contextmanager
@@ -283,8 +301,8 @@ def criar_app(
 
     @app.put("/configuracao", dependencies=[exigir_token])
     def gravar(corpo: ConfiguracaoEntrada) -> ConfiguracaoSaida:
-        nova = configuracao_de(corpo)
         with fabrica.begin() as sessao:
+            nova = configuracao_de(corpo, _localizacao_gravada(sessao))
             gravar_configuracao(sessao, nova, datetime.now(UTC))
         return montar_configuracao(nova)
 
@@ -301,11 +319,30 @@ def criar_app(
     def simular(corpo: ConfiguracaoEntrada) -> SimulacaoSaida:
         # Só lê: avalia os imóveis ativos com a configuração enviada e não grava nada.
         with fabrica() as sessao:
-            avaliacao = avaliar_ativos(sessao, configuracao_de(corpo))
+            avaliacao = avaliar_ativos(sessao, configuracao_de(corpo, _localizacao_gravada(sessao)))
         if avaliacao is None:
             return SimulacaoSaida(passam=0, total=0)
         passam = sum(1 for r in avaliacao.resultados if r.passou)
         return SimulacaoSaida(passam=passam, total=len(avaliacao.resultados))
+
+    @app.get("/lugares-evitados", dependencies=[exigir_token])
+    def listar_lugares() -> list[LugarEvitadoSaida]:
+        with fabrica() as sessao:
+            return [_lugar(lugar) for lugar in lugares_evitados(sessao)]
+
+    @app.post("/lugares-evitados", dependencies=[exigir_token])
+    def evitar(corpo: LugarEvitadoEntrada) -> LugarEvitadoSaida:
+        # "nunca mais este bairro/esta cidade": o mesmo lugar duas vezes devolve o que já existe.
+        with fabrica.begin() as sessao:
+            return _lugar(evitar_lugar(sessao, corpo.cidade, corpo.bairro, datetime.now(UTC)))
+
+    @app.delete("/lugares-evitados/{id_}", dependencies=[exigir_token], status_code=204)
+    def deixar_de_evitar(id_: int) -> Response:
+        # Serve de "desfazer" para o toast da página.
+        with fabrica.begin() as sessao:
+            if not remover_lugar_evitado(sessao, id_):
+                raise HTTPException(status_code=404, detail="lugar não está na lista")
+        return Response(status_code=204)
 
     @app.get("/documentos/{numero}/matricula", dependencies=[exigir_token])
     def matricula(numero: str) -> FileResponse:

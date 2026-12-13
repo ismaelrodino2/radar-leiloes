@@ -16,7 +16,10 @@ from radar.api.esquemas import (
     EditalSaida,
     HistoricoSaida,
     ImovelSaida,
+    LocalizacaoConfigSaida,
+    LocalizacaoSaida,
     MatriculaSaida,
+    ParcelaLocalizacaoSaida,
     ParcelaSaida,
     PreferenciasSaida,
     RedFlagSaida,
@@ -30,8 +33,11 @@ from radar.core.documentos import url_edital, url_matricula
 from radar.core.estado import EstadoImovel
 from radar.core.historico import RegistroHistorico
 from radar.core.imovel import Modalidade
+from radar.core.localizacao import ATRIBUICAO_MAPAS, TEXTO_PRECISAO, ParametrosLocalizacao
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Regra
+from radar.core.regras_localizacao import TEXTO_NAO_MEDIDO, link_google_maps
+from radar.core.resumo import AVISO_TRIAGEM
 from radar.servicos.avaliacao import DetalheImovel, ImovelAvaliado
 
 # Do que mais interessa para o que menos: quem foi verificado vem antes de quem só cabe no caixa,
@@ -98,6 +104,31 @@ def montar_item(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> ImovelSaida
         verificacao_antiga=item.verificacao_antiga,
         dados_mudaram=item.dados_mudaram,
         link=imovel.link,
+        nota_localizacao=resultado.localizacao.nota if resultado.localizacao else None,
+    )
+
+
+def _localizacao(item: ImovelAvaliado) -> LocalizacaoSaida:
+    avaliacao = item.resultado.localizacao
+    imovel = item.resultado.imovel
+    return LocalizacaoSaida(
+        nota=avaliacao.nota if avaliacao else None,
+        fraca=avaliacao.fraca if avaliacao else False,
+        parcial=avaliacao.parcial if avaliacao else False,
+        precisao=avaliacao.precisao.value if avaliacao else None,
+        texto_precisao=TEXTO_PRECISAO[avaliacao.precisao] if avaliacao else TEXTO_NAO_MEDIDO,
+        parcelas=[
+            ParcelaLocalizacaoSaida(
+                sinal=p.sinal.value,
+                faixa=p.faixa.value if p.faixa is not None else None,
+                pontos=p.pontos,
+                texto=p.texto,
+            )
+            for p in (avaliacao.parcelas if avaliacao else ())
+        ],
+        google_maps=link_google_maps(imovel),
+        atribuicao=ATRIBUICAO_MAPAS,
+        aviso=AVISO_TRIAGEM,
     )
 
 
@@ -194,6 +225,7 @@ def montar_detalhe(
         anotacoes=[_anotacao(a) for a in detalhe.anotacoes],
         valor_mercado=_texto_ou_none(item.valor_mercado),
         pode_verificar=item.pode_verificar,
+        localizacao=_localizacao(item),
     )
 
 
@@ -223,10 +255,15 @@ def montar_configuracao(configuracao: Configuracao) -> ConfiguracaoSaida:
             folga_caixa_percentual=texto_decimal(regras.folga_caixa_percentual),
             area_minima_m2=texto_decimal(regras.area_minima_m2),
         ),
+        localizacao=LocalizacaoConfigSaida(
+            limite=configuracao.localizacao.limite,
+            pontos={f.value: p for f, p in configuracao.localizacao.pontos.items()},
+        ),
     )
 
 
-def configuracao_de(entrada: ConfiguracaoEntrada) -> Configuracao:
+def configuracao_de(entrada: ConfiguracaoEntrada, atual: ParametrosLocalizacao) -> Configuracao:
+    """A configuração enviada; sem `localizacao` no corpo, vale `atual` (a gravada)."""
     pref, custos, regras = entrada.preferencias, entrada.custos, entrada.regras
     return Configuracao(
         preferencias=Preferencias(
@@ -250,5 +287,8 @@ def configuracao_de(entrada: ConfiguracaoEntrada) -> Configuracao:
             ligadas=frozenset(regras.ligadas),
             folga_caixa_percentual=regras.folga_caixa_percentual,
             area_minima_m2=regras.area_minima_m2,
+        ),
+        localizacao=(
+            entrada.localizacao.parametros() if entrada.localizacao is not None else atual
         ),
     )

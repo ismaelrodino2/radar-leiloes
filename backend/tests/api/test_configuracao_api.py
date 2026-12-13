@@ -51,7 +51,7 @@ def test_sem_configuracao_da_409_em_todas_as_rotas(fabrica: FabricaSessao) -> No
 def test_le_a_configuracao_no_formato_da_pagina(fabrica: FabricaSessao) -> None:
     _configurar(fabrica)
     cfg = _configuracao(_cliente(fabrica))
-    assert set(cfg) == {"preferencias", "custos", "regras"}
+    assert set(cfg) == {"preferencias", "custos", "regras", "localizacao"}
     assert set(cfg["regras"]) == {
         "perfil",
         "alterado",

@@ -12,7 +12,12 @@ from pydantic import (
     field_validator,
 )
 
-from radar.adapters.configuracao import ModeloCustos, ModeloPreferencias, ate_dois_decimais
+from radar.adapters.configuracao import (
+    ModeloCustos,
+    ModeloLocalizacao,
+    ModeloPreferencias,
+    ate_dois_decimais,
+)
 from radar.core.achados import Fonte, ResultadoRegra
 from radar.core.anotacoes import Ocupacao
 from radar.core.estado import EstadoImovel, StatusVisita
@@ -92,6 +97,8 @@ class ImovelSaida(BaseModel):
     verificacao_antiga: bool
     dados_mudaram: bool
     link: str
+    # A nota de localização (null sem medição ou com o endereço não achado no mapa).
+    nota_localizacao: int | None
 
 
 class ParcelaSaida(BaseModel):
@@ -143,6 +150,29 @@ class AnotacaoSaida(BaseModel):
     criada_em: str
 
 
+class ParcelaLocalizacaoSaida(BaseModel):
+    sinal: str
+    # null = sinal não verificado.
+    faixa: str | None
+    pontos: int
+    texto: str
+
+
+class LocalizacaoSaida(BaseModel):
+    """A nota aberta, sinal por sinal (spec da localização, 6.7). O link vale mesmo sem nota."""
+
+    nota: int | None
+    fraca: bool
+    parcial: bool
+    # null = ainda não medido.
+    precisao: str | None
+    texto_precisao: str
+    parcelas: list[ParcelaLocalizacaoSaida]
+    google_maps: str
+    atribuicao: str
+    aviso: str
+
+
 class DetalheImovelSaida(ImovelSaida):
     caixa: list[ParcelaSaida]
     historico: list[HistoricoSaida]
@@ -159,6 +189,7 @@ class DetalheImovelSaida(ImovelSaida):
     valor_mercado: str | None
     # A extensão visitaria o imóvel se pedisse "verificar de novo" (mesma regra da fila).
     pode_verificar: bool
+    localizacao: LocalizacaoSaida
 
 
 FUSO_LOCAL = ZoneInfo("America/Sao_Paulo")
@@ -186,6 +217,28 @@ class ConfiguracaoEntrada(BaseModel):
     preferencias: ModeloPreferencias
     custos: ModeloCustos
     regras: RegrasEntrada
+    # Sem ela (a extensão de antes do plano 12), valem os parâmetros gravados.
+    localizacao: ModeloLocalizacao | None = None
+
+
+_TextoDeLugar = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+
+
+class LugarEvitadoEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    cidade: _TextoDeLugar
+    # null = a cidade inteira.
+    bairro: _TextoDeLugar | None = None
+
+
+class LugarEvitadoSaida(BaseModel):
+    id: int
+    cidade: str
+    bairro: str | None
+    criado_em: str
 
 
 class PerfilEntrada(BaseModel):
@@ -252,7 +305,14 @@ class RegrasSaida(BaseModel):
     area_minima_m2: str
 
 
+class LocalizacaoConfigSaida(BaseModel):
+    limite: int
+    # Todas as faixas, com os pontos que valem hoje.
+    pontos: dict[str, int]
+
+
 class ConfiguracaoSaida(BaseModel):
     preferencias: PreferenciasSaida
     custos: CustosSaida
     regras: RegrasSaida
+    localizacao: LocalizacaoConfigSaida
