@@ -3,8 +3,12 @@ from typing import Any
 
 import pytest
 
+from radar.core import localizacao
 from radar.core.localizacao import (
+    AVISO_NOTA_PROVISORIA,
     PONTOS_PADRAO,
+    ROTULO_FAIXA,
+    ROTULO_SINAL,
     AvaliacaoLocalizacao,
     Faixa,
     Medicao,
@@ -17,6 +21,7 @@ from radar.core.localizacao import (
     SinaisLocalizacao,
     Sinal,
     avaliar_localizacao,
+    aviso_calibracao,
     conferir_calibracao,
 )
 
@@ -73,6 +78,26 @@ def test_renda_sem_dado_deixa_nota_parcial_e_nao_soma() -> None:
     a = avaliar_localizacao(Medicao(PrecisaoEndereco.RUA, Ponto(0, 0), sinais(renda_relativa=None)))
     assert a.parcial
     assert a.nota == -2
+    # A renda que falta pode tirar até 2 pontos (a pior faixa dela).
+    assert a.pior_nota == -4
+
+
+def test_nota_completa_tem_pior_nota_igual() -> None:
+    assert avaliar().pior_nota == avaliar().nota
+
+
+def test_pior_nota_usa_os_pontos_do_usuario_e_nunca_soma() -> None:
+    parametros = ParametrosLocalizacao(pontos={**PONTOS_PADRAO, Faixa.RENDA_MUITO_BAIXA: 0})
+    medicao = Medicao(PrecisaoEndereco.NUMERO, Ponto(0, 0), sinais(renda_relativa=None))
+    a = avaliar_localizacao(medicao, parametros)
+    # Renda: a pior faixa agora é a "baixa" (−1).
+    assert a.nota is not None
+    assert a.pior_nota == a.nota - 1
+    # Cidade que falta nunca tira ponto: a pior nota não sobe nem desce por ela.
+    sem_cidade = avaliar_localizacao(
+        Medicao(PrecisaoEndereco.NUMERO, Ponto(0, 0), sinais(cidade=None))
+    )
+    assert sem_cidade.pior_nota == sem_cidade.nota
     assert a.parcelas[1] == Parcela(
         Sinal.RENDA, None, 0, "Renda do setor: não verificado (sem dado publicado)"
     )
@@ -251,3 +276,33 @@ def test_calibracao_com_problemas() -> None:
         "Praça (bom, nota -2) não ficou acima de Beco (ruim, nota 0)",
         "Parque (bom, nota 0) não ficou acima de Beco (ruim, nota 0)",
     ]
+
+
+def test_aviso_de_nota_provisoria_so_com_nota() -> None:
+    assert AVISO_NOTA_PROVISORIA == "Nota provisória, ainda não calibrada."
+    assert aviso_calibracao(avaliar()) == AVISO_NOTA_PROVISORIA
+    assert aviso_calibracao(None) is None
+    nao_achado = avaliar_localizacao(Medicao(PrecisaoEndereco.NAO_ACHADO, None, None))
+    assert aviso_calibracao(nao_achado) is None
+
+
+def test_nota_calibrada_tira_o_aviso(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(localizacao, "NOTA_CALIBRADA", True)
+    assert aviso_calibracao(avaliar()) is None
+
+
+def test_toda_faixa_tem_rotulo_e_todo_sinal_tambem() -> None:
+    assert set(ROTULO_FAIXA) == set(Faixa)
+    assert set(ROTULO_SINAL) == set(Sinal)
+    assert ROTULO_SINAL[Sinal.COMERCIO] == "Comércio a pé"
+
+
+def test_rotulos_seguem_os_cortes() -> None:
+    assert ROTULO_FAIXA[Faixa.COMERCIO_MUITO] == "100 ou mais comércios a até 1 km"
+    assert ROTULO_FAIXA[Faixa.COMERCIO_BOM] == "30 a 99 comércios"
+    assert ROTULO_FAIXA[Faixa.COMERCIO_POUCO] == "1 a 9 comércios"
+    assert ROTULO_FAIXA[Faixa.VILA_ATE_100] == "vila a até 100 m"
+    assert ROTULO_FAIXA[Faixa.VILA_ATE_300] == "vila a até 300 m"
+    assert ROTULO_FAIXA[Faixa.RENDA_MUITO_ALTA] == "1,5 ou mais da mediana da cidade"
+    assert ROTULO_FAIXA[Faixa.RENDA_MEDIA] == "0,8 a 1,1 da mediana"
+    assert ROTULO_FAIXA[Faixa.RENDA_MUITO_BAIXA] == "menos de 0,5 da mediana"

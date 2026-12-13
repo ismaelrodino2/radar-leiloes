@@ -27,6 +27,18 @@ export function formatarPercentual(valor: string): string {
   return `${PERCENTUAL.format(Number(valor))}%`
 }
 
+/** Pontos da nota de localização com sinal: "+2", "0", "−3" (menos tipográfico, como no e-mail). */
+export function formatarPontos(pontos: number): string {
+  if (pontos > 0) return `+${pontos}`
+  if (pontos < 0) return `\u2212${-pontos}`
+  return "0"
+}
+
+/** Só o dia ("13/12/2026"), de uma data ou de uma data e hora ISO (no horário de Brasília). */
+export function formatarDia(iso: string): string {
+  return formatarData(iso).split(" ")[0] ?? iso
+}
+
 /** "2026-12-12" → "12/12/2026"; data e hora ISO → "01/02/2027 10:00", no horário de Brasília. */
 export function formatarData(iso: string): string {
   const soData = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)

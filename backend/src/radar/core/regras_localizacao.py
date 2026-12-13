@@ -11,6 +11,7 @@ from datetime import datetime
 from urllib.parse import quote
 
 from radar.core.achados import Achado, Fonte, ResultadoRegra
+from radar.core.edital import FUSO
 from radar.core.geocodificacao import chave_cidade
 from radar.core.imovel import Imovel
 from radar.core.localizacao import (
@@ -62,7 +63,8 @@ def achado_lugar_evitado(imovel: Imovel, lugares: Sequence[LugarEvitado]) -> Ach
     lugar = lugar_evitado_do_imovel(imovel, lugares)
     if lugar is None:
         return Achado(Regra.LUGAR_EVITADO, ResultadoRegra.PASSOU, Fonte.ANOTACAO)
-    data = f"{lugar.criado_em:%d/%m/%Y}"
+    # No horário de Brasília, a mesma data que a página mostra.
+    data = f"{lugar.criado_em.astimezone(FUSO):%d/%m/%Y}"
     nota = (
         f"cidade inteira, marcada em {data}"
         if lugar.bairro is None
@@ -83,6 +85,13 @@ def achado_localizacao(avaliacao: AvaliacaoLocalizacao | None, limite: int) -> A
         return achado(ResultadoRegra.NAO_VERIFICADO, "endereço não achado no mapa")
     nota = avaliacao.nota
     if nota > limite:
+        pior = avaliacao.pior_nota if avaliacao.pior_nota is not None else nota
+        if pior <= limite:
+            # Na dúvida, o radar mostra: nem passa nem reprova o que falta medir.
+            return achado(
+                ResultadoRegra.NAO_VERIFICADO,
+                f"nota {nota}, parcial: pode ficar fraca com o sinal que falta",
+            )
         sufixo = " (parcial)" if avaliacao.parcial else ""
         return achado(ResultadoRegra.PASSOU, f"nota {nota}{sufixo}")
     if avaliacao.parcial or avaliacao.precisao not in _PRECISAS:

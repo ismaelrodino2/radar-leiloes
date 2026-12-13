@@ -99,6 +99,9 @@ class ImovelSaida(BaseModel):
     link: str
     # A nota de localização (null sem medição ou com o endereço não achado no mapa).
     nota_localizacao: int | None
+    # Nota no limite ou abaixo (o vermelho da coluna) e nota ainda não calibrada.
+    localizacao_fraca: bool
+    nota_provisoria: bool
 
 
 class ParcelaSaida(BaseModel):
@@ -171,6 +174,8 @@ class LocalizacaoSaida(BaseModel):
     google_maps: str
     atribuicao: str
     aviso: str
+    # "Nota provisória, ainda não calibrada." enquanto a calibração não foi feita; null sem nota.
+    aviso_calibracao: str | None
 
 
 class DetalheImovelSaida(ImovelSaida):
@@ -209,6 +214,11 @@ class RegrasEntrada(BaseModel):
     area_minima_m2: Annotated[Decimal, Field(ge=0)]
 
 
+class LocalizacaoEntrada(ModeloLocalizacao):
+    # `faixas` vem de volta no corpo que a página recebeu do GET; é derivado, então é ignorado.
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+
 class ConfiguracaoEntrada(BaseModel):
     """Mesmas regras do TOML: os modelos de preferências e custos são os do adaptador."""
 
@@ -218,7 +228,7 @@ class ConfiguracaoEntrada(BaseModel):
     custos: ModeloCustos
     regras: RegrasEntrada
     # Sem ela (a extensão de antes do plano 12), valem os parâmetros gravados.
-    localizacao: ModeloLocalizacao | None = None
+    localizacao: LocalizacaoEntrada | None = None
 
 
 _TextoDeLugar = Annotated[
@@ -239,6 +249,8 @@ class LugarEvitadoSaida(BaseModel):
     cidade: str
     bairro: str | None
     criado_em: str
+    # Só o POST preenche: falso quando o lugar já estava na lista (a página não oferece desfazer).
+    novo: bool = False
 
 
 class PerfilEntrada(BaseModel):
@@ -305,10 +317,20 @@ class RegrasSaida(BaseModel):
     area_minima_m2: str
 
 
+class FaixaSaida(BaseModel):
+    faixa: str
+    sinal: str
+    rotulo_sinal: str
+    rotulo: str
+    padrao: int
+
+
 class LocalizacaoConfigSaida(BaseModel):
     limite: int
     # Todas as faixas, com os pontos que valem hoje.
     pontos: dict[str, int]
+    # Rótulos e pontos padrão, na ordem das faixas: a página não escreve corte nenhum.
+    faixas: list[FaixaSaida]
 
 
 class ConfiguracaoSaida(BaseModel):

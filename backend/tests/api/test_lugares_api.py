@@ -3,12 +3,14 @@
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import gravar_medicao
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.api.app import criar_app
+from radar.core import localizacao
 from radar.core.localizacao import (
     ATRIBUICAO_MAPAS,
     Faixa,
@@ -66,15 +68,17 @@ def test_evitar_duas_vezes_da_um_so(fabrica: FabricaSessao) -> None:
     )
     assert r1.status_code == 200, r1.text
     corpo = r1.json()
-    assert set(corpo) == {"id", "cidade", "bairro", "criado_em"}
+    assert set(corpo) == {"id", "cidade", "bairro", "criado_em", "novo"}
+    # "desfazer" só para o lugar novo: o DELETE do que já existia apagaria uma marcação antiga.
+    assert corpo["novo"] is True
     assert (corpo["cidade"], corpo["bairro"]) == ("Sant'Ana Inventada", "Vila São Tal")
     r2 = c.post(
         "/lugares-evitados",
         json={"cidade": " SANTANA INVENTADA ", "bairro": "VILA SAO TAL"},
         headers=AUTH,
     )
-    assert r2.json()["id"] == corpo["id"]
-    assert c.get("/lugares-evitados", headers=AUTH).json() == [corpo]
+    assert r2.json() == corpo | {"novo": False}
+    assert c.get("/lugares-evitados", headers=AUTH).json() == [corpo | {"novo": False}]
 
 
 def test_remover_e_remover_de_novo(fabrica: FabricaSessao) -> None:
@@ -127,8 +131,10 @@ def test_detalhe_sem_medicao(fabrica: FabricaSessao, tmp_path: Path) -> None:
         ),
         "atribuicao": ATRIBUICAO_MAPAS,
         "aviso": AVISO_TRIAGEM,
+        "aviso_calibracao": None,
     }
     assert detalhe["nota_localizacao"] is None
+    assert (detalhe["localizacao_fraca"], detalhe["nota_provisoria"]) == (False, False)
 
 
 def test_detalhe_e_lista_com_medicao(fabrica: FabricaSessao, tmp_path: Path) -> None:
@@ -150,9 +156,25 @@ def test_detalhe_e_lista_com_medicao(fabrica: FabricaSessao, tmp_path: Path) -> 
         "pontos": -2,
         "texto": "Vila a 80 m (IBGE 2022)",
     }
+    assert loc["aviso_calibracao"] == "Nota provisória, ainda não calibrada."
     [item] = c.get("/imoveis", headers=AUTH).json()
     assert item["nota_localizacao"] == -3
     assert item["alertas"] == ["localizacao_fraca"]
+    assert (item["localizacao_fraca"], item["nota_provisoria"]) == (True, True)
+
+
+def test_nota_calibrada_nao_e_provisoria(
+    fabrica: FabricaSessao, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(localizacao, "NOTA_CALIBRADA", True)
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    with fabrica.begin() as s:
+        gravar_medicao(s, NUMERO, MEDICAO_FRACA, HASH_LINHA_OK, "v1", AGORA)
+    c = _cliente(fabrica)
+    loc = c.get(f"/imoveis/{NUMERO}", headers=AUTH).json()["localizacao"]
+    assert loc["aviso_calibracao"] is None
+    [item] = c.get("/imoveis", headers=AUTH).json()
+    assert item["nota_provisoria"] is False
 
 
 # Parâmetros da nota em /configuracao
@@ -164,6 +186,35 @@ def test_configuracao_traz_a_localizacao(fabrica: FabricaSessao) -> None:
     assert loc["limite"] == -2
     assert set(loc["pontos"]) == {f.value for f in Faixa}
     assert loc["pontos"]["vila_dentro"] == -3
+    # Rótulos para as Configurações: a página não escreve corte nenhum.
+    assert [f["faixa"] for f in loc["faixas"]] == [f.value for f in Faixa]
+    assert loc["faixas"][0] == {
+        "faixa": "comercio_muito",
+        "sinal": "comercio",
+        "rotulo_sinal": "Comércio a pé",
+        "rotulo": "100 ou mais comércios a até 1 km",
+        "padrao": 2,
+    }
+
+
+def test_put_com_o_corpo_do_get_mantem_a_nota(fabrica: FabricaSessao) -> None:
+    _configurar(fabrica)
+    c = _cliente(fabrica)
+    cfg = _configuracao(c)
+    # A página manda de volta o que recebeu, com as faixas (derivadas: ignoradas).
+    r = c.put("/configuracao", json=cfg, headers=AUTH)
+    assert r.status_code == 200, r.text
+    assert r.json()["localizacao"] == cfg["localizacao"]
+
+
+def test_ponto_fora_do_intervalo_aponta_a_faixa(fabrica: FabricaSessao) -> None:
+    _configurar(fabrica)
+    c = _cliente(fabrica)
+    cfg = _configuracao(c)
+    cfg["localizacao"]["pontos"]["vila_dentro"] = 9
+    r = c.post("/configuracao/simular", json=cfg, headers=AUTH)
+    assert r.status_code == 422
+    assert [e["campo"] for e in r.json()["detail"]] == ["localizacao.pontos.vila_dentro"]
 
 
 def test_put_sem_localizacao_mantem_a_gravada(fabrica: FabricaSessao) -> None:

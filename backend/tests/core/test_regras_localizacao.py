@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -117,6 +118,24 @@ def test_acima_do_limite_parcial_diz_parcial() -> None:
     assert a.resultado is ResultadoRegra.PASSOU and a.nota == "nota 1 (parcial)"
 
 
+def test_parcial_que_pode_ficar_fraca_nao_passa() -> None:
+    # Nota 0 com a renda faltando: a pior faixa da renda (−2) a levaria ao limite.
+    avaliacao = replace(_avaliacao(0, NUMERO, parcial=True), pior_nota=-2)
+    a = achado_localizacao(avaliacao, -2)
+    assert a == Achado(
+        Regra.LOCALIZACAO_FRACA,
+        ResultadoRegra.NAO_VERIFICADO,
+        Fonte.MAPAS,
+        "nota 0, parcial: pode ficar fraca com o sinal que falta",
+    )
+
+
+def test_parcial_que_nunca_fica_fraca_passa() -> None:
+    avaliacao = replace(_avaliacao(1, NUMERO, parcial=True), pior_nota=-1)
+    a = achado_localizacao(avaliacao, -2)
+    assert a.resultado is ResultadoRegra.PASSOU and a.nota == "nota 1 (parcial)"
+
+
 def test_limite_vem_do_parametro() -> None:
     medicao = Medicao(
         NUMERO,
@@ -145,3 +164,11 @@ def test_link_do_google_maps() -> None:
 
 def test_texto_nao_medido() -> None:
     assert TEXTO_NAO_MEDIDO == "Localização ainda não medida."
+
+
+def test_data_da_marcacao_no_horario_de_brasilia() -> None:
+    # 01:00 UTC do dia 14 ainda é dia 13 em Brasília (a mesma data que a página mostra).
+    noite = datetime(2026, 12, 14, 1, 0, tzinfo=UTC)
+    lugares = [LugarEvitado(1, "Cidade Inventada", None, noite)]
+    a = achado_lugar_evitado(imovel(cidade="CIDADE INVENTADA"), lugares)
+    assert a.nota == "cidade inteira, marcada em 13/12/2026"

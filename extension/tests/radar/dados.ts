@@ -1,4 +1,10 @@
-import type { AchadoDetalhe, Configuracao, DetalheImovel, ItemImovel } from "../../src/radar/api"
+import type {
+  AchadoDetalhe,
+  Configuracao,
+  DetalheImovel,
+  ItemImovel,
+  LocalizacaoDetalhe,
+} from "../../src/radar/api"
 
 // Dados fictícios escritos à mão, no formato que a API devolve.
 
@@ -23,6 +29,43 @@ export const ITEM: ItemImovel = {
   verificacao_antiga: false,
   dados_mudaram: false,
   link: "https://venda-imoveis.caixa.gov.br/exemplo?n=1000000000001",
+  nota_localizacao: null,
+  localizacao_fraca: false,
+  nota_provisoria: false,
+}
+
+const ATRIBUICAO = "Mapas: © colaboradores do OpenStreetMap (ODbL); IBGE, Censo 2022; IPH/UFRGS (CC BY 4.0)."
+const AVISO = "Estudo e triagem, não assessoria jurídica nem financeira."
+
+/** Sem os mapas do IBGE: sem nota, mas com o link do Google Maps. */
+export const LOCALIZACAO_NAO_MEDIDA: LocalizacaoDetalhe = {
+  nota: null,
+  fraca: false,
+  parcial: false,
+  precisao: null,
+  texto_precisao: "Localização ainda não medida.",
+  parcelas: [],
+  google_maps: "https://www.google.com/maps/search/?api=1&query=RUA%20INVENTADA%2C%20N.%2010",
+  atribuicao: ATRIBUICAO,
+  aviso: AVISO,
+  aviso_calibracao: null,
+}
+
+/** O exemplo da spec: nota −3, fraca, medida pelo número (números inventados). */
+export const LOCALIZACAO_FRACA: LocalizacaoDetalhe = {
+  ...LOCALIZACAO_NAO_MEDIDA,
+  nota: -3,
+  fraca: true,
+  precisao: "numero",
+  texto_precisao: "Endereço achado pelo número.",
+  parcelas: [
+    { sinal: "comercio", faixa: "comercio_bom", pontos: 1, texto: "42 comércios a até 1 km (OpenStreetMap)" },
+    { sinal: "vila", faixa: "vila_ate_100", pontos: -2, texto: "Vila a 80 m (IBGE 2022)" },
+    { sinal: "enchente", faixa: "enchente_dentro", pontos: -1, texto: "Alagou em maio de 2024 (IPH/UFRGS)" },
+    { sinal: "renda", faixa: "renda_baixa", pontos: -1, texto: "Renda do setor: 0,7 da mediana da cidade (IBGE 2022)" },
+    { sinal: "setor", faixa: "setor_urbano", pontos: 0, texto: "Setor urbano (IBGE 2022)" },
+  ],
+  aviso_calibracao: "Nota provisória, ainda não calibrada.",
 }
 
 export const ITEM_FOLGA: ItemImovel = {
@@ -97,6 +140,7 @@ export const DETALHE: DetalheImovel = {
   ],
   valor_mercado: null,
   pode_verificar: true,
+  localizacao: LOCALIZACAO_NAO_MEDIDA,
 }
 
 /** A matrícula lida por IA não achou o trecho no texto: fica "não verificado", ao lado da página. */
@@ -139,6 +183,22 @@ export const CONFIG: Configuracao = {
     ligadas: ["gravame", "ocupado"],
     folga_caixa_percentual: "0.00",
     area_minima_m2: "30.00",
+  },
+  // Três faixas bastam para a tela; a API manda todas.
+  localizacao: {
+    limite: -2,
+    pontos: { vila_dentro: -3, vila_longe: 0, enchente_dentro: -1 },
+    faixas: [
+      { faixa: "vila_dentro", sinal: "vila", rotulo_sinal: "Vila", rotulo: "dentro de vila", padrao: -3 },
+      { faixa: "vila_longe", sinal: "vila", rotulo_sinal: "Vila", rotulo: "vila mais longe", padrao: 0 },
+      {
+        faixa: "enchente_dentro",
+        sinal: "enchente",
+        rotulo_sinal: "Enchente de 2024",
+        rotulo: "alagou em 2024",
+        padrao: -1,
+      },
+    ],
   },
 }
 

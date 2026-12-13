@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { ErroApi } from "../../api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -7,8 +7,9 @@ import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { BotaoEmail } from "../BotaoEmail"
-import type { ApiPagina, DetalheImovel, Edital, ErroCampo, Ocupacao } from "../api"
+import type { ApiPagina, DetalheImovel, Edital, ErroCampo, LugarEvitado, Ocupacao } from "../api"
 import {
+  type AcaoDoToast,
   Carregando,
   Desconto,
   errosDoCampo,
@@ -21,10 +22,12 @@ import {
   Secao,
   SeloEstado,
   Sobra,
+  Toast,
 } from "../componentes"
 import {
   avisoDaFonte,
   formatarData,
+  formatarDia,
   formatarPercentual,
   formatarReais,
   linkSeguro,
@@ -37,12 +40,26 @@ import {
 import { dinheiroParaEditar, lerDinheiro } from "../dinheiro"
 import { hashDe } from "../rotas"
 import { Erro } from "./Erro"
+import { Localizacao } from "./Localizacao"
 
 interface Props {
   numero: string
   api: ApiPagina
   /** Data de hoje no formato ISO; os testes fixam. */
   hoje?: string
+  /** Quanto tempo o toast do "nunca mais" fica na tela. */
+  duracaoToastMs?: number
+}
+
+interface AvisoToast {
+  texto: string
+  acao?: AcaoDoToast
+  /** Muda a cada aviso, para o toast recomeçar a contagem. */
+  chave: number
+}
+
+function nomeDoLugar(lugar: LugarEvitado): string {
+  return lugar.bairro === null ? `Cidade ${lugar.cidade} inteira` : `Bairro ${lugar.bairro} de ${lugar.cidade}`
 }
 
 const STATUS_MATRICULA: Record<string, string> = {
@@ -222,10 +239,18 @@ function NovaAnotacao({
   )
 }
 
-export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
+export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000 }: Props) {
   const [d, setD] = useState<DetalheImovel | null>(null)
   const [erro, setErro] = useState<unknown>(null)
   const [aviso, setAviso] = useState("")
+  const [toast, setToast] = useState<AvisoToast | null>(null)
+  // Um "nunca mais" ou "desfazer" por vez: o clique duplo não grava duas vezes nem troca o toast.
+  const gravandoLugar = useRef(false)
+  const [lugarOcupado, setLugarOcupado] = useState(false)
+
+  function mostrar(texto: string, acao?: AcaoDoToast) {
+    setToast((t) => ({ texto, acao, chave: (t?.chave ?? 0) + 1 }))
+  }
 
   useEffect(() => {
     let valendo = true
@@ -256,6 +281,64 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
 
   const fotos = d.fotos.map(linkSeguro).filter((f): f is string => f !== null)
   const vermelhas = new Set(d.red_flags.map((r) => r.regra))
+
+  /** Roda uma escrita da lista "nunca mais", uma por vez. */
+  async function umaPorVez(escrita: () => Promise<void>) {
+    if (gravandoLugar.current) return
+    gravandoLugar.current = true
+    setLugarOcupado(true)
+    try {
+      await escrita()
+    } finally {
+      gravandoLugar.current = false
+      setLugarOcupado(false)
+    }
+  }
+
+  /** Lê o detalhe de novo (o estado muda na hora); a falha não esconde o que já foi gravado. */
+  async function reler() {
+    try {
+      setD(await api.detalhar(numero))
+    } catch (e) {
+      setAviso(mensagemDe(e))
+    }
+  }
+
+  /** "nunca mais": grava, avisa no toast e lê o detalhe de novo. */
+  function evitar(cidade: string, bairro: string | null) {
+    return umaPorVez(async () => {
+      let lugar: LugarEvitado
+      try {
+        lugar = await api.evitarLugar(cidade, bairro)
+      } catch (e) {
+        mostrar(mensagemDe(e))
+        return
+      }
+      if (lugar.novo) {
+        mostrar(`${nomeDoLugar(lugar)} na lista "nunca mais".`, {
+          rotulo: "desfazer",
+          aoClicar: () => void desfazer(lugar.id),
+        })
+      } else {
+        // O DELETE apagaria uma marcação antiga: sem "desfazer".
+        mostrar(`${nomeDoLugar(lugar)} já estava na lista desde ${formatarDia(lugar.criado_em)}.`)
+      }
+      await reler()
+    })
+  }
+
+  function desfazer(id: number) {
+    return umaPorVez(async () => {
+      try {
+        await api.removerLugarEvitado(id)
+      } catch (e) {
+        mostrar(mensagemDe(e))
+        return
+      }
+      mostrar("Desfeito.")
+      await reler()
+    })
+  }
 
   async function abrirMatricula() {
     try {
@@ -345,6 +428,12 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
             </ul>
           </Secao>
         )}
+        <Localizacao
+          localizacao={d.localizacao}
+          bairro={d.bairro}
+          ocupado={lugarOcupado}
+          aoEvitar={(b) => void evitar(d.cidade, b)}
+        />
         {d.motivos.length > 0 && (
           <Secao titulo="Por que não passou no funil">
             <ul className="list-disc pl-5 text-sm">
@@ -541,6 +630,15 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
           />
         </div>
       </Secao>
+      {toast && (
+        <Toast
+          key={toast.chave}
+          texto={toast.texto}
+          acao={toast.acao}
+          duracaoMs={duracaoToastMs}
+          aoFechar={() => setToast(null)}
+        />
+      )}
     </div>
   )
 }
