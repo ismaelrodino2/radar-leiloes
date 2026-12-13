@@ -44,6 +44,8 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 
 - A nota de localização (spec `2026-12-13-localizacao-design.md`) é só número: o `core` (`localizacao.py`, `geocodificacao.py`) recebe o que foi medido nos mapas e calcula faixas e nota; nada de IA. Sinal sem mapa carregado é "não verificado", nunca zero. Os mapas ficam no schema `mapas` (sem modelo SQLAlchemy; SQL em `adapters/mapas/`), e a conversão de gpkg, shp e pbf roda no container do GDAL (`RADAR_GDAL_COMANDO`), nunca num `.exe` do Windows. Testes usam o mapa inventado de `backend/tests/mapas_exemplo.py`.
 
+- As regras de localização (plano 12) rodam na etapa 1: `lugar_evitado` (ligada em todos os perfis) lê a lista "nunca mais", que fica só no banco (`lugares_evitados`, migração 0012; rotas `GET`/`POST /lugares-evitados` e `DELETE /lugares-evitados/{id}`), nunca no TOML; `localizacao_fraca` (desligada em todos os perfis) só dá "achou" com nota completa e endereço achado pelo número ou pelo número vizinho. O limite e os pontos da nota vêm da tabela opcional `[localizacao]` do `preferencias.toml` e de `localizacao` em `/configuracao` (sem o campo, vale o gravado).
+
 - O HTML de detalhe da Caixa vem em encoding latino. Decodifique explicitamente em vez de assumir UTF-8.
 - A matrícula em PDF da Caixa é escaneada, só imagem. Extrair o texto direto devolve vazio, então use OCR (Tesseract em português).
 - O CSV real da Caixa começa com uma linha em branco antes do título (o leitor já trata isso).
