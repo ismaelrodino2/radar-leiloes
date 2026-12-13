@@ -42,6 +42,50 @@ cd C:\Users\User\radar-leiloes\.claude\worktrees\feat-plan-2-database-history-a3
   5. Em Configurações, ponha caixa `30.000` (ou `30.000,00`) **sem salvar**: ao lado aparece "R$ 30.000,00", o contador muda, a lista não.
   - Eu já conferi a API com os seus dados reais (lista, detalhe, simulação e token). Falta ver a tela.
 
+## Plano 8 (e-mail)
+
+Eu não pude testar estas três coisas à noite (não tenho navegador de verdade, e-mail de verdade nem o Agendador). Faça na ordem.
+
+- [ ] **a) Testar o link `radar.localhost`.**
+  1. Gere o build e recarregue a extensão:
+     ```powershell
+     cd extension; npm run build; cd ..
+     ```
+     Depois abra `chrome://extensions`, ache "Radar" e clique na setinha redonda de recarregar.
+  2. Numa aba nova do Chrome, digite `http://radar.localhost/` e dê Enter.
+  - Esperado: abre a página do Radar (a lista de imóveis).
+  - Se não abrir: me avise que falhou, que eu faço a troca. A troca é tirar a regra (`extension/public/regras.json`) e a permissão do manifesto, e deixar `RADAR_LINK_RADAR=` vazio no `.env`. Daí o e-mail só diz "clique no ícone do Radar no Chrome".
+- [ ] **b) Configurar o e-mail de verdade (SMTP) e mandar um teste.**
+  1. Crie uma "senha de app". É uma senha só para o radar, diferente da sua senha normal. No Gmail: entre na sua conta Google, ligue a "verificação em duas etapas" e procure "Senhas de app"; crie uma chamada "radar" e copie as 16 letras. No Outlook: em "Segurança" da conta Microsoft, ligue a verificação em duas etapas e crie uma "senha de app".
+  2. No `.env` (copie as linhas de `.env.example`), preencha, por exemplo para o Gmail:
+     ```
+     RADAR_NOTIFICADOR=smtp
+     RADAR_SMTP_HOST=smtp.gmail.com
+     RADAR_SMTP_PORTA=587
+     RADAR_SMTP_USUARIO=seu-email@gmail.com
+     RADAR_SMTP_SENHA=a-senha-de-app
+     RADAR_EMAIL_REMETENTE=seu-email@gmail.com
+     RADAR_EMAIL_DESTINATARIO=seu-email@gmail.com
+     ```
+     No Outlook o servidor é `smtp-mail.outlook.com`, porta 587.
+  3. Mande o teste:
+     ```powershell
+     cd backend; uv run python -m radar email teste
+     ```
+  - Esperado: o e-mail chega na caixa de entrada, e também aparece no celular. Confira se os links da Caixa abrem.
+  - Se falhar: o comando diz o erro (sem mostrar a senha). Rode `uv run python -m radar envios` para ver o registro. Erro de senha quase sempre é senha de app errada ou a verificação em duas etapas desligada.
+- [ ] **c) Agendar o envio das 07:00.** Na raiz da worktree:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File backend\scripts\agendar-email.ps1
+  ```
+  No dia seguinte, confira:
+  ```powershell
+  cd backend; uv run python -m radar envios
+  ```
+  - Esperado: um envio perto das 07:00, com ok. O PC precisa estar ligado e você logado.
+  - Se não aparecer: abra o "Agendador de Tarefas" do Windows e veja o resultado da tarefa do radar.
+- **d) Enquanto o SMTP não estiver configurado**, o radar não manda nada: cada e-mail vira um arquivo `.eml` em `dados/emails/`. Dá para abrir com duplo clique (Outlook) ou arrastando para o navegador. Para ver um agora: `cd backend; uv run python -m radar email diario`.
+
 ## Planos anteriores (ainda abertas)
 
 - [ ] Aprovar o servidor MCP numa sessão nova aberta na pasta da worktree (plano 4).
