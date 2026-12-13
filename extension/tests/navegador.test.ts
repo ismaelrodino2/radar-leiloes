@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { criarNavegadorChrome } from "../src/navegador"
+import { comWorkerAcordado, criarNavegadorChrome, fecharAbasEsquecidas } from "../src/navegador"
 import { carregou, leituraSemScript } from "../src/leitura"
 import { TempoEsgotado } from "../src/tipos"
 
@@ -100,5 +100,93 @@ describe("criarNavegadorChrome", () => {
     })
     await expect(criarNavegadorChrome().lerPagina(CAIXA, 1000)).rejects.toThrow("Cannot access")
     expect(chamadas.remove).toEqual([7])
+  })
+})
+
+describe("comWorkerAcordado", () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  function montarRuntime() {
+    const chamadas = { platformInfo: 0 }
+    vi.stubGlobal("chrome", {
+      runtime: {
+        getPlatformInfo: async () => {
+          chamadas.platformInfo += 1
+          return { os: "win" }
+        },
+      },
+    })
+    return chamadas
+  }
+
+  it("chama a API do Chrome a cada 20 s enquanto a rodada roda, e para no fim", async () => {
+    const chamadas = montarRuntime()
+    let terminar: (v: string) => void = () => undefined
+    const promessa = comWorkerAcordado(() => new Promise<string>((r) => (terminar = r)))
+    await vi.advanceTimersByTimeAsync(45_000)
+    expect(chamadas.platformInfo).toBe(2)
+    terminar("fim")
+    expect(await promessa).toBe("fim")
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(chamadas.platformInfo).toBe(2)
+  })
+
+  it("para também quando a rodada falha", async () => {
+    const chamadas = montarRuntime()
+    const promessa = comWorkerAcordado(async () => {
+      await new Promise((r) => setTimeout(r, 25_000))
+      throw new Error("falhou")
+    })
+    const checagem = expect(promessa).rejects.toThrow("falhou")
+    await vi.advanceTimersByTimeAsync(25_000)
+    await checagem
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(chamadas.platformInfo).toBe(1)
+  })
+})
+
+describe("fecharAbasEsquecidas", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("fecha só as abas da Caixa do grupo Radar", async () => {
+    const removidas: number[][] = []
+    const abasPorGrupo: Record<number, { id?: number; url?: string; pendingUrl?: string }[]> = {
+      5: [
+        { id: 1, url: CAIXA },
+        { id: 2, url: "https://exemplo.com/" },
+        { id: 3, url: "", pendingUrl: CAIXA },
+        { url: CAIXA },
+      ],
+    }
+    const consultas: unknown[] = []
+    vi.stubGlobal("chrome", {
+      tabGroups: {
+        query: async (filtro: unknown) => {
+          consultas.push(filtro)
+          return [{ id: 5 }]
+        },
+      },
+      tabs: {
+        query: async ({ groupId }: { groupId: number }) => abasPorGrupo[groupId] ?? [],
+        remove: async (ids: number[]) => void removidas.push(ids),
+      },
+    })
+    expect(await fecharAbasEsquecidas()).toBe(2)
+    expect(consultas).toEqual([{ title: "Radar" }])
+    expect(removidas).toEqual([[1, 3]])
+  })
+
+  it("sem grupo Radar, não fecha nada", async () => {
+    const removidas: number[][] = []
+    vi.stubGlobal("chrome", {
+      tabGroups: { query: async () => [] },
+      tabs: { query: async () => [], remove: async (ids: number[]) => void removidas.push(ids) },
+    })
+    expect(await fecharAbasEsquecidas()).toBe(0)
+    expect(removidas).toEqual([])
   })
 })
