@@ -22,7 +22,7 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 - Os testes de banco precisam de `docker compose up -d` (na raiz) e de `RADAR_DATABASE_URL_TESTE` no `.env`; sem ela, são pulados.
 - `pre-commit`: ruff (`--fix`) e `ruff format` nos arquivos de `backend/` a cada commit. Instale uma vez, na raiz: `uv run --project backend python -m pre_commit install` (neste PC o `pre-commit.exe` é bloqueado, então use `python -m pre_commit`).
 - CI: `.github/workflows/backend.yml` roda ruff, format, mypy e pytest (com Postgres de serviço) a cada push e pull request.
-- Extensão do Chrome (rodar em `extension/`; precisa do Node.js): `npm ci`, `npm test`, `npm run typecheck`, `npm run lint` e `npm run build` (gera `dist/`, que se carrega no Chrome em modo desenvolvedor; veja `extension/README.md`). A API que ela consulta sobe com `uv run python -m radar api` (ou `docker compose --profile api up -d --build`).
+- Extensão do Chrome (rodar em `extension/`; precisa do Node.js): `npm ci`, `npm test`, `npm run typecheck`, `npm run lint` e `npm run build` (gera `dist/`, que se carrega no Chrome em modo desenvolvedor; veja `extension/README.md`). A API que ela consulta sobe com `uv run python -m radar api` (ou `docker compose --profile api up -d --build`). Os mesmos comandos cobrem a página do Radar (`radar.html`, em `extension/src/radar/`).
 - TODO, porque ainda não existe: frontend (Next.js com TypeScript). Os comandos reais serão confirmados quando existir.
 
 ## Convenções que diferem do padrão
@@ -34,6 +34,8 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 - LangChain só na camada de modelo, atrás da interface `DocumentAnalyzer`. Nenhum outro módulo importa LangChain.
 - Coleta com `httpx` mais um parser de HTML, sempre com rate limit e User-Agent identificável. Playwright só quando o site exigir.
 - O MCP só lê: `radar.mcp` não grava, não coleta e não importa `cli`, `servicos.coleta` nem `download_caixa`; a sessão do banco dele é só leitura. Nada no `stdout` além do protocolo.
+- A página do Radar usa shadcn/ui no tema neutro. Vermelho só para risco: red flag, alerta e "cabe só pela folga".
+- A página não calcula regra de negócio: mostra o que a API devolve. Dinheiro chega como texto e é só formatado.
 - A notificação fica atrás de uma interface trocável. WhatsApp só pela API oficial da Meta, nunca Telegram.
 
 ## Armadilhas conhecidas
