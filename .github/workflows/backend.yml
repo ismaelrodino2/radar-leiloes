@@ -12,7 +12,7 @@ jobs:
         working-directory: backend
     services:
       postgres:
-        image: postgres:18
+        image: postgis/postgis:18-3.6
         env:
           POSTGRES_USER: radar
           POSTGRES_PASSWORD: radar-ci

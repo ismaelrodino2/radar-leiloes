@@ -22,6 +22,13 @@ class Base(DeclarativeBase):
     pass
 
 
+def incluir_objeto(
+    objeto: object, nome: str | None, tipo: str, refletido: bool, comparado: object
+) -> bool:
+    """Para o Alembic: a tabela `spatial_ref_sys` é do PostGIS, não do radar."""
+    return not (tipo == "table" and nome == "spatial_ref_sys")
+
+
 class VersaoCsvModelo(Base):
     __tablename__ = "versoes_csv"
 
@@ -212,3 +219,28 @@ class EnvioModelo(Base):
     historico_ate: Mapped[int | None] = mapped_column(Integer)
     # Lista de [número, regra].
     red_flags: Mapped[list[list[str]] | None] = mapped_column(JSON)
+
+
+class MedicaoLocalizacaoModelo(Base):
+    """Os números de localização medidos nos mapas para um imóvel (a nota sai no `core`).
+
+    Coluna nula é sinal "não verificado". `versao_mapas` diz com que carga dos mapas foi medido.
+    """
+
+    __tablename__ = "medicoes_localizacao"
+
+    numero: Mapped[str] = mapped_column(ForeignKey("imoveis.numero"), primary_key=True)
+    endereco_hash: Mapped[str] = mapped_column(String(64))
+    precisao: Mapped[str] = mapped_column(String(20))
+    lon: Mapped[float | None] = mapped_column(Float)
+    lat: Mapped[float | None] = mapped_column(Float)
+    comercio: Mapped[int | None] = mapped_column(Integer)
+    renda_relativa: Mapped[Decimal | None] = mapped_column(Numeric(6, 3))
+    distancia_vila_m: Mapped[int | None] = mapped_column(Integer)
+    enchente: Mapped[bool | None] = mapped_column(Boolean)
+    urbano: Mapped[bool | None] = mapped_column(Boolean)
+    cidade_crescimento_pp: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    cidade_uso_ocasional_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    cidade_renda_relativa: Mapped[Decimal | None] = mapped_column(Numeric(6, 3))
+    versao_mapas: Mapped[str] = mapped_column(String(40))
+    medido_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))

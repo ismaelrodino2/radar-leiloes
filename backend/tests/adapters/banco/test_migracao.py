@@ -1,16 +1,23 @@
+from typing import Any
+
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
-from sqlalchemy import Engine, inspect
+from sqlalchemy import Connection, Engine, inspect, text
 
-from radar.adapters.banco.modelos import Base
+from radar.adapters.banco.modelos import Base, incluir_objeto
 from tests.conftest import ALEMBIC_INI
+
+
+def _diferencas(conexao: Connection) -> list[Any]:
+    contexto = MigrationContext.configure(conexao, opts={"include_object": incluir_objeto})
+    return list(compare_metadata(contexto, Base.metadata))
 
 
 def test_migracao_bate_com_os_modelos(engine: Engine) -> None:
     with engine.connect() as conexao:
-        assert compare_metadata(MigrationContext.configure(conexao), Base.metadata) == []
+        assert _diferencas(conexao) == []
 
 
 def test_tabelas_existem(engine: Engine) -> None:
@@ -33,7 +40,7 @@ def test_migracao_0004_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None
     finally:
         command.upgrade(configuracao, "head")
     with engine.connect() as conexao:
-        assert compare_metadata(MigrationContext.configure(conexao), Base.metadata) == []
+        assert _diferencas(conexao) == []
 
 
 def test_migracao_0008_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None:
@@ -66,7 +73,7 @@ def test_migracao_0009_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None
     finally:
         command.upgrade(configuracao, "head")
     with engine.connect() as conexao:
-        assert compare_metadata(MigrationContext.configure(conexao), Base.metadata) == []
+        assert _diferencas(conexao) == []
 
 
 def test_migracao_0010_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None:
@@ -83,4 +90,39 @@ def test_migracao_0010_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None
     finally:
         command.upgrade(configuracao, "head")
     with engine.connect() as conexao:
-        assert compare_metadata(MigrationContext.configure(conexao), Base.metadata) == []
+        assert _diferencas(conexao) == []
+
+
+TABELAS_MAPAS = {
+    "fontes",
+    "referencias",
+    "municipios",
+    "setores",
+    "favelas",
+    "enchente",
+    "enchente_cobertura",
+    "comercio",
+    "enderecos",
+}
+
+
+def test_migracao_0011_cria_schema_mapas(engine: Engine) -> None:
+    assert set(inspect(engine).get_table_names(schema="mapas")) >= TABELAS_MAPAS
+    assert "medicoes_localizacao" in inspect(engine).get_table_names()
+    with engine.connect() as conexao:
+        assert conexao.execute(text("SELECT ST_SRID(ST_MakePoint(0, 0)::geometry)")).scalar() == 0
+
+
+def test_migracao_0011_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    try:
+        command.downgrade(configuracao, "0010")
+        assert "medicoes_localizacao" not in inspect(engine).get_table_names()
+        assert "mapas" not in inspect(engine).get_schema_names()
+        command.upgrade(configuracao, "head")
+        assert set(inspect(engine).get_table_names(schema="mapas")) >= TABELAS_MAPAS
+    finally:
+        command.upgrade(configuracao, "head")
+    with engine.connect() as conexao:
+        assert _diferencas(conexao) == []
