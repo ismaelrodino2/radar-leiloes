@@ -1,5 +1,6 @@
-"""Baixa as matrículas dos imóveis que passam na etapa 1 e guarda cada tentativa."""
+"""Baixa matrículas (dos imóveis que passam na etapa 1) e editais (de quem a extensão visitou)."""
 
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -13,21 +14,28 @@ from radar.adapters.banco.repositorio import (
     gravar_documento,
     imoveis_ativos,
     ler_configuracao,
+    ultimo_documento,
     ultimos_documentos,
 )
 from radar.adapters.documentos_caixa import DocumentoIndisponivel, baixar_pdf
 from radar.adapters.download_caixa import ErroDownload
+from radar.adapters.pdf_texto import PdfIlegivel, extrair_texto_pdf
 from radar.core.documentos import (
     RegistroDocumento,
     StatusDocumento,
     TipoDocumento,
     precisa_baixar,
+    url_edital,
     url_matricula,
 )
+from radar.core.edital import ler_edital
 from radar.core.funil import aplicar_etapa1
 from radar.core.imovel import Imovel
 
 PASTA_MATRICULAS = Path("caixa") / "matriculas"
+PASTA_EDITAIS = Path("caixa") / "editais"
+# O código sai de um link da página e vira nome de arquivo e parte da URL: só letras e dígitos.
+_CODIGO_EDITAL = re.compile(r"[A-Za-z0-9]{1,40}")
 
 
 @dataclass(frozen=True)
@@ -117,3 +125,78 @@ def baixar_matriculas_pendentes(
             gravar_documento(sessao, registro)
     tentados = baixados + indisponiveis + erros
     return ResumoDocumentos(baixados, indisponiveis, erros, len(fila) - tentados, parou)
+
+
+def baixar_edital(
+    fabrica: sessionmaker[Session],
+    cliente: httpx.Client,
+    dados_dir: Path,
+    numero: str,
+    codigo: str,
+    agora: datetime,
+) -> StatusDocumento:
+    """Baixa o edital de `codigo`, lê o texto e as datas e guarda a tentativa.
+
+    Se a última tentativa do imóvel foi para o mesmo código e não precisa de nova tentativa
+    (baixado, ou erro/indisponível recente), não faz pedido e devolve o status que já existe.
+    Código fora do padrão não gera pedido. Toda falha vira uma linha `erro`: nunca levanta.
+    """
+    if _CODIGO_EDITAL.fullmatch(codigo) is None:
+        return _gravar_edital(
+            fabrica,
+            RegistroDocumento(
+                numero=numero,
+                tipo=TipoDocumento.EDITAL,
+                url="",
+                status=StatusDocumento.ERRO,
+                tentado_em=agora,
+                erro="código do edital fora do padrão (só letras e dígitos, até 40 caracteres)",
+            ),
+        )
+    with fabrica() as sessao:
+        ultimo = ultimo_documento(sessao, numero, TipoDocumento.EDITAL)
+    if (
+        ultimo is not None
+        and ultimo.codigo == codigo
+        and not precisa_baixar(ultimo.status, ultimo.tentado_em, agora)
+    ):
+        return ultimo.status
+
+    url = url_edital(codigo)
+    relativo = PASTA_EDITAIS / f"{codigo}.pdf"
+    base = RegistroDocumento(
+        numero=numero,
+        tipo=TipoDocumento.EDITAL,
+        url=url,
+        status=StatusDocumento.BAIXADO,
+        tentado_em=agora,
+        codigo=codigo,
+    )
+    try:
+        tamanho = baixar_pdf(cliente, url, dados_dir / relativo)
+    except DocumentoIndisponivel:
+        registro = replace(base, status=StatusDocumento.INDISPONIVEL, status_http=404)
+    except ErroDownload as erro:
+        registro = replace(
+            base, status=StatusDocumento.ERRO, status_http=erro.status_http, erro=str(erro)
+        )
+    else:
+        registro = replace(base, status_http=200, arquivo=relativo.as_posix(), tamanho=tamanho)
+        try:
+            texto = extrair_texto_pdf(dados_dir / relativo)
+        except PdfIlegivel as erro:
+            registro = replace(registro, status=StatusDocumento.ERRO, erro=str(erro))
+        else:
+            registro = replace(
+                registro,
+                # O Postgres não aceita o caractere NUL em texto.
+                texto=texto.replace("\x00", ""),
+                dados=ler_edital(texto).para_json(),
+            )
+    return _gravar_edital(fabrica, registro)
+
+
+def _gravar_edital(fabrica: sessionmaker[Session], registro: RegistroDocumento) -> StatusDocumento:
+    with fabrica.begin() as sessao:
+        gravar_documento(sessao, registro)
+    return registro.status

@@ -1,10 +1,11 @@
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from sqlalchemy.orm import Session
 
 from radar.adapters.banco.repositorio import (
+    dados_dos_editais,
     imoveis_ativos,
     imoveis_fora_da_lista,
     status_matriculas,
@@ -12,8 +13,10 @@ from radar.adapters.banco.repositorio import (
     ultimas_mudancas,
     ultimas_verificacoes,
 )
-from radar.core.achados import Achado
+from radar.core.achados import Achado, Informativo
 from radar.core.configuracao import Configuracao
+from radar.core.documentos import StatusDocumento
+from radar.core.edital import DadosEdital, leilao_encerrado
 from radar.core.estado import EstadoImovel, StatusVisita, Verificacao, decidir_estado
 from radar.core.fila import verificacao_antiga
 from radar.core.funil import ResultadoEtapa1, aplicar_etapa1
@@ -50,6 +53,9 @@ class ImovelAvaliado:
     # O CSV mudou depois da leitura `ok`: o imóvel voltou para a fila, e o estado ainda é o da
     # página velha.
     dados_mudaram: bool = False
+    # Último download da matrícula (None: nunca tentado) e dados lidos do edital baixado.
+    status_matricula: StatusDocumento | None = None
+    edital: DadosEdital | None = None
 
     @property
     def achados_da_visita(self) -> tuple[Achado, ...]:
@@ -72,12 +78,14 @@ def avaliar_com_estado(
     fora = imoveis_fora_da_lista(sessao)
     todos = {**fora, **ativos}
     escolhidos = [todos[n] for n in sorted(todos) if numeros is None or n in numeros]
+    matriculas = status_matriculas(sessao)
+    editais = dados_dos_editais(sessao)
     resultados = aplicar_etapa1(
         escolhidos,
         configuracao.preferencias,
         configuracao.custos,
         configuracao.regras,
-        status_matriculas(sessao),
+        matriculas,
     )
     verificacoes = ultimas_verificacoes(sessao)
     mudancas = ultimas_mudancas(sessao)
@@ -92,5 +100,15 @@ def avaliar_com_estado(
             and verificacao.status is StatusVisita.OK
             and mudancas[numero] > verificacao.visitada_em
         )
-        avaliados.append(ImovelAvaliado(resultado, estado, verificacao, antiga, mudou))
+        guardado = editais.get(numero)
+        edital = DadosEdital.de_json(guardado) if guardado is not None else None
+        if edital is not None and leilao_encerrado(edital, agora):
+            resultado = replace(
+                resultado, informativos=(*resultado.informativos, Informativo.LEILAO_ENCERRADO)
+            )
+        avaliados.append(
+            ImovelAvaliado(
+                resultado, estado, verificacao, antiga, mudou, matriculas.get(numero), edital
+            )
+        )
     return avaliados

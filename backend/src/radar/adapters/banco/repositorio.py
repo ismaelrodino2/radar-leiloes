@@ -559,6 +559,23 @@ def gravar_documento(sessao: Session, documento: RegistroDocumento) -> int:
     return modelo.id
 
 
+def _registro(m: DocumentoModelo) -> RegistroDocumento:
+    return RegistroDocumento(
+        numero=m.numero,
+        tipo=TipoDocumento(m.tipo),
+        url=m.url,
+        status=StatusDocumento(m.status),
+        tentado_em=m.tentado_em,
+        codigo=m.codigo,
+        arquivo=m.arquivo,
+        tamanho=m.tamanho,
+        status_http=m.status_http,
+        erro=m.erro,
+        texto=m.texto,
+        dados=m.dados,
+    )
+
+
 def ultimos_documentos(sessao: Session, tipo: TipoDocumento) -> dict[str, RegistroDocumento]:
     """O registro mais recente de cada imóvel, para o tipo pedido."""
     modelos = sessao.scalars(
@@ -566,22 +583,35 @@ def ultimos_documentos(sessao: Session, tipo: TipoDocumento) -> dict[str, Regist
         .where(DocumentoModelo.tipo == tipo.value)
         .order_by(DocumentoModelo.tentado_em, DocumentoModelo.id)
     )
+    return {m.numero: _registro(m) for m in modelos}
+
+
+def ultimo_documento(sessao: Session, numero: str, tipo: TipoDocumento) -> RegistroDocumento | None:
+    """A tentativa mais recente de um imóvel, para o tipo pedido."""
+    modelo = sessao.scalars(
+        select(DocumentoModelo)
+        .where(DocumentoModelo.numero == numero, DocumentoModelo.tipo == tipo.value)
+        .order_by(DocumentoModelo.tentado_em.desc(), DocumentoModelo.id.desc())
+        .limit(1)
+    ).first()
+    return _registro(modelo) if modelo is not None else None
+
+
+def dados_dos_editais(sessao: Session) -> dict[str, dict[str, Any]]:
+    """Os dados lidos do último edital de cada imóvel, quando essa tentativa foi `baixado`.
+
+    Não traz o texto do edital, que é grande.
+    """
+    linhas = sessao.execute(
+        select(DocumentoModelo.numero, DocumentoModelo.status, DocumentoModelo.dados)
+        .where(DocumentoModelo.tipo == TipoDocumento.EDITAL.value)
+        .order_by(DocumentoModelo.tentado_em, DocumentoModelo.id)
+    )
+    ultimos = {numero: (status, dados) for numero, status, dados in linhas}
     return {
-        m.numero: RegistroDocumento(
-            numero=m.numero,
-            tipo=TipoDocumento(m.tipo),
-            url=m.url,
-            status=StatusDocumento(m.status),
-            tentado_em=m.tentado_em,
-            codigo=m.codigo,
-            arquivo=m.arquivo,
-            tamanho=m.tamanho,
-            status_http=m.status_http,
-            erro=m.erro,
-            texto=m.texto,
-            dados=m.dados,
-        )
-        for m in modelos
+        numero: dados
+        for numero, (status, dados) in ultimos.items()
+        if status == StatusDocumento.BAIXADO.value and dados is not None
     }
 
 

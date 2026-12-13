@@ -2,14 +2,23 @@ from datetime import timedelta
 from pathlib import Path
 
 import httpx
+import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import ler_configuracao, status_matriculas, ultimos_documentos
 from radar.adapters.download_caixa import criar_cliente
-from radar.core.documentos import StatusDocumento, TipoDocumento, url_matricula
+from radar.core.documentos import (
+    RegistroDocumento,
+    StatusDocumento,
+    TipoDocumento,
+    url_edital,
+    url_matricula,
+)
+from radar.core.edital import DadosEdital
 from radar.core.regras import Regra
 from radar.servicos.avaliacao import avaliar_ativos
-from radar.servicos.documentos import baixar_matriculas_pendentes
+from radar.servicos.documentos import baixar_edital, baixar_matriculas_pendentes
+from tests.editais import EDITAL_COMPLETO, PDF_COM_TEXTO, PDF_SEM_TEXTO, montar_pdf
 from tests.fabricas import AGORA, LINHA_OK, _preparar
 
 PDF = b"%PDF-1.4\nconteudo de exemplo\n%%EOF"
@@ -142,3 +151,116 @@ def test_sem_configuracao_nao_baixa_nada(fabrica: sessionmaker[Session], tmp_pat
     cliente = _cliente_fixo(httpx.Response(200, content=PDF))
     r = baixar_matriculas_pendentes(fabrica, cliente, tmp_path, AGORA, dormir=lambda s: None)
     assert (r.baixados, r.indisponiveis, r.erros, r.pendentes) == (0, 0, 0, 0)
+
+
+CODIGO = "EL00000000CPAEX"
+
+
+def _contando(resposta: httpx.Response) -> tuple[httpx.Client, list[str]]:
+    pedidos: list[str] = []
+
+    def responder(pedido: httpx.Request) -> httpx.Response:
+        pedidos.append(str(pedido.url))
+        return resposta
+
+    return criar_cliente(transport=httpx.MockTransport(responder)), pedidos
+
+
+def _ultimo_edital(fabrica: sessionmaker[Session]) -> RegistroDocumento:
+    with fabrica() as s:
+        return ultimos_documentos(s, TipoDocumento.EDITAL)[NUMERO_1]
+
+
+def test_edital_baixado_uma_vez(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    cliente, pedidos = _contando(httpx.Response(200, content=PDF_COM_TEXTO))
+    for _ in range(2):
+        r = baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, CODIGO, AGORA)
+        assert r is StatusDocumento.BAIXADO
+    assert pedidos == [url_edital(CODIGO)]
+    assert (tmp_path / "caixa" / "editais" / f"{CODIGO}.pdf").exists()
+
+
+def test_edital_grava_texto_dados_e_caminho_relativo(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    cliente, _ = _contando(httpx.Response(200, content=montar_pdf(EDITAL_COMPLETO)))
+    baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, CODIGO, AGORA)
+    doc = _ultimo_edital(fabrica)
+    assert doc.status is StatusDocumento.BAIXADO and doc.codigo == CODIGO
+    assert doc.arquivo == f"caixa/editais/{CODIGO}.pdf"
+    assert doc.texto is not None and "LEILOEIRO EXEMPLO" in doc.texto
+    assert doc.dados is not None
+    dados = DadosEdital.de_json(doc.dados)
+    assert dados.leiloeiro == "LEILOEIRO EXEMPLO"
+    assert dados.data_1o_leilao is not None and dados.data_2o_leilao is not None
+
+
+def test_edital_corrompido_vira_erro_com_mensagem(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    cliente, _ = _contando(httpx.Response(200, content=b"%PDF-1.4 lixo"))
+    assert baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, "EL1", AGORA) is StatusDocumento.ERRO
+    doc = _ultimo_edital(fabrica)
+    assert doc.status is StatusDocumento.ERRO and doc.erro and "PDF" in doc.erro
+
+
+def test_edital_escaneado_vira_erro(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    cliente, _ = _contando(httpx.Response(200, content=PDF_SEM_TEXTO))
+    assert baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, "EL1", AGORA) is StatusDocumento.ERRO
+    assert "sem texto" in (_ultimo_edital(fabrica).erro or "")
+
+
+def test_edital_404_vira_indisponivel(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    cliente, _ = _contando(httpx.Response(404))
+    r = baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, "EL1", AGORA)
+    assert r is StatusDocumento.INDISPONIVEL
+    assert _ultimo_edital(fabrica).status_http == 404
+
+
+def test_edital_302_vira_erro_registrado(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    cliente, _ = _contando(httpx.Response(302, headers={"Location": "/x"}))
+    assert baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, "EL1", AGORA) is StatusDocumento.ERRO
+    assert _ultimo_edital(fabrica).status_http == 302
+
+
+@pytest.mark.parametrize("codigo", ["", "EL 1", "../x", "EL1/../../y", "A" * 41, "EL1?x=1", "ÉL1"])
+def test_codigo_invalido_nao_faz_pedido(
+    fabrica: sessionmaker[Session], tmp_path: Path, codigo: str
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    cliente, pedidos = _contando(httpx.Response(200, content=PDF_COM_TEXTO))
+    assert (
+        baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, codigo, AGORA) is StatusDocumento.ERRO
+    )
+    assert pedidos == []
+    assert not (tmp_path / "caixa" / "editais").exists()
+    doc = _ultimo_edital(fabrica)
+    assert doc.status is StatusDocumento.ERRO and doc.codigo is None
+    assert doc.erro and "código" in doc.erro
+
+
+def test_edital_com_erro_recente_nao_repete_pedido(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    cliente, pedidos = _contando(httpx.Response(500))
+    baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, CODIGO, AGORA)
+    baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, CODIGO, AGORA + timedelta(hours=1))
+    assert len(pedidos) == 1
+    baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, CODIGO, AGORA + timedelta(hours=25))
+    assert len(pedidos) == 2
+
+
+def test_codigo_novo_baixa_outro_edital(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    cliente, pedidos = _contando(httpx.Response(200, content=PDF_COM_TEXTO))
+    baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, CODIGO, AGORA)
+    baixar_edital(fabrica, cliente, tmp_path, NUMERO_1, "EL2", AGORA)
+    assert pedidos == [url_edital(CODIGO), url_edital("EL2")]
+    assert _ultimo_edital(fabrica).codigo == "EL2"

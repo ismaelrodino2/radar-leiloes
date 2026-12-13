@@ -10,6 +10,7 @@ VARS = (
     "RADAR_INTERVALO_MINIMO_MINUTOS",
     "RADAR_API_TOKEN",
     "RADAR_API_PORTA",
+    "RADAR_DADOS_DIR",
 )
 URL = "postgresql+pg8000://u:s@127.0.0.1:5432/radar"
 
@@ -60,3 +61,11 @@ def test_intervalo_zero_e_invalido(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("RADAR_INTERVALO_MINIMO_MINUTOS", "0")
     with pytest.raises(AmbienteInvalido, match="RADAR_INTERVALO_MINIMO_MINUTOS"):
         carregar_ambiente(tmp_path / "nao-existe.env")
+
+
+def test_dados_dir_e_opcional_e_vem_do_env(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text(f"RADAR_DATABASE_URL={URL}\n", encoding="utf-8")
+    assert carregar_ambiente(env).dados_dir is None
+    env.write_text(f"RADAR_DATABASE_URL={URL}\nRADAR_DADOS_DIR=/dados\n", encoding="utf-8")
+    assert carregar_ambiente(env).dados_dir == Path("/dados")

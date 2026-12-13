@@ -29,6 +29,8 @@ services:
       RADAR_DATABASE_URL: postgresql+pg8000://radar:${RADAR_DB_SENHA:?defina RADAR_DB_SENHA no .env}@banco:5432/radar
       # A porta publicada abaixo é fixa: o container escuta nela, qualquer que seja a do .env.
       RADAR_API_PORTA: "8765"
+      # Os editais baixados em segundo plano vão para a pasta ./dados montada abaixo.
+      RADAR_DADOS_DIR: /dados
     ports:
       - "127.0.0.1:8765:8765"
     volumes:

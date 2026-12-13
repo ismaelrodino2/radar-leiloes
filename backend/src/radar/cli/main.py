@@ -22,11 +22,13 @@ from radar.adapters.banco.repositorio import (
     contar_visitas_ok,
     gravar_configuracao,
     historico_do_imovel,
+    imovel_existe,
     ler_configuracao,
     listar_visitas,
     texto_da_visita,
     ultima_versao,
     ultimas_coletas,
+    ultimo_documento,
 )
 from radar.adapters.configuracao import ConfiguracaoInvalida, carregar_configuracao
 from radar.adapters.csv_caixa import CsvInvalido, ler_csv_caixa
@@ -40,6 +42,8 @@ from radar.cli.formato import (
 from radar.core.achados import Informativo
 from radar.core.coleta import OrigemColeta, ResultadoColeta
 from radar.core.configuracao import Configuracao
+from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
+from radar.core.edital import FUSO, DadosEdital
 from radar.core.estado import EstadoImovel
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
 from radar.core.imovel import Modalidade
@@ -48,6 +52,7 @@ from radar.core.regras import ConfiguracaoRegras, Perfil, Regra, aplicar_perfil
 from radar.core.textos import (
     FICA_COM_VOCE,
     LEGENDA_VERIFICADO,
+    LEMBRETE_CARTORIO,
     MENSAGEM_BANCO,
     NAO_VERIFICADO,
     ROTULO_ANTIGA_TABELA,
@@ -81,12 +86,17 @@ def _falhar(mensagem: str) -> typer.Exit:
     return typer.Exit(code=1)
 
 
+# Um rótulo para cada informativo (um teste confere que nenhum fica de fora).
+ROTULO_INFORMATIVO = {
+    Informativo.DISPUTA: "disputa",
+    Informativo.AREA_PEQUENA: "área < {area} m²",
+    Informativo.VAGA_NAO_INFORMADA: "vaga?",
+    Informativo.LEILAO_ENCERRADO: "encerrado?",
+}
+
+
 def _rotulo_informativo(informativo: Informativo, area_minima_m2: Decimal) -> str:
-    if informativo is Informativo.DISPUTA:
-        return "disputa"
-    if informativo is Informativo.AREA_PEQUENA:
-        return f"área < {_numero(area_minima_m2)} m²"
-    return "vaga?"
+    return ROTULO_INFORMATIVO[informativo].format(area=_numero(area_minima_m2))
 
 
 def _texto_estado(avaliado: ImovelAvaliado) -> str:
@@ -255,6 +265,7 @@ def _imprimir_resumo_matriculas(resumo: ResumoDocumentos, console: Console) -> N
     )
     if resumo.parou_por_bloqueio:
         console.print("Parou: possível bloqueio anti-robô.")
+    console.print(LEMBRETE_CARTORIO)
 
 
 def _baixar_matriculas(
@@ -280,6 +291,79 @@ def matriculas(
         resumo = _baixar_matriculas(fabrica, dados_dir, datetime.now(UTC), limite, console)
     if resumo.parou_por_bloqueio:
         raise typer.Exit(code=1)
+
+
+ROTULO_STATUS_MATRICULA = {
+    StatusDocumento.BAIXADO: "baixada",
+    StatusDocumento.INDISPONIVEL: "indisponível (a Caixa não tem o arquivo)",
+    StatusDocumento.ERRO: "erro ao baixar",
+}
+ROTULO_STATUS_EDITAL = {
+    StatusDocumento.BAIXADO: "baixado",
+    StatusDocumento.INDISPONIVEL: "indisponível (a Caixa não tem o arquivo)",
+    StatusDocumento.ERRO: "erro",
+}
+NAO_ENCONTRADO_NO_EDITAL = "não encontrado no edital"
+
+
+def _linhas_matricula(registro: RegistroDocumento | None) -> list[str]:
+    if registro is None:
+        return ["Matrícula: ainda não tentada (`radar matriculas` baixa quem passa na etapa 1)."]
+    linhas = [f"Matrícula: {ROTULO_STATUS_MATRICULA[registro.status]}"]
+    if registro.arquivo:
+        linhas.append(f"  arquivo: {escape(registro.arquivo)} (dentro da pasta de dados)")
+    if registro.erro:
+        linhas.append(f"  motivo: {escape(registro.erro)}")
+    linhas.append(f"  tentativa: {formatar_horario(registro.tentado_em)}")
+    return linhas
+
+
+def _data_do_leilao(momento: datetime | None) -> str:
+    if momento is None:
+        return NAO_ENCONTRADO_NO_EDITAL
+    return momento.astimezone(FUSO).strftime("%d/%m/%Y %H:%M")
+
+
+def _linhas_edital(registro: RegistroDocumento | None) -> list[str]:
+    if registro is None:
+        return [
+            "Edital: ainda não baixado (só vem depois de uma visita da extensão "
+            "cuja página traz o link do edital)."
+        ]
+    nome = f"Edital {escape(registro.codigo)}" if registro.codigo else "Edital"
+    linhas = [f"{nome}: {ROTULO_STATUS_EDITAL[registro.status]}"]
+    if registro.erro:
+        linhas.append(f"  motivo: {escape(registro.erro)}")
+    linhas.append(f"  tentativa: {formatar_horario(registro.tentado_em)}")
+    if registro.status is StatusDocumento.BAIXADO and registro.dados is not None:
+        dados = DadosEdital.de_json(registro.dados)
+        linhas += [
+            f"  1º leilão: {_data_do_leilao(dados.data_1o_leilao)}",
+            f"  2º leilão: {_data_do_leilao(dados.data_2o_leilao)}",
+            f"  Site do leilão: {escape(dados.site_leilao or NAO_ENCONTRADO_NO_EDITAL)}",
+            f"  Leiloeiro: {escape(dados.leiloeiro or NAO_ENCONTRADO_NO_EDITAL)}",
+        ]
+    return linhas
+
+
+@app.command()
+def documentos(numero: Annotated[str, typer.Argument(help="Número do imóvel.")]) -> None:
+    """Mostra a matrícula e o edital baixados de um imóvel, e as datas lidas do edital."""
+    with _erros_de_banco():
+        fabrica = _abrir_banco()
+        with fabrica() as sessao:
+            if not imovel_existe(sessao, numero):
+                raise _falhar(f"Imóvel {numero} não encontrado no banco.")
+            matricula = ultimo_documento(sessao, numero, TipoDocumento.MATRICULA)
+            edital = ultimo_documento(sessao, numero, TipoDocumento.EDITAL)
+    console = Console(soft_wrap=True)
+    console.print(f"Documentos do imóvel {escape(numero)}")
+    for linha in _linhas_matricula(matricula):
+        console.print(linha)
+    console.print(LEMBRETE_CARTORIO)
+    for linha in _linhas_edital(edital):
+        console.print(linha)
+    console.print(AVISO_ESTUDO)
 
 
 def _ou_traco(valor: object) -> str:
@@ -708,4 +792,7 @@ def api(
     if not ambiente.api_token:
         raise _falhar("Defina RADAR_API_TOKEN no .env (gere com `radar token`).")
     fabrica = criar_fabrica(criar_engine(ambiente.database_url))
-    uvicorn.run(criar_app(fabrica, ambiente.api_token), host=host, port=ambiente.api_porta)
+    dados_dir = ambiente.dados_dir or DADOS_PADRAO
+    uvicorn.run(
+        criar_app(fabrica, ambiente.api_token, dados_dir), host=host, port=ambiente.api_porta
+    )

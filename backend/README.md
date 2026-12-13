@@ -23,6 +23,8 @@ Sempre `uv run python -m radar ...`:
 - `funil [--arquivo CAMINHO] [--config CAMINHO]`: lista quem passa na etapa 1, com alertas e informativos. Sem `--arquivo`, lê imóveis e configuração do banco; `--config` troca só preferências e custos pelo TOML. Com `--arquivo`, não usa o banco (TOML e perfil Conservador).
 - `coletas [--limite N]`: mostra as últimas tentativas e quantos downloads dos últimos 7 dias foram bloqueados.
 - `historico NUMERO`: mostra o histórico de um imóvel (entrou, mudou, saiu, voltou).
+- `matriculas [--limite N] [--dados-dir PASTA]`: baixa a matrícula (PDF) de quem passa na etapa 1 e ainda não a tem: até 20 por execução (ou `--limite`), com 5 s entre downloads. O `coletar` (sem `--arquivo`) já chama isso no fim. A Caixa respondendo 404 marca "matrícula indisponível"; erro de rede volta a ser tentado depois de 24 h e 404 depois de 7 dias; uma resposta 3xx (provável anti-robô) para a leva na hora. Os PDFs ficam em `dados/caixa/matriculas/NÚMERO.pdf` (o banco guarda o caminho relativo a `dados/`, que o git ignora). A matrícula da Caixa é imagem: o radar só guarda o arquivo, a leitura fica para um plano futuro. Lembrete que a saída repete: tire uma matrícula atualizada no cartório antes de arrematar.
+- `documentos NUMERO`: mostra a matrícula (status, arquivo, data da tentativa, o lembrete do cartório) e o edital (código, status, datas do 1º e do 2º leilão, site e leiloeiro, com "não encontrado no edital" no que o texto não trouxe). O edital só é baixado quando uma visita da extensão revela o código dele na página do imóvel: a API baixa em segundo plano, guarda o PDF em `dados/caixa/editais/CÓDIGO.pdf` e lê as datas (fuso de São Paulo). Se as duas datas já passaram e o imóvel continua na lista, a tabela do `funil` marca `encerrado?`.
 - `token`: gera um token aleatório para a API local; ponha em `RADAR_API_TOKEN` no `.env` e cole nas opções da extensão.
 - `api [--host ENDEREÇO]`: sobe a API local que a extensão consulta (`GET /saude`, `GET /fila`, `POST /visitas`), na porta `RADAR_API_PORTA` (padrão 8765) e só em `127.0.0.1`. Todo pedido, menos `/saude`, exige `Authorization: Bearer <token>`. Mantenha o terminal aberto enquanto a extensão trabalha.
 - `visitas [--limite N]`: lista as últimas visitas da extensão. `visitas texto ID` imprime o texto bruto de uma visita e `visitas reprocessar` reaplica o parser atual aos textos guardados.
@@ -74,6 +76,8 @@ No dia a dia, `uv run python -m radar api` basta. Se preferir a API em container
 docker compose --profile api up -d --build
 curl http://127.0.0.1:8765/saude
 ```
+
+A API grava os editais na pasta de `RADAR_DADOS_DIR` (opcional no `.env`; padrão: `dados/` na raiz do repositório). No container, o `compose.yaml` já define `/dados`, a pasta `dados/` da raiz.
 
 O container usa o `.env` (precisa de `RADAR_API_TOKEN`), fala com o banco pelo nome `banco` e publica a porta só em `127.0.0.1`. Para desligar só a API, sem derrubar o banco: `docker compose --profile api stop api` e `docker compose --profile api rm -f api`. Não use as duas formas ao mesmo tempo, porque as duas querem a porta 8765.
 
