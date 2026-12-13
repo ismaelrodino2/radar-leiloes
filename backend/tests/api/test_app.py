@@ -1,12 +1,15 @@
+from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from radar.adapters.banco.repositorio import ultimas_visitas
 from radar.api.app import criar_app
 from radar.cli.main import app as app_cli
 from tests.cli import ENV, runner
+from tests.fabricas import AUTH, LINHA_OK, LINK_OK, VISITA_JSON, _configurar, _preparar
 
 FabricaSessao = sessionmaker[Session]
 
@@ -39,9 +42,86 @@ def test_cabecalho_malformado_da_401(fabrica: FabricaSessao) -> None:
 
 
 def test_token_certo_passa(fabrica: FabricaSessao) -> None:
-    r = _cliente(fabrica).get("/fila", headers={"Authorization": "Bearer segredo"})
+    _configurar(fabrica)
+    r = _cliente(fabrica).get("/fila", headers=AUTH)
     assert r.status_code == 200
     assert r.json() == []
+
+
+def test_fila_sem_configuracao_da_409(fabrica: FabricaSessao) -> None:
+    r = _cliente(fabrica).get("/fila", headers=AUTH)
+    assert r.status_code == 409
+    assert r.json() == {"detail": "rode `radar configurar` primeiro"}
+
+
+def test_fila_lista_numero_e_link(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _cliente(fabrica).get("/fila", headers=AUTH)
+    assert r.json() == [{"numero": "1000000000001", "link": LINK_OK}]
+
+
+@pytest.mark.parametrize("limite", ["0", "11", "abc"])
+def test_limite_invalido_da_422(fabrica: FabricaSessao, limite: str) -> None:
+    _configurar(fabrica)
+    assert _cliente(fabrica).get(f"/fila?limite={limite}", headers=AUTH).status_code == 422
+
+
+def test_limite_respeitado(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    outro = LINHA_OK.replace("1000000000001", "1000000000002")
+    _preparar(fabrica, tmp_path, [LINHA_OK, outro])
+    r = _cliente(fabrica).get("/fila?limite=1", headers=AUTH)
+    assert len(r.json()) == 1
+
+
+def test_post_visita_exige_token(fabrica: FabricaSessao) -> None:
+    assert _cliente(fabrica).post("/visitas", json=VISITA_JSON).status_code == 401
+
+
+def test_post_visita_grava_texto_bruto(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _cliente(fabrica).post("/visitas", headers=AUTH, json=VISITA_JSON)
+    assert r.status_code == 200 and isinstance(r.json()["id"], int)
+    with fabrica() as s:
+        assert set(ultimas_visitas(s)) == {"1000000000001"}
+
+
+def test_numero_desconhecido_traz_mensagem(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _cliente(fabrica).post("/visitas", headers=AUTH, json={**VISITA_JSON, "numero": "999"})
+    assert r.status_code == 404
+    assert r.json() == {"detail": "imóvel desconhecido"}
+
+
+@pytest.mark.parametrize(
+    ("mudanca", "status"),
+    [
+        ({"texto": "x" * 200_001}, 422),
+        ({"links": [{"texto": "a", "href": "b"}] * 2_001}, 422),
+        ({"imagens": ["x"] * 201}, 422),
+        ({"status": "talvez"}, 422),
+        ({"numero": "999"}, 404),
+    ],
+)
+def test_post_visita_invalida_nao_grava(
+    fabrica: FabricaSessao, tmp_path: Path, mudanca: dict[str, Any], status: int
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _cliente(fabrica).post("/visitas", headers=AUTH, json={**VISITA_JSON, **mudanca})
+    assert r.status_code == status
+    with fabrica() as s:
+        assert ultimas_visitas(s) == {}
+
+
+def test_limites_exatos_passam(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    corpo = {
+        **VISITA_JSON,
+        "texto": "x" * 200_000,
+        "links": [{"texto": "a", "href": "b"}] * 2_000,
+        "imagens": ["x"] * 200,
+        "status": "desafio",
+    }
+    assert _cliente(fabrica).post("/visitas", headers=AUTH, json=corpo).status_code == 200
 
 
 def test_nao_ha_cors(fabrica: FabricaSessao) -> None:

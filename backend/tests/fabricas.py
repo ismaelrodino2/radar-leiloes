@@ -1,10 +1,21 @@
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
+from sqlalchemy.orm import Session, sessionmaker
+
+from radar.adapters.banco.repositorio import gravar_configuracao
+from radar.core.coleta import OrigemColeta
+from radar.core.configuracao import Configuracao
+from radar.core.estado import StatusVisita
 from radar.core.imovel import Imovel, Modalidade
+from radar.core.pagina import Link
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, aplicar_perfil
+from radar.servicos.coleta import executar_coleta
+from radar.servicos.verificacao import VisitaRecebida
 
 _IMOVEL_PADRAO = Imovel(
     numero="1000000000001",
@@ -95,3 +106,57 @@ manutencao_mensal = 400
 [custos.itbi_por_cidade]
 "Porto Alegre" = 3
 """
+
+
+LINK_OK = "https://venda-imoveis.caixa.gov.br/sistema/detalhe-imovel.asp?hdnimovel=1000000000001"
+AUTH = {"Authorization": "Bearer segredo"}
+AGORA = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
+HORA = timedelta(minutes=60)
+
+VISITA_JSON: dict[str, Any] = {
+    "numero": "1000000000001",
+    "url_final": LINK_OK,
+    "status": "ok",
+    "texto": "Imóvel de exemplo. RUA EXEMPLO, N. 10.",
+    "links": [{"texto": "Matrícula", "href": "https://venda-imoveis.caixa.gov.br/m.pdf"}],
+    "imagens": ["https://venda-imoveis.caixa.gov.br/foto.jpg"],
+    "erro": None,
+}
+
+
+def visita(**campos: Any) -> VisitaRecebida:
+    base = VisitaRecebida(
+        numero="1000000000001",
+        url_final=LINK_OK,
+        status=StatusVisita.OK,
+        texto="Imóvel de exemplo.",
+        links=(Link("Matrícula", "https://venda-imoveis.caixa.gov.br/m.pdf"),),
+        imagens=(),
+        erro=None,
+    )
+    return replace(base, **campos)
+
+
+def _configurar(fabrica: sessionmaker[Session], **pref: Any) -> None:
+    with fabrica.begin() as s:
+        gravar_configuracao(
+            s, Configuracao(preferencias(**pref), custos(), regras()), datetime.now(UTC)
+        )
+
+
+def _coletar_arquivo(
+    fabrica: sessionmaker[Session], pasta: Path, linhas: list[str], agora: datetime
+) -> None:
+    executar_coleta(fabrica, lambda: montar_csv(*linhas), OrigemColeta.ARQUIVO, pasta, agora, HORA)
+
+
+def _preparar(
+    fabrica: sessionmaker[Session],
+    pasta: Path,
+    linhas: list[str],
+    agora: datetime = AGORA,
+    **pref: Any,
+) -> None:
+    """Grava a configuração (Conservador) e coleta as linhas como arquivo."""
+    _configurar(fabrica, **pref)
+    _coletar_arquivo(fabrica, pasta, linhas, agora)

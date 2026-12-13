@@ -16,3 +16,9 @@ def estado_etapa1(resultado: ResultadoEtapa1, saiu_da_lista: bool) -> EstadoImov
     if saiu_da_lista:
         return EstadoImovel.SAIU_DA_LISTA
     return EstadoImovel.CABE_NO_CAIXA if resultado.passou else EstadoImovel.FORA_DO_FUNIL
+
+
+class StatusVisita(StrEnum):
+    OK = "ok"
+    DESAFIO = "desafio"
+    ERRO = "erro"
