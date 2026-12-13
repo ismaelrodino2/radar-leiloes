@@ -313,10 +313,8 @@ class _OcrFalso:
 
 
 class _AnalisadorFalso:
-    def __init__(
-        self, modelo: str, permite_externo: bool, ollama_url: str, ollama_num_ctx: int
-    ) -> None:
-        self.modelo, self.ollama_url, self.ollama_num_ctx = modelo, ollama_url, ollama_num_ctx
+    def __init__(self, modelo: str, permite_externo: bool, **opcoes: Any) -> None:
+        self.modelo, self.opcoes = modelo, opcoes
 
     def conferir(self) -> None:
         pass
@@ -353,20 +351,27 @@ def test_ia_analisar_de_ponta_a_ponta_diz_o_numero_de_cada_imovel(
         )
     criados: list[_AnalisadorFalso] = []
 
-    def criar(
-        modelo: str, permite_externo: bool, ollama_url: str, ollama_num_ctx: int
-    ) -> _AnalisadorFalso:
-        criados.append(_AnalisadorFalso(modelo, permite_externo, ollama_url, ollama_num_ctx))
+    def criar(modelo: str, permite_externo: bool, **opcoes: Any) -> _AnalisadorFalso:
+        criados.append(_AnalisadorFalso(modelo, permite_externo, **opcoes))
         return criados[-1]
 
     monkeypatch.setattr("radar.cli.main.OcrTesseract", _OcrFalso)
     monkeypatch.setattr("radar.adapters.ia.langchain_analyzer.LangChainAnalyzer", criar)
-    env = _env_ia(url_teste, RADAR_OLLAMA_URL="http://localhost:11434", RADAR_OLLAMA_NUM_CTX="8192")
+    env = _env_ia(
+        url_teste,
+        RADAR_OLLAMA_URL="http://localhost:11434",
+        RADAR_OLLAMA_NUM_CTX="8192",
+        RADAR_IA_TIMEOUT_S="90",
+        ANTHROPIC_API_KEY="chave-de-teste",
+    )
     r = runner.invoke(app, ["ia", "analisar", "--dados-dir", str(tmp_path)], env=env)
     assert r.exit_code == 0, r.output
     assert f"{NUMERO} · matrícula · lida" in r.output
     assert "IA: 1 analisada, 0 com erro; 0 pendentes." in r.output
-    assert criados[0].ollama_url == "http://localhost:11434"
-    assert criados[0].ollama_num_ctx == 8192
+    assert criados[0].opcoes["ollama_url"] == "http://localhost:11434"
+    assert criados[0].opcoes["ollama_num_ctx"] == 8192
+    assert criados[0].opcoes["timeout_s"] == 90
+    assert criados[0].opcoes["api_key"].get_secret_value() == "chave-de-teste"
+    assert "chave-de-teste" not in r.output
     r = runner.invoke(app, ["ia", "ver", NUMERO], env=env)
     assert "R-4 · penhora · não cancelado" in " ".join(r.output.split())

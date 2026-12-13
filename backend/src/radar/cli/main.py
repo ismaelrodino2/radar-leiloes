@@ -1028,6 +1028,8 @@ def ia_analisar(
         ambiente.ia_permite_externo,
         ollama_url=ambiente.ollama_url,
         ollama_num_ctx=ambiente.ollama_num_ctx,
+        api_key=ambiente.anthropic_api_key,
+        timeout_s=ambiente.ia_timeout_s,
     )
     try:
         analisador.conferir()

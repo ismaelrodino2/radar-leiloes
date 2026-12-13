@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 import httpx
 from langchain.chat_models import init_chat_model
 from langchain_core.exceptions import OutputParserException
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, SecretStr, ValidationError
 
 from radar.adapters.ia.prompts import PROMPT_EDITAL, PROMPT_MATRICULA, VERSAO_PROMPT
 from radar.core.analise import (
@@ -23,6 +23,8 @@ from radar.core.anotacoes import Ocupacao
 OLLAMA_URL_PADRAO = "http://127.0.0.1:11434"
 # O padrão do Ollama (2048 tokens) cortaria em silêncio o texto de uma matrícula longa.
 OLLAMA_NUM_CTX_PADRAO = 16384
+# Quanto esperar a resposta do modelo (RADAR_IA_TIMEOUT_S).
+TIMEOUT_PADRAO_S = 600
 
 
 class _EsquemaOnus(BaseModel):
@@ -70,14 +72,32 @@ def ollama_e_local(url: str) -> bool:
     return host in ("127.0.0.1", "::1", "localhost")
 
 
-def _resumo_do_erro(erro: Exception) -> str:
-    """Só o tipo do erro e o começo da primeira linha, sem trazer texto do documento."""
+def _resumo_do_erro(erro: Exception, segredo: SecretStr | None = None) -> str:
+    """Só o tipo do erro e o começo da primeira linha, sem trazer texto do documento nem a
+    chave do provedor."""
     linhas = str(erro).strip().splitlines()
     primeira = anonimizar(linhas[0][:200]).texto if linhas else ""
+    chave = segredo.get_secret_value() if segredo is not None else ""
+    if chave:
+        primeira = primeira.replace(chave, "[CHAVE]")
     return f"{type(erro).__name__}: {primeira}" if primeira else type(erro).__name__
 
 
-def _criar_modelo_padrao(ollama_url: str, num_ctx: int) -> Callable[[str, str], Any]:
+def _demorou(erro: BaseException) -> bool:
+    """O erro (ou o que o causou) é de tempo esgotado? Cada provedor embrulha o seu."""
+    atual: BaseException | None = erro
+    vistos: set[int] = set()
+    while atual is not None and id(atual) not in vistos:
+        if isinstance(atual, (httpx.TimeoutException, TimeoutError)):
+            return True
+        vistos.add(id(atual))
+        atual = atual.__cause__ or atual.__context__
+    return False
+
+
+def _criar_modelo_padrao(
+    ollama_url: str, num_ctx: int, api_key: SecretStr | None, timeout_s: int
+) -> Callable[[str, str], Any]:
     def criar(provedor: str, nome: str) -> Any:
         if provedor == "ollama":
             # base_url sempre explícito (OLLAMA_HOST é ignorado) e sem proxy do ambiente.
@@ -86,9 +106,12 @@ def _criar_modelo_padrao(ollama_url: str, num_ctx: int) -> Callable[[str, str], 
                 model_provider=provedor,
                 base_url=ollama_url,
                 num_ctx=num_ctx,
-                client_kwargs={"trust_env": False},
+                client_kwargs={"trust_env": False, "timeout": timeout_s},
             )
-        return init_chat_model(nome, model_provider=provedor)
+        extras: dict[str, Any] = {"timeout": timeout_s}
+        if api_key is not None:
+            extras["api_key"] = api_key
+        return init_chat_model(nome, model_provider=provedor, **extras)
 
     return criar
 
@@ -101,11 +124,17 @@ class LangChainAnalyzer:
         criar_modelo: Callable[[str, str], Any] | None = None,
         ollama_url: str = OLLAMA_URL_PADRAO,
         ollama_num_ctx: int = OLLAMA_NUM_CTX_PADRAO,
+        api_key: SecretStr | None = None,
+        timeout_s: int = TIMEOUT_PADRAO_S,
     ) -> None:
         self._modelo = modelo
         self._permite_externo = permite_externo
         self._ollama_url = ollama_url
-        self._criar_modelo = criar_modelo or _criar_modelo_padrao(ollama_url, ollama_num_ctx)
+        self._api_key = api_key
+        self._timeout_s = timeout_s
+        self._criar_modelo = criar_modelo or _criar_modelo_padrao(
+            ollama_url, ollama_num_ctx, api_key, timeout_s
+        )
 
     def analisar_matricula(self, texto: str) -> AnaliseMatricula:
         resposta, enviado = self._invocar(PROMPT_MATRICULA, texto, _EsquemaMatricula)
@@ -165,17 +194,29 @@ class LangChainAnalyzer:
         if externo:
             texto = anonimizar(texto).texto
         enviado = _TextoEnviado(anonimizado=externo, tamanho=len(texto))
+        # Montar o modelo é configuração (provedor, chave): o erro dela não é "fora do formato".
         try:
             modelo = self._criar_modelo(provedor, nome).with_structured_output(esquema)
+        except Exception as erro:
+            raise AnaliseFalhou(
+                f"não deu para configurar o modelo {self._modelo}: "
+                f"{_resumo_do_erro(erro, self._api_key)}"
+            ) from erro
+        try:
             resposta = modelo.invoke([("system", prompt), ("human", texto)])
         except (ValidationError, OutputParserException) as erro:
             raise AnaliseFalhou("resposta do modelo fora do formato esperado") from erro
-        except (httpx.ConnectError, ConnectionError) as erro:
-            if provedor == "ollama":
-                raise AnaliseFalhou("Ollama fora do ar: rode `ollama serve`") from erro
-            raise AnaliseFalhou(f"falha de conexão com o provedor {provedor}") from erro
         except Exception as erro:
-            raise AnaliseFalhou(f"falha ao consultar o modelo: {_resumo_do_erro(erro)}") from erro
+            raise self._falha_ao_consultar(provedor, erro) from erro
         if not isinstance(resposta, esquema):
             raise AnaliseFalhou("resposta do modelo fora do formato esperado")
         return resposta, enviado
+
+    def _falha_ao_consultar(self, provedor: str, erro: Exception) -> AnaliseFalhou:
+        if _demorou(erro):
+            return AnaliseFalhou(f"o modelo não respondeu em {self._timeout_s} s")
+        if isinstance(erro, (httpx.ConnectError, ConnectionError)):
+            if provedor == "ollama":
+                return AnaliseFalhou("Ollama fora do ar: rode `ollama serve`")
+            return AnaliseFalhou(f"falha de conexão com o provedor {provedor}")
+        return AnaliseFalhou(f"falha ao consultar o modelo: {_resumo_do_erro(erro, self._api_key)}")

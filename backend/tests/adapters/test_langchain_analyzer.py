@@ -4,6 +4,7 @@ from typing import Any
 import httpx
 import pytest
 from langchain_core.exceptions import OutputParserException
+from pydantic import BaseModel, SecretStr
 
 from radar.adapters.ambiente import Ambiente
 from radar.adapters.ia import langchain_analyzer
@@ -322,3 +323,90 @@ def test_trecho_da_fracao_e_convertido() -> None:
     resposta = {**RESPOSTA, "fracao_ideal": True, "trecho_fracao": "fração ideal de 50%"}
     a = _analisador(ModeloFalso(resposta)).analisar_matricula(MATRICULA_COM_PENHORA)
     assert a.fracao_ideal is True and a.trecho_fracao == "fração ideal de 50%"
+
+
+def _fabrica_que_registra(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[tuple[str, dict[str, Any]]]:
+    chamadas: list[tuple[str, dict[str, Any]]] = []
+
+    def falso_init(nome: str, **kwargs: Any) -> ModeloFalso:
+        chamadas.append((nome, kwargs))
+        return ModeloFalso(RESPOSTA)
+
+    monkeypatch.setattr(langchain_analyzer, "init_chat_model", falso_init)
+    return chamadas
+
+
+def test_chave_vai_para_o_provedor_externo_e_nunca_para_o_ollama(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chamadas = _fabrica_que_registra(monkeypatch)
+    chave = SecretStr("chave-de-teste")
+    LangChainAnalyzer("anthropic:claude-haiku-5-5", True, api_key=chave).analisar_matricula("x")
+    LangChainAnalyzer("ollama:qwen3:8b", False, api_key=chave).analisar_matricula("x")
+    LangChainAnalyzer("anthropic:claude-haiku-5-5", True).analisar_matricula("x")
+    assert chamadas[0][1]["api_key"] == chave
+    assert "api_key" not in chamadas[1][1] and "api_key" not in chamadas[2][1]
+
+
+def test_tempo_limite_vai_para_o_cliente(monkeypatch: pytest.MonkeyPatch) -> None:
+    chamadas = _fabrica_que_registra(monkeypatch)
+    LangChainAnalyzer("ollama:qwen3:8b", False).analisar_matricula("x")
+    LangChainAnalyzer("ollama:qwen3:8b", False, timeout_s=30).analisar_matricula("x")
+    LangChainAnalyzer("anthropic:claude-haiku-5-5", True, timeout_s=45).analisar_matricula("x")
+    assert chamadas[0][1]["client_kwargs"] == {"trust_env": False, "timeout": 600}
+    assert chamadas[1][1]["client_kwargs"]["timeout"] == 30
+    assert chamadas[2][1]["timeout"] == 45
+
+
+class _Esquema(BaseModel):
+    campo: int
+
+
+def test_erro_ao_montar_o_modelo_nao_e_fora_do_formato() -> None:
+    def criar(provedor: str, nome: str) -> Any:
+        _Esquema.model_validate({})  # ValidationError, como um provedor mal configurado
+
+    analisador = LangChainAnalyzer("anthropic:claude-haiku-5-5", True, criar_modelo=criar)
+    with pytest.raises(AnaliseFalhou) as e:
+        analisador.analisar_matricula("x" * 600)
+    assert "fora do formato" not in str(e.value)
+    assert "configurar o modelo anthropic:claude-haiku-5-5" in str(e.value)
+
+
+def test_erro_ao_montar_o_modelo_nao_mostra_a_chave() -> None:
+    def criar(provedor: str, nome: str) -> Any:
+        raise RuntimeError("chave chave-de-teste recusada")
+
+    analisador = LangChainAnalyzer(
+        "anthropic:x", True, criar_modelo=criar, api_key=SecretStr("chave-de-teste")
+    )
+    with pytest.raises(AnaliseFalhou) as e:
+        analisador.analisar_matricula("x" * 600)
+    assert "chave-de-teste" not in str(e.value) and "RuntimeError" in str(e.value)
+
+
+class _ErroDoProvedor(Exception):
+    pass
+
+
+def _erro_com_causa_de_timeout() -> Exception:
+    try:
+        try:
+            raise httpx.ReadTimeout("lento")
+        except httpx.ReadTimeout as causa:
+            raise _ErroDoProvedor("Request timed out.") from causa
+    except _ErroDoProvedor as erro:
+        return erro
+
+
+@pytest.mark.parametrize(
+    "erro", [httpx.ReadTimeout("lento"), TimeoutError("lento"), _erro_com_causa_de_timeout()]
+)
+def test_modelo_que_nao_responde_a_tempo(erro: Exception) -> None:
+    analisador = LangChainAnalyzer(
+        "ollama:qwen3:8b", False, criar_modelo=lambda p, n: ModeloFalso(erro=erro), timeout_s=30
+    )
+    with pytest.raises(AnaliseFalhou, match="o modelo não respondeu em 30 s"):
+        analisador.analisar_matricula("x" * 600)

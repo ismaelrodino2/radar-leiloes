@@ -20,6 +20,8 @@ VARS = (
     "RADAR_EMAIL_DESTINATARIO",
     "RADAR_LINK_RADAR",
     "RADAR_OCR_COMANDO",
+    "RADAR_IA_TIMEOUT_S",
+    "ANTHROPIC_API_KEY",
 )
 URL = "postgresql+pg8000://u:s@127.0.0.1:5432/radar"
 
@@ -104,3 +106,23 @@ def test_le_o_smtp_e_esconde_a_senha(tmp_path: Path) -> None:
     assert amb.smtp_senha is not None and amb.smtp_senha.get_secret_value() == "segredo"
     assert "segredo" not in repr(amb)
     assert amb.link_radar == ""
+
+
+def test_chave_da_anthropic_e_o_tempo_do_modelo(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text(
+        f"RADAR_DATABASE_URL={URL}\nANTHROPIC_API_KEY=chave-de-teste\nRADAR_IA_TIMEOUT_S=120\n",
+        encoding="utf-8",
+    )
+    amb = carregar_ambiente(env)
+    assert amb.anthropic_api_key is not None
+    assert amb.anthropic_api_key.get_secret_value() == "chave-de-teste"
+    assert "chave-de-teste" not in repr(amb)
+    assert amb.ia_timeout_s == 120
+
+
+def test_sem_chave_da_anthropic_e_tempo_padrao(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text(f"RADAR_DATABASE_URL={URL}\nANTHROPIC_API_KEY=\n", encoding="utf-8")
+    amb = carregar_ambiente(env)
+    assert amb.anthropic_api_key is None and amb.ia_timeout_s == 600

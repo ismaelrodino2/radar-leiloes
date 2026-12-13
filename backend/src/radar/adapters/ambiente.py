@@ -37,6 +37,10 @@ class Ambiente(BaseSettings):
     ollama_url: str = "http://127.0.0.1:11434"
     # Janela de contexto do Ollama (tokens): o padrão dele, 2048, cortaria a matrícula em silêncio.
     ollama_num_ctx: int = Field(default=16384, ge=2048)
+    # Quanto esperar a resposta do modelo; o local, só com CPU, leva minutos por documento.
+    ia_timeout_s: int = Field(default=600, ge=1)
+    # Chave do provedor externo, com o nome que o próprio provedor usa (sem o prefixo RADAR_).
+    anthropic_api_key: SecretStr | None = Field(default=None, validation_alias="ANTHROPIC_API_KEY")
 
     @field_validator(
         "dados_dir",
@@ -45,6 +49,7 @@ class Ambiente(BaseSettings):
         "smtp_senha",
         "email_remetente",
         "email_destinatario",
+        "anthropic_api_key",
         mode="before",
     )
     @classmethod
