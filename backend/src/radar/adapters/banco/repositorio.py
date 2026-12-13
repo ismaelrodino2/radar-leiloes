@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import ColumnElement, Select, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from radar.adapters.banco.modelos import (
@@ -1344,32 +1345,36 @@ def lugares_evitados(sessao: Session) -> list[LugarEvitado]:
     return [_lugar_evitado(m) for m in sessao.scalars(consulta)]
 
 
-def evitar_lugar(sessao: Session, cidade: str, bairro: str | None, agora: datetime) -> LugarEvitado:
-    """Põe a cidade (bairro `None`) ou o bairro na lista "nunca mais".
+def evitar_lugar(
+    sessao: Session, cidade: str, bairro: str | None, agora: datetime
+) -> tuple[LugarEvitado, bool]:
+    """Põe a cidade (bairro `None`) ou o bairro na lista "nunca mais"; `True` se o lugar é novo.
 
     O mesmo lugar com outra grafia (acento, caixa, apóstrofo) é o mesmo: devolve o que já existe,
-    com a grafia da primeira vez.
+    com a grafia da primeira vez, e `False`.
     """
     chave_c = chave_cidade(cidade)
     chave_b = chave_cidade(bairro) if bairro is not None else ""
-    existente = sessao.scalars(
+    # ON CONFLICT: dois cliques ao mesmo tempo não dão erro; o segundo espera o primeiro e lê.
+    id_novo = sessao.scalar(
+        pg_insert(LugarEvitadoModelo)
+        .values(
+            cidade=cidade,
+            bairro=bairro,
+            chave_cidade=chave_c,
+            chave_bairro=chave_b,
+            criado_em=agora,
+        )
+        .on_conflict_do_nothing(constraint="uq_lugares_evitados_chave")
+        .returning(LugarEvitadoModelo.id)
+    )
+    modelo = sessao.scalars(
         select(LugarEvitadoModelo).where(
             LugarEvitadoModelo.chave_cidade == chave_c,
             LugarEvitadoModelo.chave_bairro == chave_b,
         )
-    ).one_or_none()
-    if existente is not None:
-        return _lugar_evitado(existente)
-    modelo = LugarEvitadoModelo(
-        cidade=cidade,
-        bairro=bairro,
-        chave_cidade=chave_c,
-        chave_bairro=chave_b,
-        criado_em=agora,
-    )
-    sessao.add(modelo)
-    sessao.flush()
-    return _lugar_evitado(modelo)
+    ).one()
+    return _lugar_evitado(modelo), id_novo is not None
 
 
 def remover_lugar_evitado(sessao: Session, id_: int) -> bool:

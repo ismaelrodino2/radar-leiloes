@@ -164,6 +164,8 @@ Os limites da seção 6.4 são chute educado. Antes de ligar a nota na tela, o a
 
 O `radar mapas calibrar` mostra os sinais e a nota de cada um. **Critério de pronto:** todo `bom` tem nota maior que todo `ruim`, e nenhum `bom` fica abaixo do limite. Se não bater, o autor ajusta os limites, e os números finais viram o padrão. O arquivo de exemplo versionado (`referencias.exemplo.toml`) usa endereços públicos neutros, como a prefeitura e a praça central.
 
+Até a calibração, toda nota mostrada (detalhe, lista e e-mail) vem com o aviso "Nota provisória, ainda não calibrada." **[decisão do autor, 13/12/2026]**.
+
 Isto é o primeiro teste de verdade da ideia: se a renda e a distância da vila não separarem a Farrapos da Cristóvão, o design volta para discussão antes de qualquer tela.
 
 ### 6.7 Na página do Radar

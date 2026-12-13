@@ -60,6 +60,54 @@ export interface ItemImovel {
   verificacao_antiga: boolean
   dados_mudaram: boolean
   link: string
+  /** Nota de localização; `null` sem medição ou com o endereço não achado no mapa. */
+  nota_localizacao: number | null
+  /** A nota está no limite ou abaixo: o único caso em que a coluna fica vermelha. */
+  localizacao_fraca: boolean
+  /** A nota ainda não foi calibrada (spec da localização, 6.6). */
+  nota_provisoria: boolean
+}
+
+export interface ParcelaLocalizacao {
+  sinal: string
+  /** `null` = sinal não verificado. */
+  faixa: string | null
+  pontos: number
+  texto: string
+}
+
+/** A nota aberta, sinal por sinal; o link do Google Maps vale mesmo sem nota. */
+export interface LocalizacaoDetalhe {
+  nota: number | null
+  fraca: boolean
+  parcial: boolean
+  /** `null` = ainda não medido. */
+  precisao: string | null
+  texto_precisao: string
+  parcelas: ParcelaLocalizacao[]
+  google_maps: string
+  atribuicao: string
+  aviso: string
+  /** "Nota provisória, ainda não calibrada."; `null` sem nota ou depois da calibração. */
+  aviso_calibracao: string | null
+}
+
+/** Cidade (bairro `null`) ou bairro que você marcou "nunca mais". */
+export interface LugarEvitado {
+  id: number
+  cidade: string
+  bairro: string | null
+  criado_em: string
+  /** Só no POST: falso quando o lugar já estava na lista (aí não há "desfazer"). */
+  novo: boolean
+}
+
+export interface FaixaLocalizacao {
+  faixa: string
+  sinal: string
+  rotulo_sinal: string
+  rotulo: string
+  padrao: number
 }
 
 export interface Parcela {
@@ -137,6 +185,7 @@ export interface DetalheImovel extends ItemImovel {
   valor_mercado: string | null
   /** A fila visitaria o imóvel com "verificar de novo" (ativo, passa na etapa 1, página na Caixa). */
   pode_verificar: boolean
+  localizacao: LocalizacaoDetalhe
 }
 
 export interface Configuracao {
@@ -164,10 +213,12 @@ export interface Configuracao {
     folga_caixa_percentual: string
     area_minima_m2: string
   }
-  /** Limite e pontos da nota de localização (faixa → pontos). A tela chega no plano 13. */
-  localizacao?: {
+  /** Limite e pontos da nota de localização (faixa → pontos). */
+  localizacao: {
     limite: number
     pontos: Record<string, number>
+    /** Rótulos e pontos padrão, na ordem; derivado: o servidor ignora quando a página manda de volta. */
+    faixas: FaixaLocalizacao[]
   }
 }
 
@@ -210,6 +261,10 @@ export interface ApiPagina {
   enviarEmailDaVerificacao(): Promise<EnvioEmail>
   /** Busca o PDF guardado com o token e abre numa aba nova por uma URL de objeto. */
   abrirMatricula(numero: string): Promise<void>
+  listarLugaresEvitados(): Promise<LugarEvitado[]>
+  /** "nunca mais": `bairro` nulo é a cidade inteira. O mesmo lugar devolve o que já existe. */
+  evitarLugar(cidade: string, bairro: string | null): Promise<LugarEvitado>
+  removerLugarEvitado(id: number): Promise<void>
 }
 
 /** O que `abrirMatricula` usa do navegador; os testes trocam por falsos. */
@@ -270,6 +325,12 @@ export function criarApiPagina(
     anotar: (numero, anotacao) => enviar("POST", `${imovel(numero)}/anotacoes`, anotacao),
     reverificar: (numero) => enviar("POST", `${imovel(numero)}/reverificar`),
     enviarEmailDaVerificacao: () => enviar("POST", "/email/verificacao"),
+    listarLugaresEvitados: () => ler("/lugares-evitados"),
+    evitarLugar: (cidade, bairro) => enviar("POST", "/lugares-evitados", { cidade, bairro }),
+    async removerLugarEvitado(id) {
+      // 204, sem corpo.
+      await chamar(`/lugares-evitados/${id}`, { method: "DELETE" })
+    },
     async abrirMatricula(numero) {
       const resposta = await chamar(`/documentos/${encodeURIComponent(numero)}/matricula`)
       const url = ambiente.criarUrl(await resposta.blob())

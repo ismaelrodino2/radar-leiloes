@@ -7,6 +7,7 @@ import type {
   EnvioEmail,
   ErroCampo,
   ItemImovel,
+  LugarEvitado,
   Simulacao,
 } from "../../src/radar/api"
 
@@ -20,6 +21,11 @@ interface Opcoes {
   falha?: Error
   /** `salvarConfiguracao` responde 422 com este erro de campo. */
   erroSalvar?: ErroCampo
+  lugares?: LugarEvitado[]
+  /** O que o `evitarLugar` devolve. */
+  lugarEvitado?: LugarEvitado
+  /** `removerLugarEvitado` falha com este erro. */
+  erroRemover?: Error
 }
 
 /** API falsa: cada função é um `vi.fn` que devolve o que o teste pediu. */
@@ -50,6 +56,16 @@ export function apiFalsa(o: Opcoes) {
     enviarEmailDaVerificacao: resposta(o.email),
     abrirMatricula: vi.fn(async (): Promise<void> => {
       if (o.falha) throw o.falha
+    }),
+    listarLugaresEvitados: resposta(o.lugares ?? []),
+    evitarLugar: vi.fn<(cidade: string, bairro: string | null) => Promise<LugarEvitado>>(async () => {
+      if (o.falha) throw o.falha
+      if (o.lugarEvitado === undefined) throw new ErroApi("sem resposta no teste")
+      return o.lugarEvitado
+    }),
+    removerLugarEvitado: vi.fn<(id: number) => Promise<void>>(async () => {
+      if (o.falha) throw o.falha
+      if (o.erroRemover) throw o.erroRemover
     }),
   } satisfies ApiPagina
   return api

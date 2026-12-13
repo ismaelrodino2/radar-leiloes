@@ -2,6 +2,9 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+import pytest
+
+from radar.core import localizacao
 from radar.core.achados import Achado, Fonte, ResultadoRegra
 from radar.core.avaliado import ImovelAvaliado
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta
@@ -9,8 +12,15 @@ from radar.core.edital import FUSO
 from radar.core.estado import EstadoImovel
 from radar.core.historico import EventoHistorico, QuedaPreco, RegistroHistorico
 from radar.core.imovel import Modalidade
+from radar.core.localizacao import (
+    ATRIBUICAO_MAPAS,
+    AvaliacaoLocalizacao,
+    PrecisaoEndereco,
+    avaliar_localizacao,
+)
 from radar.core.regras import Regra
 from radar.core.resumo import (
+    linha_localizacao,
     montar_resumo,
     renderizar_resumo,
     renderizar_verificacao,
@@ -18,7 +28,7 @@ from radar.core.resumo import (
     ultima_rodada,
 )
 from radar.core.textos import ROTULO_REGRA
-from tests.fabricas import HORA, avaliado
+from tests.fabricas import HORA, MEDICAO_FRACA, avaliado
 
 T1 = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
 DESDE = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)  # 07:00 em Brasília
@@ -387,3 +397,53 @@ def test_imovel_que_voltou_mais_barato_conta_uma_vez() -> None:
     [item] = r.novos
     assert item.motivo.endswith("; caiu de R$ 150.000,00 para R$ 140.000,00")
     assert renderizar_resumo(r, None).assunto == "Radar: 1 novo"
+
+
+FRACA = avaliar_localizacao(MEDICAO_FRACA)
+PARCIAL_BOA = AvaliacaoLocalizacao(PrecisaoEndereco.NUMERO, 1, (), parcial=True, fraca=False)
+
+
+def _medido(a: ImovelAvaliado, avaliacao: AvaliacaoLocalizacao) -> ImovelAvaliado:
+    return replace(a, resultado=replace(a.resultado, localizacao=avaliacao))
+
+
+def test_linha_de_localizacao() -> None:
+    assert linha_localizacao(None) == ""
+    sem_nota = AvaliacaoLocalizacao(PrecisaoEndereco.NAO_ACHADO, None, (), False, False)
+    assert linha_localizacao(sem_nota) == ""
+    assert linha_localizacao(FRACA) == (
+        "localização: nota \u22123, fraca (provisória, ainda não calibrada)"
+    )
+    assert linha_localizacao(PARCIAL_BOA) == (
+        "localização: nota +1, parcial (provisória, ainda não calibrada)"
+    )
+
+
+def test_linha_de_localizacao_calibrada(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(localizacao, "NOTA_CALIBRADA", True)
+    assert linha_localizacao(FRACA) == "localização: nota \u22123, fraca"
+
+
+def test_imovel_medido_traz_a_nota_e_a_atribuicao() -> None:
+    novo = _medido(avaliado(numero="1"), FRACA)
+    r = montar_resumo([novo], {"1"}, [], [], set(), SEM_COLETA, DESDE, ligadas=LIGADAS)
+    [item] = r.novos
+    assert item.localizacao == linha_localizacao(FRACA)
+    m = renderizar_resumo(r, None)
+    assert item.localizacao in m.texto and ATRIBUICAO_MAPAS in m.texto
+    assert "localização: nota \u22123, fraca" in m.html and "OpenStreetMap" in m.html
+
+
+def test_sem_medicao_nem_linha_nem_atribuicao() -> None:
+    r = montar_resumo(
+        [avaliado(numero="1")], {"1"}, [], [], set(), SEM_COLETA, DESDE, ligadas=LIGADAS
+    )
+    m = renderizar_resumo(r, None)
+    assert "localização:" not in m.texto and ATRIBUICAO_MAPAS not in m.texto
+    assert "OpenStreetMap" not in m.html
+
+
+def test_verificacao_mostra_a_nota() -> None:
+    medido = _medido(avaliado(numero="1"), FRACA)
+    m = renderizar_verificacao([medido], None, ligadas=LIGADAS, saude=SEM_COLETA)
+    assert linha_localizacao(FRACA) in m.texto and ATRIBUICAO_MAPAS in m.texto

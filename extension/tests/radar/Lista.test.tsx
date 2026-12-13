@@ -24,6 +24,23 @@ describe("Lista", () => {
     expect(screen.queryByText("cabe só pela folga")).toBeNull()
   })
 
+  it("coluna Localização: nota fraca em vermelho, com provisória", async () => {
+    const fraco = { ...ITEM, nota_localizacao: -3, localizacao_fraca: true, nota_provisoria: true }
+    render(<Lista api={apiFalsa({ imoveis: [fraco] })} />)
+    expect(await screen.findByRole("columnheader", { name: "Localização" })).toBeInTheDocument()
+    const linha = within(screen.getByText("PORTO ALEGRE").closest("tr") as HTMLElement)
+    expect(linha.getByText("\u22123")).toHaveClass("text-destructive")
+    expect(linha.getByText("provisória")).toBeInTheDocument()
+  })
+
+  it("coluna Localização: nota boa sem vermelho, e sem nota diz sem nota", async () => {
+    const bom = { ...ITEM, nota_localizacao: 1 }
+    render(<Lista api={apiFalsa({ imoveis: [bom, ITEM_FOLGA] })} />)
+    expect(await screen.findByText("+1")).not.toHaveClass("text-destructive")
+    expect(screen.queryByText("provisória")).toBeNull()
+    expect(screen.getByText("sem nota")).toBeInTheDocument()
+  })
+
   it("leilão SFI mostra lance mínimo com o aviso", async () => {
     render(<Lista api={apiFalsa({ imoveis: [{ ...ITEM, modalidade: "Leilão SFI", rotulo_preco: "lance mínimo" }] })} />)
     expect(await screen.findByText(/lance mínimo/)).toBeInTheDocument()

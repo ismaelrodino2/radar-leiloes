@@ -8,8 +8,9 @@ import { Textarea } from "@/components/ui/textarea"
 import type { ApiPagina, Configuracao, ErroCampo, Perfil, Regra, Simulacao } from "../api"
 import { Carregando, errosDoCampo, ErrosGerais, errosSemCampo, MensagensDoCampo, mensagemDe, Secao } from "../componentes"
 import { dinheiroParaEditar, lerDinheiro } from "../dinheiro"
-import { formatarReais, REGRAS_EM_ORDEM, rotuloRegra } from "../formato"
+import { formatarPontos, formatarReais, REGRAS_EM_ORDEM, rotuloRegra } from "../formato"
 import { Erro } from "./Erro"
+import { LugaresEvitados } from "./LugaresEvitados"
 
 interface Props {
   api: ApiPagina
@@ -58,7 +59,32 @@ const CAMINHOS = [
   ...CAMPOS_REGRAS.map(([c]) => `regras.${c}`),
   "regras.ligadas",
   "regras.perfil",
+  "localizacao",
 ]
+
+/** Erros da nota que não são de uma faixa só (ex.: a cidade procurada com ponto negativo). */
+const CAMINHOS_DA_NOTA = new Set(["localizacao", "localizacao.pontos"])
+
+export const MENSAGEM_INTEIRO = "use um número inteiro (ex.: -2)"
+
+/** Texto da tela → inteiro; aceita o menos tipográfico ("−2") e o "+". `null` se não é inteiro. */
+function lerInteiro(texto: string): number | null {
+  const limpo = texto.trim().replace("\u2212", "-")
+  return /^[+-]?\d+$/.test(limpo) ? Number(limpo) : null
+}
+
+/** Limite e pontos da nota como estão nos campos (texto, para mostrar o que se digitou). */
+interface NotaEmTexto {
+  limite: string
+  pontos: Record<string, string>
+}
+
+function notaEmTexto(c: Configuracao): NotaEmTexto {
+  return {
+    limite: String(c.localizacao.limite),
+    pontos: Object.fromEntries(Object.entries(c.localizacao.pontos).map(([f, p]) => [f, String(p)])),
+  }
+}
 
 function cidadesEmTexto(cidades: string[]): string {
   return cidades.join(", ")
@@ -104,14 +130,20 @@ function paraEditar(c: Configuracao): Configuracao {
   }
 }
 
-/** O formulário com os campos em reais lidos de volta; um campo que não lê vira erro de campo. */
-function paraApi(c: Configuracao): { config: Configuracao; erros: ErroCampo[] } {
+/** O formulário com os campos em reais e os da nota lidos de volta; o que não lê vira erro de campo. */
+function paraApi(c: Configuracao, nota: NotaEmTexto): { config: Configuracao; erros: ErroCampo[] } {
   const erros: ErroCampo[] = []
   function ler(campo: string, texto: string): string {
     const leitura = lerDinheiro(texto)
     if (leitura.ok) return leitura.valor
     erros.push({ campo, mensagem: leitura.erro })
     return texto
+  }
+  function inteiro(campo: string, texto: string): number {
+    const n = lerInteiro(texto)
+    if (n !== null) return n
+    erros.push({ campo, mensagem: MENSAGEM_INTEIRO })
+    return 0
   }
   const p = c.preferencias
   const config = {
@@ -123,6 +155,13 @@ function paraApi(c: Configuracao): { config: Configuracao; erros: ErroCampo[] } 
       preco_maximo: ler("preferencias.preco_maximo", p.preco_maximo),
     },
     custos: { ...c.custos, manutencao_mensal: ler("custos.manutencao_mensal", c.custos.manutencao_mensal) },
+    localizacao: {
+      ...c.localizacao,
+      limite: inteiro("localizacao.limite", nota.limite),
+      pontos: Object.fromEntries(
+        Object.entries(nota.pontos).map(([f, texto]) => [f, inteiro(`localizacao.pontos.${f}`, texto)]),
+      ),
+    },
   }
   return { config, erros }
 }
@@ -131,6 +170,7 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
   const [form, setForm] = useState<Configuracao | null>(null)
   const [cidades, setCidades] = useState("")
   const [itbi, setItbi] = useState("")
+  const [nota, setNota] = useState<NotaEmTexto>({ limite: "", pontos: {} })
   const [erroCarga, setErroCarga] = useState<unknown>(null)
   const [simulacao, setSimulacao] = useState<Simulacao | null>(null)
   const [falhaSimulacao, setFalhaSimulacao] = useState("")
@@ -143,6 +183,7 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
     setForm(paraEditar(c))
     setCidades(cidadesEmTexto(c.preferencias.cidades))
     setItbi(itbiEmTexto(c.custos.itbi_por_cidade))
+    setNota(notaEmTexto(c))
   }
 
   useEffect(() => {
@@ -152,11 +193,14 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
   const leitura =
     form === null
       ? null
-      : paraApi({
-          ...form,
-          preferencias: { ...form.preferencias, cidades: textoEmCidades(cidades) },
-          custos: { ...form.custos, itbi_por_cidade: textoEmItbi(itbi) },
-        })
+      : paraApi(
+          {
+            ...form,
+            preferencias: { ...form.preferencias, cidades: textoEmCidades(cidades) },
+            custos: { ...form.custos, itbi_por_cidade: textoEmItbi(itbi) },
+          },
+          nota,
+        )
   const errosLocais = leitura?.erros ?? []
   // O que vai para a API; `null` enquanto algum campo em reais não lê (nem simula nem salva).
   const montada: Configuracao | null = leitura === null || errosLocais.length ? null : leitura.config
@@ -202,6 +246,37 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
     setAviso("")
     setForm((f) => (f === null ? f : { ...f, [secao]: { ...f[secao], [chave]: valor } }))
   }
+
+  function mudarNota(mudar: (n: NotaEmTexto) => NotaEmTexto) {
+    setErrosSalvar([])
+    setAviso("")
+    setNota(mudar)
+  }
+
+  /** Campo inteiro da nota: o limite ou os pontos de uma faixa. */
+  function campoInteiro(caminho: string, rotulo: string, valor: string, aoMudar: (v: string) => void, dica?: string) {
+    const id = caminho.replaceAll(".", "-")
+    const doCampo = errosDoCampo(erros, caminho)
+    return (
+      <div key={caminho} className="space-y-1">
+        <Label htmlFor={id}>{rotulo}</Label>
+        <Input
+          id={id}
+          inputMode="numeric"
+          className="max-w-24"
+          value={valor}
+          aria-invalid={doCampo.length > 0 || undefined}
+          aria-describedby={doCampo.length ? `${id}-erro` : undefined}
+          onChange={(e) => aoMudar(e.target.value)}
+        />
+        {dica && <p className="text-xs text-muted-foreground">{dica}</p>}
+        <MensagensDoCampo id={`${id}-erro`} erros={doCampo} />
+      </div>
+    )
+  }
+
+  // As faixas vêm da API, na ordem, com o rótulo do sinal: um grupo por sinal.
+  const sinais = [...new Set(form.localizacao.faixas.map((f) => f.rotulo_sinal))]
 
   function ligar(regra: Regra, ligada: boolean) {
     if (form === null) return
@@ -360,6 +435,46 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
           <div className="grid gap-4 sm:grid-cols-2">
             {CAMPOS_REGRAS.map(([c, rotulo]) => campoTexto("regras", c, rotulo, form.regras[c]))}
           </div>
+        </div>
+      </Secao>
+
+      <LugaresEvitados api={api} />
+
+      <Secao titulo="Nota de localização">
+        <div className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            A nota soma os pontos de cada sinal medido nos mapas públicos. Os pontos dizem quanto cada coisa importa
+            para você; as faixas são medida e não mudam aqui. Números inteiros, de -5 a 5.
+          </p>
+          {campoInteiro(
+            "localizacao.limite",
+            "Limite da nota",
+            nota.limite,
+            (v) => mudarNota((n) => ({ ...n, limite: v })),
+            "nota igual ou abaixo disto é localização fraca",
+          )}
+          <MensagensDoCampo
+            id="localizacao-erro"
+            erros={erros.filter((e) => CAMINHOS_DA_NOTA.has(e.campo))}
+          />
+          {sinais.map((sinal) => (
+            <fieldset key={sinal} className="space-y-2">
+              <legend className="text-sm font-medium">{sinal}</legend>
+              <div className="grid gap-4 sm:grid-cols-3">
+                {form.localizacao.faixas
+                  .filter((f) => f.rotulo_sinal === sinal)
+                  .map((f) =>
+                    campoInteiro(
+                      `localizacao.pontos.${f.faixa}`,
+                      `${f.rotulo_sinal}: ${f.rotulo}`,
+                      nota.pontos[f.faixa] ?? "",
+                      (v) => mudarNota((n) => ({ ...n, pontos: { ...n.pontos, [f.faixa]: v } })),
+                      `padrão: ${formatarPontos(f.padrao)}`,
+                    ),
+                  )}
+              </div>
+            </fieldset>
+          ))}
         </div>
       </Secao>
     </div>
