@@ -1306,6 +1306,7 @@ def ia_avaliar(
     # Importado aqui: o LangChain demora a carregar e só os comandos de IA precisam dele.
     from radar.adapters.ia import langchain_analyzer
     from radar.adapters.ia import langsmith as ls
+    from radar.adapters.ia.fluxo import chave_do_modelo
 
     analisadores: dict[str, langchain_analyzer.LangChainAnalyzer] = {}
     externos: list[str] = []  # o texto sai da máquina (vai anonimizado)
@@ -1320,7 +1321,7 @@ def ia_avaliar(
             ambiente.ia_permite_externo,
             ollama_url=ambiente.ollama_url,
             ollama_num_ctx=ambiente.ollama_num_ctx,
-            api_key=ambiente.anthropic_api_key,
+            api_key=chave_do_modelo(ambiente, nome),
             timeout_s=ambiente.ia_timeout_s,
         )
         try:

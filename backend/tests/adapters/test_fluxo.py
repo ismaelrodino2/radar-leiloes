@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from radar.adapters.ambiente import Ambiente
-from radar.adapters.ia.fluxo import FluxoAnaliseMatricula, criar_analisador
+from radar.adapters.ia.fluxo import FluxoAnaliseMatricula, chave_do_modelo, criar_analisador
 from radar.adapters.ia.langchain_analyzer import LangChainAnalyzer
 from radar.core.analise import (
     AnaliseEdital,
@@ -253,3 +253,31 @@ def test_forte_mal_escrito_nao_e_montado_e_avisa() -> None:
 def test_limiar_vem_do_ambiente() -> None:
     assert _ambiente().ia_confianca_minima == Decimal("0.7")
     assert criar_analisador(_ambiente(ia_confianca_minima="0.5")).limiar == Decimal("0.5")
+
+
+def test_cada_modelo_recebe_a_chave_do_seu_provedor() -> None:
+    ambiente = _ambiente(ANTHROPIC_API_KEY="chave-anthropic", OPENAI_API_KEY="chave-openai")
+    openai = chave_do_modelo(ambiente, "openai:gpt-5.4-mini")
+    anthropic = chave_do_modelo(ambiente, "anthropic:claude-haiku-5-5")
+    assert openai is not None and openai.get_secret_value() == "chave-openai"
+    assert anthropic is not None and anthropic.get_secret_value() == "chave-anthropic"
+    assert chave_do_modelo(ambiente, "ollama:qwen3:8b") is None
+
+
+def test_forte_openai_com_licenca_e_chave_e_montado() -> None:
+    ambiente = _ambiente(
+        modelo_ia_forte="openai:gpt-5.4-mini", ia_permite_externo=True, OPENAI_API_KEY="chave"
+    )
+    fluxo = criar_analisador(ambiente)
+    assert fluxo.forte is not None and fluxo.forte.modelo == "openai:gpt-5.4-mini"
+    assert fluxo.aviso is None
+
+
+def test_forte_openai_sem_chave_avisa(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    ambiente = _ambiente(
+        modelo_ia_forte="openai:gpt-5.4-mini", ia_permite_externo=True, ANTHROPIC_API_KEY="outra"
+    )
+    fluxo = criar_analisador(ambiente)
+    assert fluxo.forte is None
+    assert fluxo.aviso == "modelo forte desligado: falta OPENAI_API_KEY"
