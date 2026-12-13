@@ -21,6 +21,8 @@ export type Regra =
   | "fracao_ideal"
   | "matricula_indisponivel"
   | "ocupado"
+  | "lugar_evitado"
+  | "localizacao_fraca"
 
 export type Perfil = "conservador" | "equilibrado" | "agressivo"
 export type ResultadoRegra = "passou" | "nao_verificado" | "achou"
@@ -161,6 +163,11 @@ export interface Configuracao {
     ligadas: Regra[]
     folga_caixa_percentual: string
     area_minima_m2: string
+  }
+  /** Limite e pontos da nota de localização (faixa → pontos). A tela chega no plano 13. */
+  localizacao?: {
+    limite: number
+    pontos: Record<string, number>
   }
 }
 

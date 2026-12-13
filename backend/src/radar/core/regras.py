@@ -12,6 +12,9 @@ class Regra(StrEnum):
     FRACAO_IDEAL = "fracao_ideal"
     MATRICULA_INDISPONIVEL = "matricula_indisponivel"
     OCUPADO = "ocupado"
+    # Localização (spec 2026-12-13-localizacao-design.md, seção 6.5).
+    LUGAR_EVITADO = "lugar_evitado"
+    LOCALIZACAO_FRACA = "localizacao_fraca"
 
 
 class Perfil(StrEnum):
@@ -22,16 +25,19 @@ class Perfil(StrEnum):
 
 REGRAS_POR_PERFIL: Mapping[Perfil, frozenset[Regra]] = MappingProxyType(
     {
-        Perfil.CONSERVADOR: frozenset(Regra),
+        # A nota de localização vem desligada em todos os perfis (na dúvida, o radar mostra), e
+        # a lista de lugares evitados vem ligada em todos (é escolha explícita do usuário).
+        Perfil.CONSERVADOR: frozenset(Regra) - {Regra.LOCALIZACAO_FRACA},
         Perfil.EQUILIBRADO: frozenset(
             {
                 Regra.GRAVAME,
                 Regra.FRACAO_IDEAL,
                 Regra.MATRICULA_INDISPONIVEL,
                 Regra.OCUPADO,
+                Regra.LUGAR_EVITADO,
             }
         ),
-        Perfil.AGRESSIVO: frozenset(),
+        Perfil.AGRESSIVO: frozenset({Regra.LUGAR_EVITADO}),
     }
 )
 

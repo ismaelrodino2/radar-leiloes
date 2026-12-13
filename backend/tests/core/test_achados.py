@@ -23,3 +23,7 @@ def test_combinar_nao_verificado_vence_passou_e_empate_fica_o_primeiro() -> None
 
 def test_combinar_vazio() -> None:
     assert combinar([]) == {}
+
+
+def test_fonte_dos_mapas() -> None:
+    assert Fonte.MAPAS.value == "mapas públicos"

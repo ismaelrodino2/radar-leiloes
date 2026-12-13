@@ -7,7 +7,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.modelos import DocumentoModelo
-from radar.adapters.banco.repositorio import ler_configuracao, status_matriculas, ultimos_documentos
+from radar.adapters.banco.repositorio import (
+    evitar_lugar,
+    ler_configuracao,
+    status_matriculas,
+    ultimos_documentos,
+)
 from radar.adapters.download_caixa import criar_cliente
 from radar.core.documentos import (
     RegistroDocumento,
@@ -382,3 +387,16 @@ def test_edital_302_pausa_os_proximos_editais_por_24h(
     assert pausado.status_http is None and "pausado" in (pausado.erro or "")
     baixar_edital(fabrica, cliente, tmp_path, NUMERO_3, "EL3", AGORA + timedelta(hours=25))
     assert len(pedidos) == 2
+
+
+def test_nao_baixa_matricula_de_lugar_evitado(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    evitado = _linha(NUMERO_3).replace("SÃO JOÃO", "BAIRRO EVITADO")
+    _preparar(fabrica, tmp_path, [LINHA_OK, evitado])
+    with fabrica.begin() as s:
+        evitar_lugar(s, "Porto Alegre", "Bairro Evitado", AGORA)
+    cliente = _cliente_por_url({url_matricula("RS", NUMERO_1): httpx.Response(200, content=PDF)})
+    r = baixar_matriculas_pendentes(fabrica, cliente, tmp_path, AGORA, dormir=lambda s: None)
+    assert (r.baixados, r.pendentes) == (1, 0)
+    assert not (tmp_path / "caixa" / "matriculas" / f"{NUMERO_3}.pdf").exists()

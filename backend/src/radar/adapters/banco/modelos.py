@@ -14,6 +14,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -116,7 +117,28 @@ class ConfiguracaoModelo(Base):
     regras_ligadas: Mapped[list[str]] = mapped_column(JSON)
     folga_caixa_percentual: Mapped[Decimal] = mapped_column(Numeric)
     area_minima_m2: Mapped[Decimal] = mapped_column(Numeric)
+    # Nota de localização: o limite e os pontos por faixa (só as faixas gravadas; as outras
+    # ganham o padrão na leitura).
+    localizacao_limite: Mapped[int] = mapped_column(Integer, server_default="-2")
+    localizacao_pontos: Mapped[dict[str, int]] = mapped_column(JSON, server_default="{}")
     atualizada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LugarEvitadoModelo(Base):
+    """Cidade ou bairro que o usuário marcou "nunca mais". Fica só no banco, nunca no TOML."""
+
+    __tablename__ = "lugares_evitados"
+    __table_args__ = (
+        UniqueConstraint("chave_cidade", "chave_bairro", name="uq_lugares_evitados_chave"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cidade: Mapped[str] = mapped_column(Text)
+    bairro: Mapped[str | None] = mapped_column(Text)
+    chave_cidade: Mapped[str] = mapped_column(Text)
+    # "" = a cidade inteira.
+    chave_bairro: Mapped[str] = mapped_column(Text)
+    criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class VisitaModelo(Base):

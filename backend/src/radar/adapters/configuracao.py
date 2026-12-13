@@ -12,6 +12,7 @@ from pydantic import (
     model_validator,
 )
 
+from radar.core.localizacao import PONTOS_PADRAO, Faixa, ParametrosLocalizacao
 from radar.core.preferencias import ParametrosCusto, Preferencias
 
 MENSAGEM_CENTAVOS = "use no máximo 2 casas decimais (centavos)"
@@ -71,7 +72,32 @@ class ModeloCustos(BaseModel):
     manutencao_mensal: _Dinheiro
 
 
-def carregar_configuracao(caminho: Path) -> tuple[Preferencias, ParametrosCusto]:
+_FAIXAS_DA_CIDADE = frozenset({Faixa.CIDADE_DOIS_OU_MAIS, Faixa.CIDADE_UM, Faixa.CIDADE_NENHUM})
+_Pontos = Annotated[int, Field(ge=-5, le=5)]
+
+
+class ModeloLocalizacao(BaseModel):
+    """Limite e pontos da nota de localização: só as faixas que mudam; as outras ficam no padrão.
+
+    Os cortes das faixas (100 m, 1,5 da mediana etc.) são medida e não entram aqui (spec 6.4).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    limite: Annotated[int, Field(ge=-20, le=20)]
+    pontos: dict[Faixa, _Pontos] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _cidade_nunca_tira_ponto(self) -> Self:
+        if any(self.pontos[f] < 0 for f in _FAIXAS_DA_CIDADE if f in self.pontos):
+            raise ValueError("a cidade procurada nunca tira ponto (use 0 ou mais)")
+        return self
+
+    def parametros(self) -> ParametrosLocalizacao:
+        return ParametrosLocalizacao(self.limite, {**PONTOS_PADRAO, **self.pontos})
+
+
+def _ler_toml(caminho: Path) -> dict[str, Any]:
     try:
         texto = caminho.read_text(encoding="utf-8")
     except UnicodeDecodeError as e:
@@ -83,11 +109,25 @@ def carregar_configuracao(caminho: Path) -> tuple[Preferencias, ParametrosCusto]
         dados = tomllib.loads(texto, parse_float=Decimal)
     except tomllib.TOMLDecodeError as e:
         raise ConfiguracaoInvalida(f"{caminho}: TOML malformado ({e})") from e
-
-    desconhecidas = sorted(set(dados) - {"preferencias", "custos"})
+    desconhecidas = sorted(set(dados) - {"preferencias", "custos", "localizacao"})
     if desconhecidas:
         raise ConfiguracaoInvalida(f"{caminho}: tabela desconhecida: {', '.join(desconhecidas)}")
+    return dados
 
+
+def carregar_localizacao(caminho: Path) -> ParametrosLocalizacao | None:
+    """Os parâmetros da tabela `[localizacao]`, ou None quando o arquivo não tem a tabela."""
+    dados = _ler_toml(caminho)
+    if "localizacao" not in dados:
+        return None
+    try:
+        return ModeloLocalizacao.model_validate(dados["localizacao"]).parametros()
+    except ValidationError as e:
+        raise ConfiguracaoInvalida(_mensagem(caminho, "localizacao", e)) from e
+
+
+def carregar_configuracao(caminho: Path) -> tuple[Preferencias, ParametrosCusto]:
+    dados = _ler_toml(caminho)
     try:
         prefs = ModeloPreferencias.model_validate(_tabela(dados, "preferencias"))
     except ValidationError as e:

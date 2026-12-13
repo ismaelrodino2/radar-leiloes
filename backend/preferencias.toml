@@ -17,3 +17,11 @@ manutencao_mensal = 500             # condomínio, IPTU, luz etc. por mês, enqu
 
 [custos.itbi_por_cidade]
 "Porto Alegre" = 3
+
+# Nota de localização (mapas públicos). Nota no limite ou abaixo dele é "localização fraca".
+# Os pontos de cada faixa ficam no padrão; para mudar um, descomente e ajuste (de -5 a 5).
+[localizacao]
+limite = -2
+
+# [localizacao.pontos]
+# enchente_dentro = 0   # a enchente de 2024 deixa de contar

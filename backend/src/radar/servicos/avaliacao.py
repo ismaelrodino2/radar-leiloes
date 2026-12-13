@@ -1,4 +1,4 @@
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any
@@ -16,7 +16,10 @@ from radar.adapters.banco.repositorio import (
     imoveis_ativos,
     imoveis_fora_da_lista,
     imovel_existe,
+    lugares_evitados,
     marcas_do_usuario,
+    medicoes,
+    medicoes_gravadas,
     status_matriculas,
     ultima_versao,
     ultimas_analises,
@@ -44,6 +47,8 @@ from radar.core.historico import RegistroHistorico
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.pendencias import motivos_de_interesse, pendencias
 from radar.core.regras import Regra
+from radar.core.regras_localizacao import DadosLocalizacao
+from radar.servicos.localizacao import hash_endereco
 
 # Só nessas modalidades há leilão com data: em venda direta o edital velho não diz nada.
 MODALIDADES_DE_LEILAO = frozenset({Modalidade.LEILAO_SFI, Modalidade.LICITACAO_ABERTA})
@@ -53,6 +58,29 @@ MODALIDADES_DE_LEILAO = frozenset({Modalidade.LEILAO_SFI, Modalidade.LICITACAO_A
 class Avaliacao:
     resultados: list[ResultadoEtapa1]
     data_geracao: str | None
+
+
+def dados_de_localizacao(
+    sessao: Session, configuracao: Configuracao, imoveis: Sequence[Imovel]
+) -> DadosLocalizacao:
+    """Medições dos `imoveis`, lugares evitados e os parâmetros da nota.
+
+    Medição de outro endereço (a Caixa corrigiu o endereço depois da medição) não vale: o imóvel
+    fica sem nota até o `localizar` medir de novo.
+    """
+    numeros = [i.numero for i in imoveis]
+    hashes = {n: h for n, (h, _) in medicoes_gravadas(sessao).items()}
+    gravadas = medicoes(sessao, numeros)
+    validas = {
+        i.numero: gravadas[i.numero]
+        for i in imoveis
+        if i.numero in gravadas and hashes.get(i.numero) == hash_endereco(i)
+    }
+    return DadosLocalizacao(
+        medicoes=validas,
+        lugares_evitados=lugares_evitados(sessao),
+        parametros=configuracao.localizacao,
+    )
 
 
 def avaliar_ativos(sessao: Session, configuracao: Configuracao) -> Avaliacao | None:
@@ -67,6 +95,7 @@ def avaliar_ativos(sessao: Session, configuracao: Configuracao) -> Avaliacao | N
         configuracao.custos,
         configuracao.regras,
         status_matriculas(sessao),
+        dados_de_localizacao(sessao, configuracao, imoveis),
     )
     return Avaliacao(resultados=resultados, data_geracao=versao.data_geracao)
 
@@ -176,6 +205,7 @@ def avaliar_com_estado(
         configuracao.custos,
         configuracao.regras,
         matriculas,
+        dados_de_localizacao(sessao, configuracao, escolhidos),
     )
     verificacoes = ultimas_verificacoes(sessao)
     mudancas = ultimas_mudancas(sessao)

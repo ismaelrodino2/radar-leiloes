@@ -4,7 +4,12 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from radar.adapters.banco.repositorio import gravar_medicao, ler_medicao, medicoes_gravadas
+from radar.adapters.banco.repositorio import (
+    gravar_medicao,
+    ler_medicao,
+    medicoes,
+    medicoes_gravadas,
+)
 from radar.core.localizacao import (
     Medicao,
     Ponto,
@@ -66,3 +71,13 @@ def test_cidade_sem_nenhum_dado_volta_como_none(
         gravar_medicao(s, NUMERO, sem_cidade, "abc", "v1", AGORA)
     with fabrica() as s:
         assert ler_medicao(s, NUMERO) == sem_cidade
+
+
+def test_medicoes_em_lote(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_OK], AGORA)
+    with fabrica.begin() as s:
+        gravar_medicao(s, NUMERO, COMPLETA, "abc", "v1", AGORA)
+    with fabrica() as s:
+        assert medicoes(s) == {NUMERO: COMPLETA}
+        assert medicoes(s, [NUMERO]) == {NUMERO: COMPLETA}
+        assert medicoes(s, ["9999999999999"]) == {}
