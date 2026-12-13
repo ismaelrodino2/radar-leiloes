@@ -96,6 +96,39 @@ describe("criarApiPagina", () => {
     expect(abrirAba).toHaveBeenCalledWith("blob:exemplo")
   })
 
+  it("libera a URL de objeto 60 s depois de abrir a aba", async () => {
+    vi.useFakeTimers()
+    try {
+      const { buscar } = falso(() => new Response("%PDF-1.4 exemplo"))
+      const revogarUrl = vi.fn()
+      const api = criarApiPagina("http://x", "t", buscar, {
+        abrirAba: async () => undefined,
+        criarUrl: () => "blob:x",
+        revogarUrl,
+      })
+      await api.abrirMatricula("1")
+      expect(revogarUrl).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(60_000)
+      expect(revogarUrl).toHaveBeenCalledWith("blob:x")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("libera a URL de objeto mesmo quando a aba não abre", async () => {
+    const { buscar } = falso(() => new Response("%PDF-1.4 exemplo"))
+    const revogarUrl = vi.fn()
+    const api = criarApiPagina("http://x", "t", buscar, {
+      abrirAba: async () => {
+        throw new Error("aba recusada")
+      },
+      criarUrl: () => "blob:x",
+      revogarUrl,
+    })
+    await expect(api.abrirMatricula("1")).rejects.toThrow("aba recusada")
+    expect(revogarUrl).toHaveBeenCalledWith("blob:x")
+  })
+
   it("matrícula que não está guardada vira erro e não abre aba", async () => {
     const { buscar } = falso(json({ detail: "matrícula não disponível" }, 404))
     const abrirAba = vi.fn(async () => undefined)

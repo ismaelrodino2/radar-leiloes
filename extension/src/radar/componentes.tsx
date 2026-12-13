@@ -3,7 +3,7 @@ import { cn } from "cn"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { ErroCampo, EstadoImovel } from "./api"
-import { AVISO_DESCONTO, AVISO_LANCE, formatarPercentual, formatarReais, rotuloEstado } from "./formato"
+import { AVISO_DESCONTO, AVISO_LANCE, formatarPercentual, formatarReais, linkSeguro, rotuloEstado } from "./formato"
 
 // Pedaços de tela usados por mais de uma tela. Vermelho (text-destructive) só para red flag,
 // alerta e "cabe só pela folga".
@@ -60,6 +60,17 @@ export function Secao({ titulo, children, className }: { titulo: string; childre
   )
 }
 
+/** Link para fora a partir de um endereço da API; endereço que não é http(s) vira texto. */
+export function LinkExterno({ href, children }: { href: string; children: ReactNode }) {
+  const seguro = linkSeguro(href)
+  if (seguro === null) return <span>{children}</span>
+  return (
+    <a className="underline" href={seguro} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  )
+}
+
 export function Carregando() {
   return <p className="p-6 text-muted-foreground">Carregando...</p>
 }
@@ -76,6 +87,25 @@ export function MensagensDoCampo({ id, erros }: { id: string; erros: ErroCampo[]
     <p id={id} className="text-xs text-destructive">
       {erros.map((e) => e.mensagem).join("; ")}
     </p>
+  )
+}
+
+/** Erros que não cabem em nenhum dos campos dados: aparecem como mensagem geral. */
+export function errosSemCampo(erros: ErroCampo[], campos: string[]): ErroCampo[] {
+  return erros.filter((e) => !campos.some((c) => errosDoCampo([e], c).length > 0))
+}
+
+/** Lista de erros gerais, com o caminho que o servidor mandou. */
+export function ErrosGerais({ erros }: { erros: ErroCampo[] }) {
+  if (erros.length === 0) return null
+  return (
+    <ul className="text-sm text-destructive">
+      {erros.map((e) => (
+        <li key={`${e.campo}-${e.mensagem}`}>
+          {e.campo}: {e.mensagem}
+        </li>
+      ))}
+    </ul>
   )
 }
 

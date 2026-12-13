@@ -11,6 +11,9 @@ import {
   Carregando,
   Desconto,
   errosDoCampo,
+  ErrosGerais,
+  errosSemCampo,
+  LinkExterno,
   MensagensDoCampo,
   mensagemDe,
   Preco,
@@ -22,7 +25,7 @@ import {
   formatarData,
   formatarPercentual,
   formatarReais,
-  linkExterno,
+  linkSeguro,
   NAO_ENCONTRADO_NO_EDITAL,
   rotuloMotivo,
   rotuloRegra,
@@ -74,16 +77,15 @@ function DadosDoEdital({ edital }: { edital: Edital | null }) {
       <div className="flex gap-2">
         <dt className="text-muted-foreground">Site do leilão:</dt>
         <dd>
-          {edital.site === null ? (
-            NAO_ENCONTRADO_NO_EDITAL
-          ) : (
-            <a className="underline" href={linkExterno(edital.site)} target="_blank" rel="noreferrer">
-              {edital.site}
-            </a>
-          )}
+          {edital.site === null ? NAO_ENCONTRADO_NO_EDITAL : <LinkExterno href={edital.site}>{edital.site}</LinkExterno>}
         </dd>
       </div>
       <DadoDoEdital rotulo="Leiloeiro" valor={edital.leiloeiro} />
+      {edital.url_caixa !== null && (
+        <div>
+          <LinkExterno href={edital.url_caixa}>edital (PDF da Caixa)</LinkExterno>
+        </div>
+      )}
     </dl>
   )
 }
@@ -123,6 +125,7 @@ function ValorDeMercado({ d, aoGravar }: { d: DetalheImovel; aoGravar: (valor: s
         )}
       </div>
       <MensagensDoCampo id="valor-mercado-erro" erros={doCampo} />
+      <ErrosGerais erros={errosSemCampo(erros, ["valor"])} />
     </div>
   )
 }
@@ -195,6 +198,7 @@ function NovaAnotacao({
         />
         <MensagensDoCampo id="anotacao-texto-erro" erros={campo("texto")} />
       </div>
+      <ErrosGerais erros={errosSemCampo(erros, ["data", "texto", "ocupacao"])} />
       <Button type="submit">Anotar</Button>
     </form>
   )
@@ -231,6 +235,8 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
 
   if (erro) return <Erro erro={erro} />
   if (d === null) return <Carregando />
+
+  const fotos = d.fotos.map(linkSeguro).filter((f): f is string => f !== null)
 
   async function abrirMatricula() {
     try {
@@ -401,14 +407,10 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
             <DadosDoEdital edital={d.edital} />
             <ul className="space-y-1 text-sm">
               <li>
-                <a className="underline" href={d.link} target="_blank" rel="noreferrer">
-                  página da Caixa
-                </a>
+                <LinkExterno href={d.link}>página da Caixa</LinkExterno>
               </li>
               <li>
-                <a className="underline" href={d.matricula.url_caixa} target="_blank" rel="noreferrer">
-                  matrícula no site da Caixa
-                </a>
+                <LinkExterno href={d.matricula.url_caixa}>matrícula no site da Caixa</LinkExterno>
                 <span className="text-muted-foreground">
                   {" "}
                   ({d.matricula.status === null ? "ainda não baixada" : (STATUS_MATRICULA[d.matricula.status] ?? d.matricula.status)})
@@ -451,10 +453,10 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
         </Secao>
       </div>
 
-      {d.fotos.length > 0 && (
+      {fotos.length > 0 && (
         <Secao titulo="Fotos">
           <div className="flex flex-wrap gap-2">
-            {d.fotos.map((f, i) => (
+            {fotos.map((f, i) => (
               <img key={f} src={f} alt={`foto ${i + 1} do imóvel`} className="h-40 rounded-md object-cover" />
             ))}
           </div>

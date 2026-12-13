@@ -14,6 +14,11 @@ describe("rotas", () => {
     expect(lerRota("#/imovel/")).toEqual({ tela: "lista" })
   })
 
+  it("número com escape inválido volta para a lista em vez de quebrar", () => {
+    expect(lerRota("#/imovel/%")).toEqual({ tela: "lista" })
+    expect(lerRota("#/imovel/%E0%A4%A")).toEqual({ tela: "lista" })
+  })
+
   it("monta o hash de cada rota", () => {
     expect(hashDe({ tela: "lista" })).toBe("#/")
     expect(hashDe({ tela: "imovel", numero: "1000000000001" })).toBe("#/imovel/1000000000001")

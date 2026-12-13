@@ -50,6 +50,34 @@ describe("Detalhe", () => {
     )
   })
 
+  it("link do edital no site da Caixa", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    expect(await screen.findByRole("link", { name: "edital (PDF da Caixa)" })).toHaveAttribute(
+      "href",
+      "https://venda-imoveis.caixa.gov.br/editais/EL00000000CPAEX.PDF",
+    )
+  })
+
+  it("endereço que não é http nem https vira texto, sem link", async () => {
+    const detalhe = {
+      ...DETALHE,
+      link: "javascript:alert(1)",
+      matricula: { ...DETALHE.matricula, url_caixa: "data:text/html,oi" },
+      edital: { ...DETALHE.edital!, site: "javascript://%0aalert(1)", url_caixa: "vbscript:x" },
+    }
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
+    expect(await screen.findByText("javascript://%0aalert(1)")).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "javascript://%0aalert(1)" })).toBeNull()
+    const documentos = within(screen.getByRole("region", { name: "Leilão e documentos" }))
+    expect(documentos.getByText("página da Caixa")).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "página da Caixa" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "matrícula no site da Caixa" })).toBeNull()
+    expect(screen.queryByRole("link", { name: "edital (PDF da Caixa)" })).toBeNull()
+    for (const a of screen.queryAllByRole("link")) {
+      expect(a.getAttribute("href") ?? "").not.toMatch(/^(javascript|data|vbscript):/i)
+    }
+  })
+
   it("sem edital guardado diz isso", async () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: { ...DETALHE, edital: null } })} />)
     expect(await screen.findByText("Nenhum edital lido para este imóvel.")).toBeInTheDocument()
@@ -121,6 +149,23 @@ describe("Detalhe", () => {
     await userEvent.click(screen.getByRole("button", { name: "Anotar" }))
     expect(await screen.findByText("a data não pode ser futura")).toBeInTheDocument()
     expect(screen.getByLabelText("Data")).toHaveAccessibleDescription("a data não pode ser futura")
+  })
+
+  it("erro de validação sem campo no formulário aparece como mensagem geral", async () => {
+    const api = apiFalsa({ detalhe: DETALHE })
+    api.anotar.mockRejectedValueOnce(
+      new ErroApi("o servidor respondeu com erro 422", 422, [{ campo: "corpo", mensagem: "corpo inválido" }]),
+    )
+    api.gravarValorMercado.mockRejectedValueOnce(
+      new ErroApi("o servidor respondeu com erro 422", 422, [{ campo: "corpo", mensagem: "valor em formato estranho" }]),
+    )
+    render(<Detalhe numero={NUMERO} api={api} hoje="2026-12-12" />)
+    await userEvent.type(await screen.findByLabelText("Anotação"), "x")
+    await userEvent.click(screen.getByRole("button", { name: "Anotar" }))
+    expect(await screen.findByText(/corpo inválido/)).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText("Valor de mercado"), "1")
+    await userEvent.click(screen.getByRole("button", { name: "salvar valor" }))
+    expect(await screen.findByText(/valor em formato estranho/)).toBeInTheDocument()
   })
 
   it("acompanhar, verificar de novo e valor de mercado chamam a API", async () => {

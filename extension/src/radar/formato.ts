@@ -83,7 +83,22 @@ export function rotuloResultado(resultado: ResultadoRegra): string {
   return RESULTADOS[resultado]
 }
 
-/** O site vem como está no edital; só ganha "https://" quando não tem esquema. */
-export function linkExterno(site: string): string {
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(site) ? site : `https://${site}`
+// Esquema no começo do texto ("javascript:", "https:"). Com ponto antes dos dois-pontos é um
+// endereço sem esquema com porta ("www.x.com.br:8080"), não um esquema.
+const ESQUEMA = /^[a-z][a-z0-9+-]*:/i
+
+/**
+ * Endereço vindo da API (ou do texto do edital) pronto para `href`, ou `null` se não for seguro.
+ * Sem esquema ganha "https://"; só passa `http:` ou `https:` que o `URL` consegue ler.
+ */
+export function linkSeguro(texto: string): string | null {
+  const limpo = texto.trim()
+  if (!limpo) return null
+  let url: URL
+  try {
+    url = new URL(ESQUEMA.test(limpo) ? limpo : `https://${limpo}`)
+  } catch {
+    return null
+  }
+  return url.protocol === "http:" || url.protocol === "https:" ? url.href : null
 }
