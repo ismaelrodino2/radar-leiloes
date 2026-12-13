@@ -35,6 +35,29 @@ def test_queda_fora_da_janela_nao_aparece(fabrica: sessionmaker[Session]) -> Non
         assert quedas_de_preco(s, T1 + timedelta(hours=2)) == []
 
 
+def test_queda_com_registro_anterior_fora_da_janela(fabrica: sessionmaker[Session]) -> None:
+    im = imovel()
+    _gravar(fabrica, "a", T1, [im])
+    _gravar(fabrica, "b", T1 + timedelta(hours=10), [replace(im, preco=Decimal("140000.00"))])
+    with fabrica() as s:
+        quedas = quedas_de_preco(s, T1 + timedelta(hours=5))  # o registro `entrou` fica antes
+    assert [(q.preco_antes, q.imovel.preco) for q in quedas] == [
+        (Decimal("150000.00"), Decimal("140000.00"))
+    ]
+
+
+def test_queda_na_volta_compara_com_o_preco_da_saida(fabrica: sessionmaker[Session]) -> None:
+    im = imovel()
+    _gravar(fabrica, "a", T1, [im])
+    _gravar(fabrica, "b", T1 + timedelta(hours=6), [])
+    _gravar(fabrica, "c", T1 + timedelta(hours=12), [replace(im, preco=Decimal("120000.00"))])
+    with fabrica() as s:
+        quedas = quedas_de_preco(s, T1 + timedelta(hours=1))
+    assert [(q.preco_antes, q.imovel.preco) for q in quedas] == [
+        (Decimal("150000.00"), Decimal("120000.00"))
+    ]
+
+
 def test_sairam_so_quem_continua_fora(fabrica: sessionmaker[Session]) -> None:
     a, b = imovel(numero="1"), imovel(numero="2")
     _gravar(fabrica, "a", T1, [a, b])

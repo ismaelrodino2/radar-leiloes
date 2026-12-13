@@ -143,13 +143,13 @@ git commit -m "feat(adapters): price-drop and removed-property queries; read-onl
 
 | Ferramenta | Parâmetros | Cada item |
 |---|---|---|
-| `imoveis_que_cabem` | `cidade: str \| None = None`, `limite: int = 20` | `numero`, `cidade`, `bairro`, `modalidade`, `preco`, `avaliacao`, `desconto`, `caixa_necessario`, `sobra`, `so_pela_folga`, `alertas` (lista de nomes de regra), `informativos`, `link`; ordenado pelo caixa necessário |
-| `quedas_de_preco` | `dias: int = 7` | `numero`, `cidade`, `bairro`, `preco_antes`, `preco_depois`, `queda_percentual`, `quando`, `link` |
+| `imoveis_que_cabem` | `cidade: str \| None = None`, `limite: int = 20` | `numero`, `cidade`, `bairro`, `modalidade`, `preco`, `avaliacao`, `desconto`, `caixa_necessario`, `sobra`, `so_pela_folga`, `alertas` (lista de nomes de regra), `informativos`, `estado` ("cabe no caixa, aguarda verificação"), `observacao` (no Leilão SFI: "preço é o lance mínimo; o lance final pode ser maior"; senão `null`), `link`; ordenado pelo caixa necessário. No nível de cima: `total` (antes do corte de `limite`), `nao_verificado`, `perfil` (com "(alterado)") e `data_geracao`. `cidade` vazia ou só espaços não filtra |
+| `quedas_de_preco` | `dias: int = 7`, `limite: int = 20` (1 a 100) | `numero`, `cidade`, `bairro`, `preco_antes`, `preco_depois`, `queda_percentual`, `quando`, `link`; `total` no nível de cima |
 | `historico_de_preco` | `numero: str` | `quando`, `evento`, `preco`, `avaliacao`, `desconto`, `modalidade` |
-| `imoveis_que_sairam` | `dias: int = 7` | `numero`, `cidade`, `bairro`, `ultimo_preco`, `quando`, `link` |
+| `imoveis_que_sairam` | `dias: int = 7`, `limite: int = 20` (1 a 100) | `numero`, `cidade`, `bairro`, `ultimo_preco`, `quando`, `link`; `total` no nível de cima |
 | `ultimas_coletas` | `limite: int = 10` | `quando`, `origem`, `resultado`, `status_http`, `entraram`, `sairam`, `alterados`, `erro`; e mais `downloads_7_dias` e `bloqueados_7_dias` no nível de cima |
 
-A descrição de cada ferramenta (docstring) diz em uma frase o que ela devolve e que é só leitura. `cidade` é comparada com `normalizar_texto`. `SQLAlchemyError` vira `ToolError("Não consegui ler o banco do radar. Rode `docker compose up -d` na raiz do repositório.")`.
+A descrição de cada ferramenta (docstring) diz em uma frase o que ela devolve e que é só leitura. `cidade` é comparada com `normalizar_texto`. `SQLAlchemyError` vira `ToolError(MENSAGEM_BANCO)` (a mesma da CLI, em `radar.core.textos`, com `docker compose up -d` e `alembic upgrade head`); a causa real vai para o log em `stderr`. Todas as ferramentas declaram `readOnlyHint=True` e `openWorldHint=False`.
 
 - [ ] **Step 1: Adicionar a dependência**
 

@@ -37,6 +37,8 @@ As 5 ferramentas:
 - `imoveis_que_sairam(dias)`: imóveis que saíram da lista nos últimos `dias`.
 - `ultimas_coletas(limite)`: últimas tentativas de coleta e quantos downloads dos últimos 7 dias foram bloqueados.
 
+A sessão só leitura protege contra escrita acidental, não contra código hostil rodando no mesmo processo.
+
 Banco vazio ou sem configuração devolve lista vazia com uma `mensagem` dizendo o que falta (`radar coletar`, `radar configurar`). Banco fora do ar devolve erro da ferramenta pedindo `docker compose up -d`.
 
 ### Claude Code

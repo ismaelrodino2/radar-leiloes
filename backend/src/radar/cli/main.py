@@ -39,6 +39,7 @@ from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar
 from radar.core.imovel import Modalidade
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra, aplicar_perfil
+from radar.core.textos import MENSAGEM_BANCO, NAO_VERIFICADO
 from radar.servicos.avaliacao import avaliar_ativos
 from radar.servicos.coleta import ColetaAdiada, executar_coleta
 
@@ -118,12 +119,6 @@ def _montar_tabela(
 
 AVISO_DESCONTO = "Desconto sobre a avaliação do banco; confira o valor de mercado."
 AVISO_ESTUDO = "Estudo e triagem, não assessoria jurídica nem financeira."
-
-MENSAGEM_BANCO = (
-    "Não consegui usar o banco. Confira se ele está no ar (`docker compose up -d`, "
-    "na raiz do repositório) e se as tabelas existem "
-    "(`uv run python -m alembic upgrade head`, em backend/)."
-)
 
 
 def _abrir_banco() -> sessionmaker[Session]:
@@ -318,7 +313,7 @@ def _imprimir_funil(
         f"{m.value} {contagem[m]}" for m in (*MotivoReprovacao, *Regra) if contagem[m] > 0
     )
     console.print(f"Reprovados por motivo: {partes or 'nenhum'}")
-    console.print("Gravame, condomínio/tributos, matrícula e ocupação ainda não são verificados.")
+    console.print(NAO_VERIFICADO)
 
     if any(r.imovel.modalidade == Modalidade.LEILAO_SFI for r in aprovados):
         console.print(
