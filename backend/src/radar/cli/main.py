@@ -1223,8 +1223,7 @@ def ia_ver(numero: Annotated[str, typer.Argument(help="Número do imóvel.")]) -
 
 MENSAGEM_SEM_ROTULOS = (
     "arquivo de rótulos não encontrado: {caminho}. Crie dados/avaliacao/rotulos.json "
-    "com as matrículas lidas por você; os passos estão no Plano 10 de "
-    "docs/pendencias-usuario.md."
+    "com as matrículas lidas por você; os passos estão em docs/avaliacao-ia.md."
 )
 COLUNAS_RELATORIO = (
     "modelo",

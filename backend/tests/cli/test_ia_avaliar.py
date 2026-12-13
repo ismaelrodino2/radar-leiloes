@@ -76,10 +76,10 @@ def _avaliar(url_teste: str, tmp_path: Path, *args: str, **env: str) -> Any:
     )
 
 
-def test_sem_rotulos_diz_o_caminho_e_a_pendencia(url_teste: str, tmp_path: Path) -> None:
+def test_sem_rotulos_diz_o_caminho_e_o_guia(url_teste: str, tmp_path: Path) -> None:
     r = _avaliar(url_teste, tmp_path, "--modelos", "ollama:qwen3:8b")
     assert r.exit_code == 1
-    assert "dados/avaliacao/rotulos.json" in r.output and "pendencias-usuario" in r.output
+    assert "dados/avaliacao/rotulos.json" in r.output and "docs/avaliacao-ia.md" in r.output
     assert _Ocr.chamadas == 0
 
 

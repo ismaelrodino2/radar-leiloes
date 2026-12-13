@@ -20,7 +20,7 @@ Para o usuário, aparecem duas coisas:
 - **O e-mail diário**, com o resumo do que mudou desde o último envio e o link de cada imóvel.
 - **A página do Radar**, aberta pela extensão. Ela tem uma lista em abas por estado (cabe no caixa, verificado pelo radar, red flag, fora do funil, saiu da lista), com preço, caixa necessário, sobra e motivo em cada linha, e uma tela de detalhe com o caixa decomposto, as red flags em vermelho, as regras conferidas, o histórico de preço e as anotações do usuário. Há também uma tela de configurações, com perfis (conservador, equilibrado, agressivo) e chaves para ligar e desligar cada regra.
 
-Uma imagem da página do Radar ainda não está no repositório (veja `docs/pendencias-usuario.md`, "Plano 10"): ela mostraria dados reais, e este repositório é público.
+Uma imagem da página do Radar ainda não está no repositório: ela mostraria dados reais, e este repositório é público.
 
 ## 3. Arquitetura
 
@@ -66,7 +66,7 @@ A extensão é fina: só leva o texto da página ao servidor. Quem decide o que 
 
 ## 5. Resultados da avaliação de IA
 
-O comando `ia avaliar` compara modelos na leitura de matrículas rotuladas à mão, em acerto, tempo e custo. **A avaliação ainda não foi rodada**, porque depende de rótulos que só o dono do projeto pode fazer, lendo matrículas reais que não vão para o repositório. Por isso a tabela abaixo está sem números, e nenhum número será inventado aqui. O passo a passo está em `docs/pendencias-usuario.md` ("Plano 10", passo e).
+O comando `ia avaliar` compara modelos na leitura de matrículas rotuladas à mão, em acerto, tempo e custo. **A avaliação ainda não foi rodada**, porque depende de rótulos que só o dono do projeto pode fazer, lendo matrículas reais que não vão para o repositório. Por isso a tabela abaixo está sem números, e nenhum número será inventado aqui. O passo a passo está em [`docs/avaliacao-ia.md`](docs/avaliacao-ia.md).
 
 | Modelo | Documentos | Erros | Precisão (ônus) | Revocação (ônus) | Acerto da fração ideal | Acerto da data | Tempo médio (s) | Custo (US$) | Escaladas |
 |---|---|---|---|---|---|---|---|---|---|
