@@ -29,7 +29,7 @@ def _rotulo(n: int, item: object) -> Rotulo:
     lista = item.get("onus")
     if not isinstance(lista, list):
         raise RotulosInvalidos(f"item {n}: onus deve ser uma lista")
-    onus: set[tuple[TipoOnus, bool]] = set()
+    onus: list[tuple[TipoOnus, bool]] = []
     for o in lista:
         try:
             tipo = TipoOnus(o["tipo"])
@@ -41,7 +41,7 @@ def _rotulo(n: int, item: object) -> Rotulo:
             ) from None
         if not isinstance(cancelado, bool):
             raise RotulosInvalidos(f"item {n}: onus {o!r}: cancelado deve ser true ou false")
-        onus.add((tipo, cancelado))
+        onus.append((tipo, cancelado))
     fracao = _opcional_bool(item, n, "fracao_ideal")
     bruta = item.get("data_certidao")
     data: date | None = None
@@ -52,7 +52,7 @@ def _rotulo(n: int, item: object) -> Rotulo:
             raise RotulosInvalidos(
                 f"item {n}: data_certidao deve ser AAAA-MM-DD ou null (veio {bruta!r})"
             ) from None
-    return Rotulo(arquivo, frozenset(onus), fracao, data)
+    return Rotulo(arquivo, tuple(sorted(onus)), fracao, data)
 
 
 def carregar_rotulos(caminho: Path) -> list[Rotulo]:

@@ -11,7 +11,7 @@ def _r(
     fracao: bool | None = None,
     data: date | None = None,
 ) -> Rotulo:
-    return Rotulo("a.pdf", frozenset(onus), fracao, data)
+    return Rotulo("a.pdf", tuple(sorted(onus)), fracao, data)
 
 
 def _a(
@@ -137,3 +137,13 @@ def test_custo_sem_preco() -> None:
         assert "sem preço para anthropic:claude-haiku-5-5 em precos_modelos.toml" in str(e)
     else:
         raise AssertionError("esperava ErroPreco")
+
+
+def test_onus_repetidos_contam_cada_um() -> None:
+    penhoras = [(TipoOnus.PENHORA, False), (TipoOnus.PENHORA, False)]
+    m = resumir("m", [ResultadoDocumento(_r(penhoras), _a(penhoras), None, 1.0, Decimal(0))])
+    assert (m.precisao_onus, m.revocacao_onus) == (Decimal("1.00"), Decimal("1.00"))
+    so_uma = resumir(
+        "m", [ResultadoDocumento(_r(penhoras), _a(penhoras[:1]), None, 1.0, Decimal(0))]
+    )
+    assert (so_uma.precisao_onus, so_uma.revocacao_onus) == (Decimal("1.00"), Decimal("0.50"))

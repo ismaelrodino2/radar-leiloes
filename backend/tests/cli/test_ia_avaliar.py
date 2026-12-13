@@ -90,7 +90,8 @@ def test_compara_local_e_grava_o_relatorio(url_teste: str, tmp_path: Path) -> No
     assert "ollama:qwen3:8b" in r.output and "ollama:outro" in r.output
     assert "Estudo e triagem, não assessoria jurídica nem financeira." in r.output
     relatorios = list((tmp_path / "avaliacao" / "relatorios").glob("*.csv"))
-    assert len(relatorios) == 1 and len(relatorios[0].stem) == len("20261212-1530")
+    # Com segundos: duas avaliações no mesmo minuto não se sobrescrevem.
+    assert len(relatorios) == 1 and len(relatorios[0].stem) == len("20261212-153045")
     with relatorios[0].open(encoding="utf-8", newline="") as f:
         linhas = list(csv.DictReader(f))
     assert [linha["modelo"] for linha in linhas] == ["ollama:qwen3:8b", "ollama:outro"]
@@ -202,6 +203,8 @@ def test_langsmith_com_chave_anonimiza_tudo_e_envia(
     assert enviados[0]["api_key"].get_secret_value() == "chave-ls"
     assert enviados[0]["entradas"][0][0] == _Analisador.recebidos[0][1]
     assert enviados[0]["metricas"][0].modelo == "ollama:qwen3:8b"
+    relatorio = next((tmp_path / "avaliacao" / "relatorios").glob("*.csv"))
+    assert enviados[0]["nome"] == f"radar-matriculas-{relatorio.stem}"
 
 
 def test_erro_do_modelo_aparece_na_tabela_e_a_leva_segue(url_teste: str, tmp_path: Path) -> None:
@@ -225,3 +228,21 @@ def test_rotulos_invalidos_viram_erro(url_teste: str, tmp_path: Path) -> None:
     _preparar(tmp_path, '[{"arquivo": "a.pdf", "onus": [{"tipo": "assombracao"}]}]')
     r = _avaliar(url_teste, tmp_path, "--modelos", "ollama:qwen3:8b")
     assert r.exit_code == 1 and "item 1" in r.output
+
+
+def test_ollama_remoto_nao_precisa_de_preco(
+    url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Ollama em outra máquina leva o texto para fora (vai anonimizado), mas não cobra por token.
+    _preparar(tmp_path)
+    monkeypatch.setattr("radar.cli.main.PRECOS_PADRAO", tmp_path / "nao-existe.toml")
+    r = _avaliar(
+        url_teste,
+        tmp_path,
+        "--modelos",
+        "ollama:qwen3:8b",
+        RADAR_IA_PERMITE_EXTERNO="true",
+        RADAR_OLLAMA_URL="http://192.0.2.10:11434",
+    )
+    assert r.exit_code == 0, r.output
+    assert "[CPF]" in _Analisador.recebidos[0][1]

@@ -55,7 +55,7 @@ class Fixo:
         raise AssertionError("não deve ser chamado")
 
 
-ROTULO = Rotulo("m.pdf", frozenset({(TipoOnus.PENHORA, False)}), False, None)
+ROTULO = Rotulo("m.pdf", ((TipoOnus.PENHORA, False),), False, None)
 
 
 def test_compara_dois_modelos_com_um_ocr_por_documento(tmp_path: Path) -> None:
@@ -74,7 +74,7 @@ def test_anonimizar_tudo_tira_documento_que_ainda_tem_cpf(
     )  # anonimização falhando
     analisador = Fixo(BOA)
     r = avaliar(
-        [Rotulo("m.pdf", frozenset(), None, None)],
+        [Rotulo("m.pdf", (), None, None)],
         tmp_path,
         OcrFalso(MATRICULA_COM_PENHORA),
         {"local": analisador},
@@ -141,7 +141,7 @@ def test_ocr_que_falha_tira_o_documento_com_aviso(tmp_path: Path) -> None:
 def test_arquivo_fora_da_pasta_e_recusado(tmp_path: Path) -> None:
     ocr = OcrFalso(MATRICULA_COM_PENHORA)
     r = avaliar(
-        [Rotulo("../fora.pdf", frozenset(), None, None)],
+        [Rotulo("../fora.pdf", (), None, None)],
         tmp_path,
         ocr,
         {"l": Fixo(BOA)},

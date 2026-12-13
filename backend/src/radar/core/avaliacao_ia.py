@@ -19,7 +19,8 @@ class ErroPreco(Exception):
 @dataclass(frozen=True)
 class Rotulo:
     arquivo: str  # PDF relativo a dados/avaliacao/
-    onus: frozenset[tuple[TipoOnus, bool]]  # (tipo, cancelado)
+    # (tipo, cancelado), em ordem; repetidos ficam (duas penhoras são dois ônus).
+    onus: tuple[tuple[TipoOnus, bool], ...]
     fracao_ideal: bool | None  # None: o usuário não soube dizer
     data_certidao: date | None
 

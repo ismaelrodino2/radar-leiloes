@@ -6,7 +6,8 @@ import pytest
 
 from radar.adapters.rotulos import RotulosInvalidos, carregar_precos, carregar_rotulos
 from radar.core.analise import TipoOnus
-from radar.core.avaliacao_ia import ErroPreco
+from radar.core.avaliacao_ia import ErroPreco, ResultadoDocumento, resumir
+from tests.core.test_avaliacao_ia import _a
 
 
 def test_carrega_rotulos(tmp_path: Path) -> None:
@@ -20,7 +21,7 @@ def test_carrega_rotulos(tmp_path: Path) -> None:
     )
     a, b = carregar_rotulos(tmp_path / "r.json")
     assert a.arquivo == "matriculas/1.pdf"
-    assert a.onus == frozenset({(TipoOnus.PENHORA, False), (TipoOnus.ALIENACAO_FIDUCIARIA, True)})
+    assert a.onus == ((TipoOnus.ALIENACAO_FIDUCIARIA, True), (TipoOnus.PENHORA, False))
     assert a.fracao_ideal is False and a.data_certidao == date(2026, 8, 28)
     assert b.fracao_ideal is None and b.data_certidao is None
 
@@ -66,3 +67,18 @@ def test_preco_invalido_nomeia_modelo_e_campo(tmp_path: Path) -> None:
     (tmp_path / "p.toml").write_text('["x:y"]\nentrada = 1.0\n', encoding="utf-8")
     with pytest.raises(ErroPreco, match=r"x:y.*saida"):
         carregar_precos(tmp_path / "p.toml")
+
+
+def test_onus_repetidos_contam_cada_um(tmp_path: Path) -> None:
+    # Duas penhoras iguais (atos diferentes) são dois ônus: o rótulo não pode juntá-las.
+    (tmp_path / "r.json").write_text(
+        '[{"arquivo": "a.pdf", "onus": [{"tipo": "penhora", "cancelado": false},'
+        ' {"tipo": "penhora", "cancelado": false}], "fracao_ideal": null,'
+        ' "data_certidao": null}]',
+        encoding="utf-8",
+    )
+    [rotulo] = carregar_rotulos(tmp_path / "r.json")
+    assert rotulo.onus == ((TipoOnus.PENHORA, False), (TipoOnus.PENHORA, False))
+    previsto = _a([(TipoOnus.PENHORA, False), (TipoOnus.PENHORA, False)])
+    m = resumir("m", [ResultadoDocumento(rotulo, previsto, None, 1.0, Decimal(0))])
+    assert (m.precisao_onus, m.revocacao_onus) == (Decimal("1.00"), Decimal("1.00"))
