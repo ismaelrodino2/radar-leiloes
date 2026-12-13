@@ -1,6 +1,5 @@
 """API da localização (plano 12): lugares evitados, a nota no detalhe e os parâmetros da nota."""
 
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -13,29 +12,12 @@ from radar.api.app import criar_app
 from radar.core.localizacao import (
     ATRIBUICAO_MAPAS,
     Faixa,
-    Medicao,
-    Ponto,
-    PrecisaoEndereco,
-    SinaisCidade,
-    SinaisLocalizacao,
 )
 from radar.core.resumo import AVISO_TRIAGEM
-from tests.fabricas import AGORA, AUTH, LINHA_OK, _configurar, _preparar
+from tests.fabricas import AGORA, AUTH, LINHA_OK, MEDICAO_FRACA, _configurar, _preparar
 
 FabricaSessao = sessionmaker[Session]
 NUMERO = "1000000000001"
-MEDICAO_FRACA = Medicao(
-    PrecisaoEndereco.NUMERO,
-    Ponto(-51.2, -30.0),
-    SinaisLocalizacao(
-        comercio=42,
-        renda_relativa=Decimal("0.7"),
-        distancia_vila_m=80,
-        enchente=True,
-        urbano=True,
-        cidade=SinaisCidade(Decimal(0), Decimal(5), Decimal(1)),
-    ),
-)
 
 
 def _cliente(fabrica: FabricaSessao) -> TestClient:

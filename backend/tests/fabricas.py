@@ -14,6 +14,13 @@ from radar.core.configuracao import Configuracao
 from radar.core.estado import EstadoImovel, StatusVisita
 from radar.core.funil import MotivoReprovacao, aplicar_etapa1
 from radar.core.imovel import Imovel, Modalidade
+from radar.core.localizacao import (
+    Medicao,
+    Ponto,
+    PrecisaoEndereco,
+    SinaisCidade,
+    SinaisLocalizacao,
+)
 from radar.core.pagina import Link
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, aplicar_perfil
@@ -184,3 +191,19 @@ def _preparar(
     """Grava a configuração (Conservador) e coleta as linhas como arquivo."""
     _configurar(fabrica, **pref)
     _coletar_arquivo(fabrica, pasta, linhas, agora)
+
+
+# Medição inventada com nota -3, completa e pelo número: comércio +1, renda -1, vila -2,
+# enchente -1, setor 0 e cidade 0.
+MEDICAO_FRACA = Medicao(
+    PrecisaoEndereco.NUMERO,
+    Ponto(-51.2, -30.0),
+    SinaisLocalizacao(
+        comercio=42,
+        renda_relativa=Decimal("0.7"),
+        distancia_vila_m=80,
+        enchente=True,
+        urbano=True,
+        cidade=SinaisCidade(Decimal(0), Decimal(5), Decimal(1)),
+    ),
+)

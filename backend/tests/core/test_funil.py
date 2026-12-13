@@ -12,14 +12,10 @@ from radar.core.localizacao import (
     Faixa,
     Medicao,
     ParametrosLocalizacao,
-    Ponto,
-    PrecisaoEndereco,
-    SinaisCidade,
-    SinaisLocalizacao,
 )
 from radar.core.regras import Perfil, Regra, aplicar_perfil
 from radar.core.regras_localizacao import DadosLocalizacao, LugarEvitado
-from tests.fabricas import custos, imovel, preferencias, regras
+from tests.fabricas import MEDICAO_FRACA, custos, imovel, preferencias, regras
 
 
 def _um(i: Imovel, **prefs: Any) -> ResultadoEtapa1:
@@ -223,22 +219,6 @@ def test_matricula_com_erro_ou_sem_registro_nao_gera_achado() -> None:
 _QUANDO = datetime(2026, 12, 13, 15, 0, tzinfo=UTC)
 
 
-def _medicao_fraca() -> Medicao:
-    # Comércio +1, renda -1, vila -2, enchente -1, setor 0, cidade 0: nota -3, completa.
-    return Medicao(
-        PrecisaoEndereco.NUMERO,
-        Ponto(-51.2, -30.0),
-        SinaisLocalizacao(
-            comercio=42,
-            renda_relativa=Decimal("0.7"),
-            distancia_vila_m=80,
-            enchente=True,
-            urbano=True,
-            cidade=SinaisCidade(Decimal(0), Decimal(5), Decimal(1)),
-        ),
-    )
-
-
 def _dados(
     medicoes: dict[str, Medicao] | None = None,
     lugares: list[LugarEvitado] | None = None,
@@ -273,7 +253,7 @@ def test_sem_medicao_e_regra_ligada_nao_reprova() -> None:
 def test_nota_fraca_com_regra_desligada_vira_alerta() -> None:
     i = imovel()
     regras_ = aplicar_perfil(Perfil.CONSERVADOR)
-    dados = _dados(medicoes={i.numero: _medicao_fraca()})
+    dados = _dados(medicoes={i.numero: MEDICAO_FRACA})
     [r] = aplicar_etapa1([i], preferencias(), custos(), regras_, localizacao=dados)
     assert r.passou
     assert r.localizacao is not None and r.localizacao.nota == -3
@@ -283,7 +263,7 @@ def test_nota_fraca_com_regra_desligada_vira_alerta() -> None:
 def test_nota_fraca_com_regra_ligada_reprova() -> None:
     i = imovel()
     regras_ = replace(aplicar_perfil(Perfil.CONSERVADOR), ligadas=frozenset(Regra))
-    dados = _dados(medicoes={i.numero: _medicao_fraca()})
+    dados = _dados(medicoes={i.numero: MEDICAO_FRACA})
     [r] = aplicar_etapa1([i], preferencias(), custos(), regras_, localizacao=dados)
     assert r.motivos == (Regra.LOCALIZACAO_FRACA,)
 
@@ -291,9 +271,7 @@ def test_nota_fraca_com_regra_ligada_reprova() -> None:
 def test_pontos_trocados_mudam_a_nota() -> None:
     i = imovel()
     pontos = {**PONTOS_PADRAO, Faixa.ENCHENTE_DENTRO: 0}
-    dados = _dados(
-        medicoes={i.numero: _medicao_fraca()}, parametros=ParametrosLocalizacao(-2, pontos)
-    )
+    dados = _dados(medicoes={i.numero: MEDICAO_FRACA}, parametros=ParametrosLocalizacao(-2, pontos))
     [r] = aplicar_etapa1([i], preferencias(), custos(), regras(), localizacao=dados)
     assert r.localizacao is not None and r.localizacao.nota == -2
 

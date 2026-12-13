@@ -708,7 +708,12 @@ def funil(
                 raise _falhar(MENSAGEM_SEM_CONFIGURACAO)
             regras = salva.regras if salva is not None else aplicar_perfil(Perfil.CONSERVADOR)
             if toml is not None:
-                configuracao = Configuracao(toml[0], toml[1], regras)
+                assert config is not None
+                # A nota vem da tabela [localizacao] do arquivo; sem ela, a gravada no banco.
+                localizacao = _carregar_localizacao(config) or (
+                    salva.localizacao if salva is not None else ParametrosLocalizacao()
+                )
+                configuracao = Configuracao(toml[0], toml[1], regras, localizacao)
             else:
                 assert salva is not None
                 configuracao = salva

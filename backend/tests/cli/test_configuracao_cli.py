@@ -1,10 +1,12 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from radar.adapters.banco.repositorio import gravar_medicao
 from radar.cli.main import app
 from tests.cli import ENV, _arquivos, _invocar_banco, runner
-from tests.fabricas import LINHA_OK, TOML_VALIDO, montar_csv
+from tests.fabricas import LINHA_OK, MEDICAO_FRACA, TOML_VALIDO, montar_csv
 
 
 def test_configurar_e_funil_usam_o_banco(
@@ -233,3 +235,20 @@ def test_configurar_le_localizacao_do_toml_e_mantem_sem_a_tabela(
     assert _invocar_banco(url_teste, "configurar", "--arquivo", config).exit_code == 0
     saida = _invocar_banco(url_teste, "configuracao").output
     assert "nota de localização: limite -3 (parâmetro seu)" in saida
+
+
+def test_funil_com_config_sem_localizacao_usa_a_nota_gravada(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    com_limite = TOML_VALIDO + "\n[localizacao]\nlimite = -4\n"
+    arquivo, config_banco = _arquivos(tmp_path, montar_csv(LINHA_OK), com_limite)
+    _invocar_banco(url_teste, "configurar", "--arquivo", config_banco)
+    _invocar_banco(url_teste, "coletar", "--arquivo", arquivo, "--dados-dir", tmp_path)
+    _invocar_banco(url_teste, "regra", "localizacao_fraca", "--ligar")
+    with fabrica.begin() as s:
+        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, "hash", "v1", datetime.now(UTC))
+    sem_tabela = tmp_path / "sem_localizacao.toml"
+    sem_tabela.write_text(TOML_VALIDO, encoding="utf-8")
+    r = _invocar_banco(url_teste, "funil", "--config", sem_tabela)
+    assert r.exit_code == 0, r.output
+    assert "1 de 1 imóveis passam" in r.output

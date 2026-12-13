@@ -26,12 +26,7 @@ from radar.core.edital import DadosEdital
 from radar.core.estado import EstadoImovel, StatusVisita, Verificacao
 from radar.core.funil import aplicar_etapa1
 from radar.core.localizacao import (
-    Medicao,
     ParametrosLocalizacao,
-    Ponto,
-    PrecisaoEndereco,
-    SinaisCidade,
-    SinaisLocalizacao,
 )
 from radar.core.pagina import LeituraPagina
 from radar.core.regras import Perfil, Regra, aplicar_perfil
@@ -42,7 +37,16 @@ from radar.servicos.avaliacao import (
     detalhar_imovel,
 )
 from radar.servicos.coleta import executar_coleta
-from tests.fabricas import LINHA_OK, custos, imovel, montar_csv, preferencias, regras, visita
+from tests.fabricas import (
+    LINHA_OK,
+    MEDICAO_FRACA,
+    custos,
+    imovel,
+    montar_csv,
+    preferencias,
+    regras,
+    visita,
+)
 
 AGORA = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
 HORA = timedelta(minutes=60)
@@ -416,18 +420,6 @@ def test_desocupado_anotado_nao_tira_a_pendencia_de_ocupacao_se_a_fonte_diz_ocup
 
 
 # Localização (plano 12).
-_MEDICAO_FRACA = Medicao(
-    PrecisaoEndereco.NUMERO,
-    Ponto(-51.2, -30.0),
-    SinaisLocalizacao(
-        comercio=42,
-        renda_relativa=Decimal("0.7"),
-        distancia_vila_m=80,
-        enchente=True,
-        urbano=True,
-        cidade=SinaisCidade(Decimal(0), Decimal(5), Decimal(1)),
-    ),
-)
 
 
 def _configurar_e_coletar(fabrica: sessionmaker[Session], tmp_path: Path) -> Configuracao:
@@ -455,7 +447,7 @@ def test_lugar_evitado_tira_do_funil(fabrica: sessionmaker[Session], tmp_path: P
 def test_nota_fraca_gravada_vira_alerta(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     configuracao = _configurar_e_coletar(fabrica, tmp_path)
     with fabrica.begin() as s:
-        gravar_medicao(s, "1000000000001", _MEDICAO_FRACA, "hash", "v1", AGORA)
+        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, "hash", "v1", AGORA)
     with fabrica() as s:
         [av] = avaliar_com_estado(s, configuracao, AGORA)
     assert av.estado is EstadoImovel.CABE_NO_CAIXA
@@ -468,7 +460,7 @@ def test_parametros_da_configuracao_valem(fabrica: sessionmaker[Session], tmp_pa
         _configurar_e_coletar(fabrica, tmp_path), localizacao=ParametrosLocalizacao(limite=-4)
     )
     with fabrica.begin() as s:
-        gravar_medicao(s, "1000000000001", _MEDICAO_FRACA, "hash", "v1", AGORA)
+        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, "hash", "v1", AGORA)
     with fabrica() as s:
         [av] = avaliar_com_estado(s, configuracao, AGORA)
     assert av.alertas(configuracao.regras.ligadas) == ()
