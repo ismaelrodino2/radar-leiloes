@@ -33,6 +33,7 @@ from radar.core.documentos import (
 from radar.core.edital import ler_edital
 from radar.core.funil import aplicar_etapa1
 from radar.core.imovel import Imovel
+from radar.servicos.avaliacao import dados_de_localizacao
 
 PASTA_MATRICULAS = Path("caixa") / "matriculas"
 PASTA_EDITAIS = Path("caixa") / "editais"
@@ -67,6 +68,9 @@ def _pendentes(fabrica: sessionmaker[Session], agora: datetime) -> list[Imovel]:
             configuracao.preferencias,
             configuracao.custos,
             configuracao.regras,
+            # Sem a regra da matrícula, mas com a localização: matrícula de lugar evitado não
+            # é baixada.
+            localizacao=dados_de_localizacao(sessao, configuracao),
         )
         ultimos = ultimos_documentos(sessao, TipoDocumento.MATRICULA)
     passam = sorted((r for r in resultados if r.passou), key=lambda r: r.caixa.total)

@@ -34,7 +34,11 @@ from radar.adapters.banco.repositorio import (
     ultimo_documento,
     ultimos_envios,
 )
-from radar.adapters.configuracao import ConfiguracaoInvalida, carregar_configuracao
+from radar.adapters.configuracao import (
+    ConfiguracaoInvalida,
+    carregar_configuracao,
+    carregar_localizacao,
+)
 from radar.adapters.csv_caixa import CsvInvalido, ler_csv_caixa
 from radar.adapters.download_caixa import baixar_csv_caixa, criar_cliente
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
@@ -71,6 +75,7 @@ from radar.core.edital import FUSO, DadosEdital
 from radar.core.estado import EstadoImovel
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
 from radar.core.imovel import Modalidade
+from radar.core.localizacao import PONTOS_PADRAO, ParametrosLocalizacao
 from radar.core.notificacao import ErroEnvio, Mensagem, Notificador
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra, aplicar_perfil
@@ -649,6 +654,13 @@ def _carregar_toml(caminho: Path) -> tuple[Preferencias, ParametrosCusto]:
         raise _falhar(str(erro)) from erro
 
 
+def _carregar_localizacao(caminho: Path) -> ParametrosLocalizacao | None:
+    try:
+        return carregar_localizacao(caminho)
+    except ConfiguracaoInvalida as erro:
+        raise _falhar(str(erro)) from erro
+
+
 @app.command()
 def funil(
     arquivo: Annotated[
@@ -740,15 +752,23 @@ def _numero(valor: Decimal) -> str:
 def configurar(
     arquivo: Annotated[Path, typer.Option(help="TOML com preferências e custos.")] = CONFIG_PADRAO,
 ) -> None:
-    """Grava preferências e custos do TOML no banco (as regras ficam como estão)."""
+    """Grava preferências e custos do TOML no banco (as regras ficam como estão).
+
+    A nota de localização vem da tabela `[localizacao]`; sem ela, fica a que está no banco.
+    """
     preferencias, custos = _carregar_toml(arquivo)
+    localizacao = _carregar_localizacao(arquivo)
     with _erros_de_banco():
         fabrica = _abrir_banco()
         with fabrica.begin() as sessao:
             atual = ler_configuracao(sessao)
             regras = atual.regras if atual is not None else aplicar_perfil(Perfil.CONSERVADOR)
+            if localizacao is None:
+                localizacao = atual.localizacao if atual is not None else ParametrosLocalizacao()
             gravar_configuracao(
-                sessao, Configuracao(preferencias, custos, regras), datetime.now(UTC)
+                sessao,
+                Configuracao(preferencias, custos, regras, localizacao),
+                datetime.now(UTC),
             )
     typer.echo("Preferências e custos gravados no banco.")
 
@@ -825,6 +845,11 @@ def configuracao() -> None:
         console.print(f"  {regra_.value}: {estado}{nota}")
     console.print(f"  folga do caixa: {_numero(r.folga_caixa_percentual)}% (parâmetro seu)")
     console.print(f"  área mínima: {_numero(r.area_minima_m2)} m² (parâmetro seu)")
+    console.print(f"  nota de localização: limite {atual.localizacao.limite} (parâmetro seu)")
+    for faixa, pontos in atual.localizacao.pontos.items():
+        padrao = PONTOS_PADRAO.get(faixa)
+        if pontos != padrao:
+            console.print(f"  {faixa.value}: {pontos} pontos (padrão {padrao})")
     console.print(AVISO_ESTUDO)
 
 

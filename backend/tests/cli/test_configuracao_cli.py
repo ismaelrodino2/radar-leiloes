@@ -215,3 +215,21 @@ def test_funil_com_config_mantem_as_regras_agressivas_do_banco(
     assert "perfil agressivo" in r.output and "folga 10%" in r.output
     linha_do_imovel = [x for x in r.output.splitlines() if "1000000000001" in x]
     assert "cabe só pela folga" in linha_do_imovel[0]
+
+
+def test_configurar_le_localizacao_do_toml_e_mantem_sem_a_tabela(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    com_tabela = (
+        TOML_VALIDO + "\n[localizacao]\nlimite = -3\n\n[localizacao.pontos]\nenchente_dentro = 0\n"
+    )
+    _, config = _arquivos(tmp_path, montar_csv(LINHA_OK), com_tabela)
+    assert _invocar_banco(url_teste, "configurar", "--arquivo", config).exit_code == 0
+    saida = _invocar_banco(url_teste, "configuracao").output
+    assert "nota de localização: limite -3 (parâmetro seu)" in saida
+    assert "enchente_dentro: 0 pontos (padrão -1)" in saida
+
+    _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
+    assert _invocar_banco(url_teste, "configurar", "--arquivo", config).exit_code == 0
+    saida = _invocar_banco(url_teste, "configuracao").output
+    assert "nota de localização: limite -3 (parâmetro seu)" in saida
