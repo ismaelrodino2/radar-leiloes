@@ -44,7 +44,9 @@ def test_funil_marca_leilao_sfi(tmp_path: Path) -> None:
     linha = LINHA_OK.replace("Venda Direta Online", "Leilão SFI - Edital Único").replace(
         ";Sim;", ";Não;"
     )
-    toml = TOML_VALIDO.replace("caixa_disponivel = 61000", "caixa_disponivel = 1000000")
+    toml = TOML_VALIDO.replace("caixa_disponivel = 61000", "caixa_disponivel = 1000000").replace(
+        "financiar = true", "financiar = false"
+    )
     arquivo, config = _arquivos(tmp_path, montar_csv(linha), toml)
     resultado = _invocar("funil", "--arquivo", arquivo, "--config", config)
     assert resultado.exit_code == 0, resultado.output

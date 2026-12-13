@@ -34,6 +34,7 @@ from radar.core.coleta import OrigemColeta, ResultadoColeta
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, aplicar_etapa1
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.preferencias import ParametrosCusto, Preferencias
+from radar.core.regras import Perfil, aplicar_perfil
 from radar.servicos.coleta import ColetaAdiada, executar_coleta
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[3]
@@ -250,7 +251,7 @@ def _imprimir_funil(
     custos: ParametrosCusto,
     config: Path,
 ) -> None:
-    resultados = aplicar_etapa1(imoveis, preferencias, custos)
+    resultados = aplicar_etapa1(imoveis, preferencias, custos, aplicar_perfil(Perfil.CONSERVADOR))
     aprovados = [r for r in resultados if r.passou]
 
     if aprovados:
