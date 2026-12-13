@@ -10,9 +10,11 @@ dependencies = [
     "httpx>=0.29.0",
     "mcp>=2.3.0,<3",
     "pg8000>=1.31.8",
+    "pillow>=13.0.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pypdf>=7.3.1",
+    "pypdfium2>=5.15.2",
     "sqlalchemy>=2.1.10",
     "typer>=0.29.3",
     "tzdata>=2026.6",
@@ -47,3 +49,7 @@ plugins = ["pydantic.mypy"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[[tool.mypy.overrides]]
+module = ["pypdfium2"]
+ignore_missing_imports = true

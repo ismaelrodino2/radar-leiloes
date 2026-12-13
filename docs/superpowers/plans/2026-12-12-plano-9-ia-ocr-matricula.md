@@ -71,7 +71,7 @@ backend/
 
 **Files:**
 - Create: `backend/src/radar/core/analise.py` (só `TextoOcr` e `Ocr` nesta tarefa), `backend/src/radar/adapters/ocr.py`, `docker/ocr/Dockerfile`
-- Modify: `backend/src/radar/adapters/ambiente.py`, `.env.example`, `backend/pyproject.toml` (via `uv add pypdfium2`)
+- Modify: `backend/src/radar/adapters/ambiente.py`, `.env.example`, `backend/pyproject.toml` (via `uv add pypdfium2 pillow`: o Pillow codifica o PNG da página; `pypdfium2` não tem tipos, então `[[tool.mypy.overrides]]` o ignora)
 - Test: `backend/tests/adapters/test_ocr.py`
 
 **Interfaces:**
