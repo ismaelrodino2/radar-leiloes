@@ -9,8 +9,9 @@ describe("link radar.localhost", () => {
   const manifesto = ler("manifest.json")
   const regras = ler("regras.json")
 
-  it("pede a permissão e o host do link", () => {
+  it("pede as permissões e o host do link", () => {
     expect(manifesto.permissions).toContain("declarativeNetRequest")
+    expect(manifesto.permissions).toContain("webNavigation")
     expect(manifesto.host_permissions).toContain("http://radar.localhost/*")
   })
 
@@ -20,15 +21,15 @@ describe("link radar.localhost", () => {
     ])
   })
 
-  it("libera só a página do Radar, e só para radar.localhost", () => {
-    expect(manifesto.web_accessible_resources).toEqual([
-      { resources: ["radar.html"], matches: ["http://radar.localhost/*"] },
-    ])
+  // O Chrome barra o redirecionamento para a página da extensão quando o clique vem de outro
+  // site (o webmail). Quem abre o Radar é o worker, e nenhum site pode carregar as páginas dela.
+  it("não expõe nenhuma página da extensão a sites", () => {
+    expect(manifesto.web_accessible_resources).toBeUndefined()
   })
 
-  it("redireciona radar.localhost para a página do Radar", () => {
+  it("bloqueia o pedido a radar.localhost, que não tem servidor", () => {
     expect(regras).toHaveLength(1)
-    expect(regras[0].action).toEqual({ type: "redirect", redirect: { extensionPath: "/radar.html" } })
+    expect(regras[0].action).toEqual({ type: "block" })
     expect(regras[0].condition).toEqual({
       urlFilter: "|http://radar.localhost/",
       resourceTypes: ["main_frame"],

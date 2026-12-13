@@ -54,6 +54,31 @@ test("popup e Radar avisam que é estudo e triagem", async ({ contexto, idExtens
   }
 })
 
+// Um webmail de mentira: o link do e-mail é clicado a partir de outro site, como no Gmail ou no Hotmail.
+const WEBMAIL = "https://webmail.exemplo"
+const LINK_RADAR = "http://radar.localhost/"
+
+for (const [caso, href] of [
+  ["direto", LINK_RADAR],
+  ["por um redirecionamento do webmail", `${WEBMAIL}/sair`],
+] as const) {
+  test(`link radar.localhost clicado num webmail abre o Radar (${caso})`, async ({ contexto, idExtensao }) => {
+    await contexto.route(`${WEBMAIL}/**`, (rota) =>
+      rota.request().url().endsWith("/sair")
+        ? rota.fulfill({ status: 302, headers: { location: LINK_RADAR } })
+        : rota.fulfill({
+            contentType: "text/html",
+            body: `<a href="${href}" target="_blank" rel="noopener">Abrir o Radar</a>`,
+          }),
+    )
+    const email = await contexto.newPage()
+    await email.goto(`${WEBMAIL}/caixa-de-entrada`)
+    const [aba] = await Promise.all([contexto.waitForEvent("page"), email.getByText("Abrir o Radar").click()])
+    await expect(aba).toHaveURL(`chrome-extension://${idExtensao}/radar.html`)
+    await expect(aba.getByText("Radar de Leilões").first()).toBeVisible()
+  })
+}
+
 test("Radar sem servidor avisa que ele está fora do ar", async ({ contexto, idExtensao }) => {
   const aba = await contexto.newPage()
   await aba.goto(`chrome-extension://${idExtensao}/radar.html`)
