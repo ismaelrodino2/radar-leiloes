@@ -80,10 +80,10 @@ _PREFIXOS_DO_ATO = {
 }
 
 
-def texto_conferido(texto: str, anonimizado: bool) -> str:
+def texto_conferido(texto: str, anonimizado: bool, numero: str | None = None) -> str:
     """O texto contra o qual os trechos são conferidos: o mesmo que o modelo leu (anonimizado,
-    quando foi para um modelo externo)."""
-    return anonimizar(texto).texto if anonimizado else texto
+    quando foi para um modelo externo; no edital, com o número do imóvel mantido)."""
+    return anonimizar(texto, manter=numero).texto if anonimizado else texto
 
 
 _MESES = (
@@ -313,7 +313,7 @@ def problema_do_edital(analise: AnaliseEdital, texto: str, numero: str) -> str |
     do imóvel. Sem ocupação, nada a conferir."""
     if analise.ocupacao is None:
         return None
-    texto = texto_conferido(texto, analise.anonimizado)
+    texto = texto_conferido(texto, analise.anonimizado, numero)
     if analise.trecho is None or not trecho_confere(analise.trecho, texto):
         return "trecho não encontrado no texto do edital"
     if not ocupacao_confere(analise.ocupacao, analise.trecho):

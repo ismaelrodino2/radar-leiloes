@@ -70,12 +70,37 @@ _MARCADOR = (
 )
 _NOME = re.compile(rf"({_MARCADOR}\s*[:,]?\s*){_NOME_COMPLETO}")
 
+# Última rede, mais folgada que as regras acima: qualquer sequência de 11 a 14 dígitos com até 3
+# separadores entre eles (um CPF ou CNPJ que o OCR leu com vírgula, barra ou espaço a mais), ou
+# dígitos logo depois da palavra CPF ou CNPJ. É a checagem que segura o envio para fora.
+_SEPARADOR_FOLGADO = r"[\s.,/\-]{0,3}"
+_DIGITOS_SOLTOS = re.compile(rf"(?<!\d)\d(?:{_SEPARADOR_FOLGADO}\d){{10,13}}(?!\d)")
+_PALAVRA_CPF_CNPJ = r"(?i:\b(?:c\.?p\.?f|c\.?n\.?p\.?j)\b)\W{0,5}"
+_DIGITOS_DEPOIS_DA_PALAVRA = re.compile(rf"{_PALAVRA_CPF_CNPJ}\d")
+# Para mascarar, a sequência inteira (mesmo com mais de 14 dígitos), para não deixar pedaços.
+_SEQUENCIA_LONGA = re.compile(rf"(?<!\d)\d(?:{_SEPARADOR_FOLGADO}\d){{10,}}")
+_DEPOIS_DA_PALAVRA = re.compile(rf"({_PALAVRA_CPF_CNPJ})\d(?:{_SEPARADOR_FOLGADO}\d)*")
 
-def anonimizar(texto: str) -> TextoAnonimo:
+
+def _so_digitos(texto: str) -> str:
+    return re.sub(r"\D", "", texto).lstrip("0")
+
+
+def _e_o_numero(trecho: str, manter: str | None) -> bool:
+    """O trecho é o número pedido (só os dígitos, sem zeros à esquerda)?"""
+    alvo = _so_digitos(manter or "")
+    return bool(alvo) and _so_digitos(trecho) == alvo
+
+
+def anonimizar(texto: str, manter: str | None = None) -> TextoAnonimo:
     """Troca CPF, CNPJ, RG e os nomes que vêm logo depois de marcadores conhecidos
     ("proprietário", "adquirente", "casado com", "em favor de"...) por rótulos.
 
-    Nome solto, sem marcador antes, não é trocado.
+    Nome solto, sem marcador antes, não é trocado. No fim, o que ainda parece CPF ou CNPJ
+    (sequência de 11 ou mais dígitos, ou dígitos logo depois de "CPF"/"CNPJ") vira [NUMERO]:
+    mascarar demais é o lado seguro, e assim o texto anonimizado sempre passa em
+    `contem_dado_pessoal`. Datas, atos (R-4) e números curtos ficam. `manter`: o número do
+    imóvel na Caixa (não é dado pessoal; a conferência do edital precisa dele), que fica.
     """
     total = 0
     for padrao, troca in (
@@ -86,9 +111,26 @@ def anonimizar(texto: str) -> TextoAnonimo:
     ):
         texto, n = padrao.subn(troca, texto)
         total += n
-    return TextoAnonimo(texto, total)
+
+    def mascarar(achado: re.Match[str]) -> str:
+        nonlocal total
+        if _e_o_numero(achado.group(), manter):
+            return achado.group()
+        total += 1
+        return "[NUMERO]"
+
+    texto = _SEQUENCIA_LONGA.sub(mascarar, texto)
+    texto, n = _DEPOIS_DA_PALAVRA.subn(r"\1[NUMERO]", texto)
+    return TextoAnonimo(texto, total + n)
 
 
-def contem_dado_pessoal(texto: str) -> bool:
-    """Sobrou algum CPF ou CNPJ (com ou sem pontuação)? Última checagem antes de o texto sair."""
-    return _CNPJ.search(texto) is not None or _CPF.search(texto) is not None
+def contem_dado_pessoal(texto: str, manter: str | None = None) -> bool:
+    """Ainda parece haver CPF ou CNPJ? Última checagem antes de o texto sair da máquina.
+
+    Independente das regras de `anonimizar` e mais folgada que elas: qualquer sequência de 11 a
+    14 dígitos com separadores soltos (menos o número `manter`, do imóvel), ou dígitos logo
+    depois da palavra CPF ou CNPJ.
+    """
+    if any(not _e_o_numero(m.group(), manter) for m in _DIGITOS_SOLTOS.finditer(texto)):
+        return True
+    return _DIGITOS_DEPOIS_DA_PALAVRA.search(texto) is not None
