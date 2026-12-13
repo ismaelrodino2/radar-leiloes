@@ -1,0 +1,78 @@
+import { render, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it, vi } from "vitest"
+import { Lista } from "../../src/radar/telas/Lista"
+import { apiFalsa } from "./apiFalsa"
+import { ITEM, ITEM_FOLGA } from "./dados"
+
+describe("Lista", () => {
+  it("mostra a sobra em vermelho quando cabe só pela folga", async () => {
+    render(<Lista api={apiFalsa({ imoveis: [ITEM_FOLGA] })} />)
+    expect(await screen.findByText("cabe só pela folga")).toHaveClass("text-destructive")
+  })
+
+  it("mostra preço, caixa, sobra, desconto com o aviso e o estado", async () => {
+    render(<Lista api={apiFalsa({ imoveis: [ITEM] })} />)
+    const linha = (await screen.findByText("PORTO ALEGRE")).closest("tr") as HTMLElement
+    const l = within(linha)
+    expect(l.getByText(/150\.000,00/)).toBeInTheDocument()
+    expect(l.getByText(/60\.300,00/)).toBeInTheDocument()
+    expect(l.getByText(/700,00/)).not.toHaveClass("text-destructive")
+    expect(l.getByText("20,00%")).toBeInTheDocument()
+    expect(l.getByText("desconto sobre a avaliação do banco; confira o valor de mercado")).toBeInTheDocument()
+    expect(l.getByText("Cabe no caixa")).toBeInTheDocument()
+    expect(screen.queryByText("cabe só pela folga")).toBeNull()
+  })
+
+  it("leilão SFI mostra lance mínimo com o aviso", async () => {
+    render(<Lista api={apiFalsa({ imoveis: [{ ...ITEM, modalidade: "Leilão SFI", rotulo_preco: "lance mínimo" }] })} />)
+    expect(await screen.findByText(/lance mínimo/)).toBeInTheDocument()
+    expect(screen.getByText(/o lance final pode ser maior/)).toBeInTheDocument()
+  })
+
+  it("mostra motivos, alertas em vermelho, informativos e avisos de verificação", async () => {
+    const item = {
+      ...ITEM,
+      estado: "red_flag" as const,
+      motivos: ["caixa"],
+      alertas: ["gravame"],
+      informativos: ["leilão encerrado, aguardando atualização da Caixa"],
+      verificacao_antiga: true,
+      dados_mudaram: true,
+      desconto_real: "25.00",
+    }
+    render(<Lista api={apiFalsa({ imoveis: [item] })} />)
+    const linha = (await screen.findByText("PORTO ALEGRE")).closest("tr") as HTMLElement
+    const l = within(linha)
+    expect(l.getByText("Red flag")).toHaveClass("text-destructive")
+    expect(l.getByText("caixa")).toBeInTheDocument()
+    expect(l.getByText("gravame")).toHaveClass("text-destructive")
+    expect(l.getByText("leilão encerrado, aguardando atualização da Caixa")).toBeInTheDocument()
+    expect(l.getByText("verificação antiga")).toBeInTheDocument()
+    expect(l.getByText("os dados mudaram desde a verificação")).toBeInTheDocument()
+    expect(l.getByText(/desconto real: 25,00%/)).toBeInTheDocument()
+  })
+
+  it("abas por estado e filtro de acompanhados pedem a lista ao servidor", async () => {
+    const api = apiFalsa({ imoveis: [ITEM] })
+    render(<Lista api={api} />)
+    await screen.findByText("PORTO ALEGRE")
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({})
+    await userEvent.click(screen.getByRole("tab", { name: "Red flag" }))
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({ estado: "red_flag" })
+    await userEvent.click(screen.getByLabelText("só acompanhados"))
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({ estado: "red_flag", acompanhados: true })
+  })
+
+  it("clicar na linha abre o detalhe", async () => {
+    const abrir = vi.fn()
+    render(<Lista api={apiFalsa({ imoveis: [ITEM] })} abrir={abrir} />)
+    await userEvent.click(await screen.findByText("PORTO ALEGRE"))
+    expect(abrir).toHaveBeenCalledWith("1000000000001")
+  })
+
+  it("lista vazia avisa", async () => {
+    render(<Lista api={apiFalsa({ imoveis: [] })} />)
+    expect(await screen.findByText("Nenhum imóvel aqui.")).toBeInTheDocument()
+  })
+})

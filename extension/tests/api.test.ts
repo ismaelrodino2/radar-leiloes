@@ -68,6 +68,28 @@ describe("criarApiRadar", () => {
     await expect(criarApiRadar("http://x", "t", buscar).enviarVisita(VISITA)).rejects.toThrow("422")
   })
 
+  it("422 com lista de {campo, mensagem} vira erros de campo", async () => {
+    const detail = [{ campo: "preferencias.percentual_financiado", mensagem: "Input should be less than or equal to 100" }]
+    const { buscar } = falso(() => new Response(JSON.stringify({ detail }), { status: 422 }))
+    const erro = await criarApiRadar("http://x", "t", buscar)
+      .enviarVisita(VISITA)
+      .catch((e: unknown) => e)
+    expect(erro).toBeInstanceOf(ErroApi)
+    expect((erro as ErroApi).status).toBe(422)
+    expect((erro as ErroApi).campos).toEqual(detail)
+  })
+
+  it("erro de rede não tem status nem campos", async () => {
+    const buscar = (async () => {
+      throw new TypeError("Failed to fetch")
+    }) as typeof fetch
+    const erro = (await criarApiRadar("http://x", "t", buscar)
+      .buscarFila()
+      .catch((e: unknown) => e)) as ErroApi
+    expect(erro.status).toBeUndefined()
+    expect(erro.campos).toEqual([])
+  })
+
   it("envia a visita como JSON por POST", async () => {
     const { chamadas, buscar } = falso(() => new Response(JSON.stringify({ id: 1 }), { status: 201 }))
     await criarApiRadar("http://x", "t", buscar).enviarVisita(VISITA)

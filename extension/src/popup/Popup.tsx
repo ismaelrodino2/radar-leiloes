@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { abrirPaginaDoRadar } from "../abas"
 import type { FimRodada, Progresso } from "../tipos"
 import { textoProgresso } from "./textos"
 
@@ -29,6 +30,7 @@ export function Popup() {
       <button disabled={rodando} onClick={() => void chrome.runtime.sendMessage({ tipo: "iniciar" })}>
         ▶ Verificar fila
       </button>
+      <button onClick={() => void abrirPaginaDoRadar()}>abrir o Radar</button>
       {estado.progresso && rodando && <p>{textoProgresso(estado.progresso)}</p>}
       {estado.fim && !rodando && <p>{estado.fim.mensagem}</p>}
       <p>

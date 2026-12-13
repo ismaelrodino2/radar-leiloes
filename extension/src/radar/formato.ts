@@ -1,0 +1,89 @@
+import type { EstadoImovel, Regra, ResultadoRegra } from "./api"
+
+// Só formata o que a API devolve; nenhuma regra de negócio mora aqui.
+
+const REAIS = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" })
+const PERCENTUAL = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const DATA_HORA = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+})
+
+export const AVISO_DESCONTO = "desconto sobre a avaliação do banco; confira o valor de mercado"
+export const AVISO_LANCE = "o lance final pode ser maior"
+export const RODAPE = "Estudo e triagem, não assessoria jurídica nem financeira."
+export const NAO_ENCONTRADO_NO_EDITAL = "não encontrado no edital"
+
+export function formatarReais(valor: string): string {
+  return REAIS.format(Number(valor))
+}
+
+export function formatarPercentual(valor: string): string {
+  return `${PERCENTUAL.format(Number(valor))}%`
+}
+
+/** "2026-12-12" → "12/12/2026"; data e hora ISO → "01/02/2027 10:00", no horário de Brasília. */
+export function formatarData(iso: string): string {
+  const soData = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+  if (soData) return `${soData[3]}/${soData[2]}/${soData[1]}`
+  const data = new Date(iso)
+  if (Number.isNaN(data.getTime())) return iso
+  const p = Object.fromEntries(DATA_HORA.formatToParts(data).map((x) => [x.type, x.value]))
+  return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`
+}
+
+const ESTADOS: Record<EstadoImovel, string> = {
+  verificado: "Verificado pelo radar",
+  cabe_no_caixa: "Cabe no caixa",
+  nao_verificado: "Não verificado",
+  red_flag: "Red flag",
+  fora_do_funil: "Fora do funil",
+  saiu_da_lista: "Saiu da lista",
+}
+
+/** As abas da lista, na mesma ordem em que o servidor ordena os estados. */
+export const ESTADOS_EM_ORDEM = Object.keys(ESTADOS) as EstadoImovel[]
+
+export function rotuloEstado(estado: EstadoImovel): string {
+  return ESTADOS[estado]
+}
+
+const REGRAS: Record<Regra, string> = {
+  nao_aceita_financiamento: "não aceita financiamento",
+  gravame: "gravame",
+  condominio_tributos: "condomínio e tributos",
+  fracao_ideal: "fração ideal",
+  matricula_indisponivel: "matrícula indisponível",
+  ocupado: "ocupado",
+}
+
+export const REGRAS_EM_ORDEM = Object.keys(REGRAS) as Regra[]
+
+export function rotuloRegra(regra: Regra): string {
+  return REGRAS[regra]
+}
+
+/** Motivo de reprovação: uma regra ganha o nome legível; os outros ("preço", "caixa"...) já vêm legíveis. */
+export function rotuloMotivo(motivo: string): string {
+  return motivo in REGRAS ? REGRAS[motivo as Regra] : motivo
+}
+
+const RESULTADOS: Record<ResultadoRegra, string> = {
+  passou: "passou",
+  nao_verificado: "não verificado",
+  achou: "achou",
+}
+
+export function rotuloResultado(resultado: ResultadoRegra): string {
+  return RESULTADOS[resultado]
+}
+
+/** O site vem como está no edital; só ganha "https://" quando não tem esquema. */
+export function linkExterno(site: string): string {
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(site) ? site : `https://${site}`
+}
