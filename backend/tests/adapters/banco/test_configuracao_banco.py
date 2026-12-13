@@ -91,3 +91,13 @@ def test_pontos_gravados_antes_de_faixa_nova_ganham_o_padrao(
         lida = ler_configuracao(s)
     assert lida is not None
     assert lida.localizacao.pontos == {**PONTOS_PADRAO, Faixa.ENCHENTE_DENTRO: 0}
+
+
+def test_grava_so_os_pontos_que_mudaram(fabrica: sessionmaker[Session]) -> None:
+    # Assim a calibração pode mudar o padrão depois, sem os bancos ficarem presos ao antigo.
+    parametros = ParametrosLocalizacao(-2, {**PONTOS_PADRAO, Faixa.ENCHENTE_DENTRO: 0})
+    with fabrica.begin() as s:
+        gravar_configuracao(s, Configuracao(preferencias(), custos(), regras(), parametros), T1)
+    with fabrica() as s:
+        gravados = s.execute(text("SELECT localizacao_pontos FROM configuracao")).scalar_one()
+    assert gravados == {"enchente_dentro": 0}

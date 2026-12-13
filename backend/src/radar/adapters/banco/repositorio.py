@@ -334,7 +334,10 @@ def gravar_configuracao(sessao: Session, configuracao: Configuracao, agora: date
     modelo.folga_caixa_percentual = regras.folga_caixa_percentual
     modelo.area_minima_m2 = regras.area_minima_m2
     modelo.localizacao_limite = configuracao.localizacao.limite
-    modelo.localizacao_pontos = {f.value: p for f, p in configuracao.localizacao.pontos.items()}
+    # Só o que difere do padrão: faixa no padrão acompanha o padrão do código (calibração).
+    modelo.localizacao_pontos = {
+        f.value: p for f, p in configuracao.localizacao.pontos.items() if PONTOS_PADRAO.get(f) != p
+    }
     modelo.atualizada_em = agora
     sessao.flush()
 
