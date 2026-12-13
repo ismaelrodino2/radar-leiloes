@@ -18,7 +18,7 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 
 ## Rodando e verificando
 
-- Backend (rodar em `backend/`, sempre com `python -m`, porque o Windows deste PC bloqueia os `.exe`): `uv sync`, `uv run python -m pytest`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run python -m mypy src tests`, `uv run python -m alembic upgrade head` e `uv run python -m radar ...` com `coletar [--arquivo CAMINHO]` (baixa o CSV da Caixa e grava a versão no banco), `funil [--arquivo CAMINHO]` (lista quem passa na etapa 1; sem `--arquivo`, lê imóveis e configuração do banco), `configurar [--arquivo CAMINHO]` (importa preferências e custos de `preferencias.toml`, o padrão; o TOML só serve para isso), `perfil NOME`, `regra NOME --ligar|--desligar`, `configuracao`, `coletas` e `historico NUMERO`.
+- Backend (rodar em `backend/`, sempre com `python -m`, porque o Windows deste PC bloqueia os `.exe`): `uv sync`, `uv run python -m pytest`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run python -m mypy src tests`, `uv run python -m alembic upgrade head` e `uv run python -m radar ...` com `coletar [--arquivo CAMINHO]` (baixa o CSV da Caixa e grava a versão no banco), `funil [--arquivo CAMINHO]` (lista quem passa na etapa 1; sem `--arquivo`, lê imóveis e configuração do banco), `configurar [--arquivo CAMINHO]` (importa preferências e custos de `preferencias.toml`, o padrão; o TOML só serve para isso), `perfil NOME`, `regra NOME --ligar|--desligar`, `configuracao`, `coletas`, `historico NUMERO` e `mcp` (servidor MCP por stdio, só leitura; o `.mcp.json` da raiz o registra no Claude Code).
 - Os testes de banco precisam de `docker compose up -d` (na raiz) e de `RADAR_DATABASE_URL_TESTE` no `.env`; sem ela, são pulados.
 - `pre-commit`: ruff (`--fix`) e `ruff format` nos arquivos de `backend/` a cada commit. Instale uma vez, na raiz: `uv run --project backend python -m pre_commit install` (neste PC o `pre-commit.exe` é bloqueado, então use `python -m pre_commit`).
 - CI: `.github/workflows/backend.yml` roda ruff, format, mypy e pytest (com Postgres de serviço) a cada push e pull request.
@@ -32,6 +32,7 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 - O funil é código determinístico. A IA roda só sobre imóveis que passaram no funil, nunca sobre a lista inteira.
 - LangChain só na camada de modelo, atrás da interface `DocumentAnalyzer`. Nenhum outro módulo importa LangChain.
 - Coleta com `httpx` mais um parser de HTML, sempre com rate limit e User-Agent identificável. Playwright só quando o site exigir.
+- O MCP só lê: `radar.mcp` não grava, não coleta e não importa `cli`, `servicos.coleta` nem `download_caixa`; a sessão do banco dele é só leitura. Nada no `stdout` além do protocolo.
 - A notificação fica atrás de uma interface trocável. WhatsApp só pela API oficial da Meta, nunca Telegram.
 
 ## Armadilhas conhecidas

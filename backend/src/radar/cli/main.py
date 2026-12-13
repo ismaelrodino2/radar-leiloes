@@ -513,3 +513,17 @@ def configuracao() -> None:
     console.print(f"  folga do caixa: {_numero(r.folga_caixa_percentual)}% (parâmetro seu)")
     console.print(f"  área mínima: {_numero(r.area_minima_m2)} m² (parâmetro seu)")
     console.print(AVISO_ESTUDO)
+
+
+@app.command()
+def mcp() -> None:
+    """Sobe o servidor MCP (só leitura) por stdio, para um assistente de IA consultar o banco."""
+    # Nada de rich nem print aqui: o stdout é só do protocolo MCP.
+    from radar.mcp.servidor import criar_servidor
+
+    try:
+        url = carregar_ambiente().database_url
+    except AmbienteInvalido as erro:
+        raise _falhar(str(erro)) from erro
+    fabrica = criar_fabrica(criar_engine(url, somente_leitura=True))
+    criar_servidor(fabrica).run("stdio")
