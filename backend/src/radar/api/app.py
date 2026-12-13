@@ -28,6 +28,7 @@ from radar.api.esquemas import (
     ConfiguracaoEntrada,
     ConfiguracaoSaida,
     DetalheImovelSaida,
+    EnvioSaida,
     ImovelSaida,
     ItemFilaSaida,
     PerfilEntrada,
@@ -46,11 +47,13 @@ from radar.api.montagem import (
 )
 from radar.core.configuracao import Configuracao
 from radar.core.estado import EstadoImovel
+from radar.core.notificacao import Notificador
 from radar.core.pagina import Link
 from radar.core.regras import aplicar_perfil
 from radar.core.texto import normalizar_texto
 from radar.servicos.avaliacao import avaliar_ativos, avaliar_com_estado, detalhar_imovel
 from radar.servicos.documentos import baixar_edital, caminho_da_matricula
+from radar.servicos.email import enviar_verificacao
 from radar.servicos.fila import montar_fila
 from radar.servicos.verificacao import ImovelDesconhecido, VisitaRecebida, registrar_visita
 
@@ -160,10 +163,17 @@ def _imovel_conhecido() -> Iterator[None]:
         raise HTTPException(status_code=404, detail="imóvel desconhecido") from None
 
 
-def criar_app(fabrica: sessionmaker[Session], token: str, dados_dir: Path) -> FastAPI:
+def criar_app(
+    fabrica: sessionmaker[Session],
+    token: str,
+    dados_dir: Path,
+    notificador: Notificador,
+    link_radar: str | None,
+) -> FastAPI:
     """App local da extensão. Sem CORS de propósito: páginas comuns não leem as respostas.
 
-    `dados_dir` é a pasta onde os editais baixados em segundo plano são guardados.
+    `dados_dir` é a pasta onde os editais baixados em segundo plano são guardados;
+    `notificador` e `link_radar` servem ao e-mail sob demanda (sem link: `None`).
     """
     if not token:
         raise ValueError("token vazio")
@@ -257,6 +267,11 @@ def criar_app(fabrica: sessionmaker[Session], token: str, dados_dir: Path) -> Fa
             with _imovel_conhecido():
                 pedir_reverificacao(sessao, numero, datetime.now(UTC))
             return detalhe_atualizado(sessao, numero)
+
+    @app.post("/email/verificacao", dependencies=[exigir_token])
+    def email_da_verificacao() -> EnvioSaida:
+        registro = enviar_verificacao(fabrica, notificador, datetime.now(UTC), link_radar)
+        return EnvioSaida(ok=registro.ok, assunto=registro.assunto or None, erro=registro.erro)
 
     @app.get("/configuracao", dependencies=[exigir_token])
     def configuracao_atual() -> ConfiguracaoSaida:

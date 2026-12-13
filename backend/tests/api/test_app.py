@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import ultimas_visitas
+from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.api.app import criar_app
 from radar.cli.main import app as app_cli
 from tests.cli import ENV, runner
@@ -21,7 +22,9 @@ LINKS_JSON = [{"texto": x.texto, "href": x.href} for x in LINKS_SFI]
 def _cliente(
     fabrica: FabricaSessao, token: str = "segredo", dados_dir: Path = Path("dados-nao-usado")
 ) -> TestClient:
-    return TestClient(criar_app(fabrica, token, dados_dir))
+    return TestClient(
+        criar_app(fabrica, token, dados_dir, NotificadorArquivo(dados_dir / "emails"), None)
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -298,7 +301,9 @@ def test_comando_api_usa_a_pasta_de_dados_do_env(
     pastas: list[Path] = []
     monkeypatch.setattr("uvicorn.run", lambda *a, **k: None)
 
-    def falso_criar_app(fabrica: Any, token: str, dados_dir: Path) -> object:
+    def falso_criar_app(
+        fabrica: Any, token: str, dados_dir: Path, notificador: Any, link_radar: Any
+    ) -> object:
         pastas.append(dados_dir)
         return object()
 

@@ -252,4 +252,14 @@ describe("Detalhe", () => {
     await screen.findByRole("button", { name: "acompanhar" })
     expect(screen.queryByRole("button", { name: "verificar de novo" })).toBeNull()
   })
+
+  it("botão enviar por e-mail aparece na barra e mostra o erro", async () => {
+    const api = apiFalsa({
+      detalhe: DETALHE,
+      email: { ok: false, assunto: null, erro: "nenhuma verificação para enviar" },
+    })
+    render(<Detalhe numero={NUMERO} api={api} />)
+    await userEvent.click(await screen.findByRole("button", { name: "enviar por e-mail" }))
+    expect(await screen.findByText("nenhuma verificação para enviar")).toBeInTheDocument()
+  })
 })

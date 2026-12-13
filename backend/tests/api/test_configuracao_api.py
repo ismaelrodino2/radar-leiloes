@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.api.app import criar_app
 from tests.fabricas import AUTH, LINHA_OK, _configurar, _preparar
 
@@ -12,7 +13,15 @@ FabricaSessao = sessionmaker[Session]
 
 
 def _cliente(fabrica: FabricaSessao) -> TestClient:
-    return TestClient(criar_app(fabrica, "segredo", Path("dados-nao-usado")))
+    return TestClient(
+        criar_app(
+            fabrica,
+            "segredo",
+            Path("dados-nao-usado"),
+            NotificadorArquivo(Path("dados-nao-usado")),
+            None,
+        )
+    )
 
 
 def _configuracao(c: TestClient) -> dict[str, Any]:
