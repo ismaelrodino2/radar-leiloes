@@ -19,6 +19,7 @@ from radar.api.esquemas import (
     MatriculaSaida,
     ParcelaSaida,
     PreferenciasSaida,
+    RedFlagSaida,
     RegrasSaida,
 )
 from radar.core.achados import Achado
@@ -27,7 +28,6 @@ from radar.core.caixa import CaixaNecessario
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import url_edital, url_matricula
 from radar.core.estado import EstadoImovel
-from radar.core.funil import alertas
 from radar.core.historico import RegistroHistorico
 from radar.core.imovel import Modalidade
 from radar.core.preferencias import ParametrosCusto, Preferencias
@@ -66,9 +66,11 @@ def chave_de_ordem(item: ImovelAvaliado) -> tuple[int, Decimal, str]:
     )
 
 
-def _alertas(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> list[str]:
-    visita = (*item.achados_da_visita, *item.achados_do_usuario)
-    return [r.value for r in alertas(item.resultado, regras.ligadas, visita)]
+def _red_flags(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> list[RedFlagSaida]:
+    return [
+        RedFlagSaida(regra=a.regra, fonte=a.fonte, nota=a.nota)
+        for a in item.red_flags(regras.ligadas)
+    ]
 
 
 def montar_item(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> ImovelSaida:
@@ -88,7 +90,8 @@ def montar_item(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> ImovelSaida
         desconto_real=_texto_ou_none(item.desconto_real),
         estado=item.estado,
         motivos=[m.value for m in resultado.motivos],
-        alertas=_alertas(item, regras),
+        alertas=[r.value for r in item.alertas(regras.ligadas)],
+        red_flags=_red_flags(item, regras),
         informativos=[i.value for i in resultado.informativos],
         acompanhado=item.acompanhado,
         verificacao_antiga=item.verificacao_antiga,

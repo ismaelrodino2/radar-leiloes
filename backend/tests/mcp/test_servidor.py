@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -10,7 +10,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
-from radar.adapters.banco.repositorio import gravar_configuracao, sairam_desde
+from radar.adapters.banco.repositorio import criar_anotacao, gravar_configuracao, sairam_desde
+from radar.core.anotacoes import Ocupacao
 from radar.core.configuracao import Configuracao
 from radar.core.regras import Perfil, Regra, aplicar_perfil
 from radar.core.textos import FICA_COM_VOCE, MENSAGEM_BANCO, NAO_VERIFICADO
@@ -208,6 +209,40 @@ def test_alerta_da_pagina_em_regra_desligada(
     item = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")["itens"][0]
     assert item["estado"] == "verificado pelo radar"
     assert item["alertas"] == ["gravame"]
+
+
+def _anotar_ocupado(fabrica: sessionmaker[Session]) -> None:
+    with fabrica.begin() as s:
+        criar_anotacao(
+            s, NUMERO, date(2026, 12, 12), "morador lá", Ocupacao.OCUPADO, datetime.now(UTC)
+        )
+
+
+def test_anotacao_de_ocupado_e_alerta_com_a_regra_desligada(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    with fabrica.begin() as s:
+        gravar_configuracao(
+            s,
+            Configuracao(preferencias(), custos(), aplicar_perfil(Perfil.AGRESSIVO)),
+            datetime.now(UTC),
+        )
+    _coletar(fabrica, tmp_path, LINHA_OK)
+    _anotar_ocupado(fabrica)
+    item = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")["itens"][0]
+    assert item["alertas"] == ["ocupado"] and item["red_flags"] == []
+
+
+def test_anotacao_de_ocupado_e_red_flag_com_a_regra_ligada(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    _anotar_ocupado(fabrica)
+    item = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")["itens"][0]
+    assert item["estado"] == "red flag" and item["alertas"] == []
+    assert item["red_flags"] == [
+        {"regra": "ocupado", "fonte": "anotação sua", "nota": "anotação de 12/12/2026"}
+    ]
 
 
 def test_ordena_pelo_caixa_necessario(fabrica: sessionmaker[Session], tmp_path: Path) -> None:

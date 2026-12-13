@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { ApiPagina, EstadoImovel, FiltroImoveis, ItemImovel } from "../api"
 import { Carregando, Desconto, Preco, SeloEstado, Sobra } from "../componentes"
-import { ESTADOS_EM_ORDEM, formatarReais, rotuloEstado, rotuloMotivo } from "../formato"
+import { ESTADOS_EM_ORDEM, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
 import { hashDe, irPara } from "../rotas"
 import { Erro } from "./Erro"
 
@@ -18,10 +18,23 @@ interface Props {
 }
 
 function Observacoes({ item }: { item: ItemImovel }) {
+  // Regra que reprovou na etapa 1 também é red flag: aparece uma vez só, em vermelho.
+  const regrasVermelhas = new Set<string>(item.red_flags.map((r) => r.regra))
+  const motivos = item.motivos.filter((m) => !regrasVermelhas.has(m))
   return (
     <div className="flex flex-wrap gap-1">
-      {item.motivos.length > 0 && <span className="text-xs text-muted-foreground">não passou:</span>}
-      {item.motivos.map((m) => (
+      {item.red_flags.map((r) => (
+        <Badge
+          key={r.regra}
+          variant="outline"
+          className="border-destructive text-destructive"
+          title={origemDoAchado(r.fonte, r.nota)}
+        >
+          red flag: {rotuloRegra(r.regra)}
+        </Badge>
+      ))}
+      {motivos.length > 0 && <span className="text-xs text-muted-foreground">não passou:</span>}
+      {motivos.map((m) => (
         <Badge key={m} variant="secondary">
           {rotuloMotivo(m)}
         </Badge>

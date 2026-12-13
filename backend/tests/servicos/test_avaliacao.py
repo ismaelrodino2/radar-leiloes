@@ -13,17 +13,24 @@ from radar.adapters.banco.repositorio import (
     gravar_visita,
     marcar_acompanhado,
 )
-from radar.core.achados import Informativo
+from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra
 from radar.core.anotacoes import Ocupacao
 from radar.core.coleta import OrigemColeta
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.edital import DadosEdital
-from radar.core.estado import EstadoImovel
+from radar.core.estado import EstadoImovel, StatusVisita, Verificacao
+from radar.core.funil import aplicar_etapa1
 from radar.core.pagina import LeituraPagina
-from radar.servicos.avaliacao import avaliar_ativos, avaliar_com_estado, detalhar_imovel
+from radar.core.regras import Regra
+from radar.servicos.avaliacao import (
+    ImovelAvaliado,
+    avaliar_ativos,
+    avaliar_com_estado,
+    detalhar_imovel,
+)
 from radar.servicos.coleta import executar_coleta
-from tests.fabricas import LINHA_OK, custos, montar_csv, preferencias, regras, visita
+from tests.fabricas import LINHA_OK, custos, imovel, montar_csv, preferencias, regras, visita
 
 AGORA = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
 HORA = timedelta(minutes=60)
@@ -339,3 +346,45 @@ def test_detalhe_de_quem_saiu_da_lista_nao_tem_motivos_de_interesse(
     d = _detalhar(fabrica)
     assert d.avaliado.estado is EstadoImovel.SAIU_DA_LISTA
     assert d.motivos_de_interesse == () and len(d.historico) == 2
+
+
+OCUPADO_DA_PAGINA = Achado(Regra.OCUPADO, ResultadoRegra.ACHOU, Fonte.PAGINA, "nota da página")
+DESOCUPADO_ANOTADO = Achado(Regra.OCUPADO, ResultadoRegra.PASSOU, Fonte.ANOTACAO, "anotação")
+OCUPADO_ANOTADO = Achado(Regra.OCUPADO, ResultadoRegra.ACHOU, Fonte.ANOTACAO, "anotação")
+
+
+def _avaliado(
+    *visita: Achado, anotacao: Achado | None = None, descricao: str | None = None
+) -> ImovelAvaliado:
+    im = imovel() if descricao is None else imovel(descricao=descricao)
+    [r] = aplicar_etapa1([im], preferencias(caixa_disponivel=Decimal(100000)), custos(), regras())
+    verificacao = Verificacao(AGORA, StatusVisita.OK, visita) if visita else None
+    return ImovelAvaliado(r, EstadoImovel.RED_FLAG, verificacao, False, achado_ocupacao=anotacao)
+
+
+def test_red_flag_da_fonte_nao_some_com_anotacao_de_desocupado() -> None:
+    a = _avaliado(OCUPADO_DA_PAGINA, anotacao=DESOCUPADO_ANOTADO)
+    assert a.red_flags(frozenset({Regra.OCUPADO})) == (OCUPADO_DA_PAGINA,)
+    assert a.alertas(frozenset({Regra.OCUPADO})) == ()
+
+
+def test_red_flag_da_anotacao_e_alerta_quando_a_regra_esta_desligada() -> None:
+    a = _avaliado(anotacao=OCUPADO_ANOTADO)
+    assert a.red_flags(frozenset({Regra.OCUPADO})) == (OCUPADO_ANOTADO,)
+    assert a.red_flags(frozenset()) == ()
+    assert a.alertas(frozenset()) == (Regra.OCUPADO,)
+
+
+def test_red_flags_e_alertas_juntam_etapa_1_visita_e_anotacao_na_ordem_das_regras() -> None:
+    gravame = Achado(Regra.GRAVAME, ResultadoRegra.ACHOU, Fonte.PAGINA)
+    a = _avaliado(
+        gravame,
+        anotacao=OCUPADO_ANOTADO,
+        descricao="Apartamento, fração ideal de 50%, 45.00 de área privativa.",
+    )
+    fracao = a.achados[Regra.FRACAO_IDEAL]
+    assert a.red_flags(frozenset({Regra.OCUPADO, Regra.FRACAO_IDEAL})) == (
+        fracao,
+        OCUPADO_ANOTADO,
+    )
+    assert a.alertas(frozenset({Regra.OCUPADO, Regra.FRACAO_IDEAL})) == (Regra.GRAVAME,)

@@ -26,6 +26,14 @@ export type Perfil = "conservador" | "equilibrado" | "agressivo"
 export type ResultadoRegra = "passou" | "nao_verificado" | "achou"
 export type Ocupacao = "ocupado" | "desocupado"
 
+/** Regra ligada que achou problema (etapa 1, visita ou anotação), e de onde veio. */
+export interface RedFlag {
+  regra: Regra
+  /** Texto para mostrar (ex.: "anotação sua"); nunca decida nada por ele. */
+  fonte: string
+  nota: string | null
+}
+
 export interface ItemImovel {
   numero: string
   cidade: string
@@ -41,8 +49,10 @@ export interface ItemImovel {
   estado: EstadoImovel
   /** Por que não passou no funil: "cidade", "preço", "desconto", "caixa" ou uma regra. */
   motivos: string[]
-  /** Regras ligadas que acharam problema. */
+  /** Regras DESLIGADAS que acharam problema: avisam, mas não reprovam. */
   alertas: string[]
+  /** Regras ligadas que acharam problema: por que o imóvel é red flag (ou não passou). */
+  red_flags: RedFlag[]
   informativos: string[]
   acompanhado: boolean
   verificacao_antiga: boolean

@@ -99,8 +99,12 @@ def _rotulo_informativo(informativo: Informativo, area_minima_m2: Decimal) -> st
     return ROTULO_INFORMATIVO[informativo].format(area=_numero(area_minima_m2))
 
 
-def _texto_estado(avaliado: ImovelAvaliado) -> str:
+def _texto_estado(avaliado: ImovelAvaliado, regras: ConfiguracaoRegras) -> str:
     texto = ROTULO_ESTADO_TABELA[avaliado.estado]
+    if avaliado.estado is EstadoImovel.RED_FLAG:
+        motivos = ", ".join(a.regra.value for a in avaliado.red_flags(regras.ligadas))
+        if motivos:
+            texto += f": {motivos}"
     if avaliado.verificacao_antiga:
         texto += f" ({ROTULO_ANTIGA_TABELA})"
     if avaliado.dados_mudaram:
@@ -143,8 +147,12 @@ def _montar_tabela(
         sobra = formatar_reais(r.sobra)
         if r.so_pela_folga:
             sobra = f"[red]{sobra} (cabe só pela folga)[/red]"
-        da_visita = avaliados[im.numero].achados_da_visita if avaliados is not None else ()
-        texto_alertas = ", ".join(a.value for a in alertas(r, ligadas, da_visita))
+        # Com o banco, os alertas juntam etapa 1, visita e anotações; com --arquivo, só a etapa 1.
+        if avaliados is not None:
+            lista_alertas = avaliados[im.numero].alertas(ligadas)
+        else:
+            lista_alertas = alertas(r, ligadas)
+        texto_alertas = ", ".join(a.value for a in lista_alertas)
         tabela.add_row(
             f"[link={im.link}]{escape(im.numero)}[/link]",
             f"{escape(im.cidade)}\n{escape(im.bairro)}",
@@ -153,7 +161,11 @@ def _montar_tabela(
             formatar_percentual(im.desconto),
             formatar_reais(r.caixa.total),
             sobra,
-            *([escape(_texto_estado(avaliados[im.numero]))] if avaliados is not None else []),
+            *(
+                [escape(_texto_estado(avaliados[im.numero], regras))]
+                if avaliados is not None
+                else []
+            ),
             f"[red]{escape(texto_alertas)}[/red]" if texto_alertas else "",
             escape(
                 "; ".join(_rotulo_informativo(i, regras.area_minima_m2) for i in r.informativos)

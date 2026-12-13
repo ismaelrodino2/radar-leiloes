@@ -53,6 +53,34 @@ describe("Lista", () => {
     expect(l.getByText(/desconto real: 25,00%/)).toBeInTheDocument()
   })
 
+  it("red flag mostra a regra em vermelho na coluna Motivo", async () => {
+    const item = {
+      ...ITEM,
+      estado: "red_flag" as const,
+      red_flags: [{ regra: "ocupado" as const, fonte: "anotação sua", nota: "anotação de 12/12/2026" }],
+    }
+    render(<Lista api={apiFalsa({ imoveis: [item] })} />)
+    const linha = (await screen.findByText("PORTO ALEGRE")).closest("tr") as HTMLElement
+    const motivo = within(linha).getByText("red flag: ocupado")
+    expect(motivo).toHaveClass("text-destructive")
+    expect(motivo).toHaveAttribute("title", "anotação sua (anotação de 12/12/2026)")
+  })
+
+  it("regra que reprovou na etapa 1 aparece só como red flag, sem repetir no 'não passou'", async () => {
+    const item = {
+      ...ITEM,
+      estado: "fora_do_funil" as const,
+      motivos: ["cidade", "nao_aceita_financiamento"],
+      red_flags: [{ regra: "nao_aceita_financiamento" as const, fonte: "descrição do CSV", nota: null }],
+    }
+    render(<Lista api={apiFalsa({ imoveis: [item] })} />)
+    const linha = (await screen.findByText("PORTO ALEGRE")).closest("tr") as HTMLElement
+    const l = within(linha)
+    expect(l.getByText("cidade")).not.toHaveClass("text-destructive")
+    expect(l.getByText("red flag: não aceita financiamento")).toHaveClass("text-destructive")
+    expect(l.queryByText("não aceita financiamento")).toBeNull()
+  })
+
   it("abas por estado e filtro de acompanhados pedem a lista ao servidor", async () => {
     const api = apiFalsa({ imoveis: [ITEM] })
     render(<Lista api={api} />)
