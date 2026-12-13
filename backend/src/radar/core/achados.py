@@ -25,6 +25,7 @@ class Fonte(StrEnum):
     MATRICULA_IA = "matrícula, lida por IA"
     EDITAL_IA = "edital, lido por IA"
     ANOTACAO = "anotação sua"
+    MAPAS = "mapas públicos"
 
 
 @dataclass(frozen=True)

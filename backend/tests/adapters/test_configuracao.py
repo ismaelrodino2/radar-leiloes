@@ -3,7 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from radar.adapters.configuracao import ConfiguracaoInvalida, carregar_configuracao
+from radar.adapters.configuracao import (
+    ConfiguracaoInvalida,
+    carregar_configuracao,
+    carregar_localizacao,
+)
+from radar.core.localizacao import PONTOS_PADRAO, Faixa, ParametrosLocalizacao
 from tests.fabricas import TOML_VALIDO, custos, preferencias
 
 
@@ -83,3 +88,43 @@ def test_dinheiro_do_toml_com_tres_casas_e_recusado(tmp_path: Path) -> None:
     assert texto != TOML_VALIDO
     with pytest.raises(ConfiguracaoInvalida, match="manutencao_mensal: .*2 casas decimais"):
         carregar_configuracao(_escrever(tmp_path, texto))
+
+
+# [localizacao] (plano 12): limite e pontos da nota; a tabela é opcional.
+def test_sem_tabela_localizacao_devolve_none(tmp_path: Path) -> None:
+    assert carregar_localizacao(_escrever(tmp_path, TOML_VALIDO)) is None
+
+
+def test_tabela_localizacao_e_aceita_pelo_leitor_de_preferencias(tmp_path: Path) -> None:
+    caminho = _escrever(tmp_path, TOML_VALIDO + "\n[localizacao]\nlimite = -3\n")
+    assert carregar_configuracao(caminho) == (preferencias(), custos())
+
+
+def test_le_limite_e_pontos(tmp_path: Path) -> None:
+    texto = (
+        TOML_VALIDO + "\n[localizacao]\nlimite = -3\n\n[localizacao.pontos]\nenchente_dentro = 0\n"
+    )
+    assert carregar_localizacao(_escrever(tmp_path, texto)) == ParametrosLocalizacao(
+        -3, {**PONTOS_PADRAO, Faixa.ENCHENTE_DENTRO: 0}
+    )
+
+
+def test_cidade_procurada_nunca_tira_ponto(tmp_path: Path) -> None:
+    texto = TOML_VALIDO + "\n[localizacao]\nlimite = -2\n\n[localizacao.pontos]\ncidade_um = -1\n"
+    with pytest.raises(ConfiguracaoInvalida, match="cidade procurada nunca tira ponto"):
+        carregar_localizacao(_escrever(tmp_path, texto))
+
+
+@pytest.mark.parametrize(
+    ("trecho", "campo"),
+    [
+        ("limite = -30", "localizacao.limite"),
+        ("limite = -2\n\n[localizacao.pontos]\nvila_dentro = -9", "localizacao.pontos.vila_dentro"),
+        ("limite = -2\n\n[localizacao.pontos]\nfaixa_inventada = 1", "localizacao.pontos"),
+        ("limite = -2\nlimit = 1", "localizacao.limit"),
+    ],
+)
+def test_localizacao_invalida_aponta_o_campo(tmp_path: Path, trecho: str, campo: str) -> None:
+    texto = TOML_VALIDO + f"\n[localizacao]\n{trecho}\n"
+    with pytest.raises(ConfiguracaoInvalida, match=campo):
+        carregar_localizacao(_escrever(tmp_path, texto))

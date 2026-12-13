@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -8,7 +9,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import (
     criar_anotacao,
+    evitar_lugar,
+    gravar_configuracao,
     gravar_documento,
+    gravar_medicao,
     gravar_valor_mercado,
     gravar_visita,
     marcar_acompanhado,
@@ -21,8 +25,11 @@ from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocume
 from radar.core.edital import DadosEdital
 from radar.core.estado import EstadoImovel, StatusVisita, Verificacao
 from radar.core.funil import aplicar_etapa1
+from radar.core.localizacao import (
+    ParametrosLocalizacao,
+)
 from radar.core.pagina import LeituraPagina
-from radar.core.regras import Regra
+from radar.core.regras import Perfil, Regra, aplicar_perfil
 from radar.servicos.avaliacao import (
     ImovelAvaliado,
     avaliar_ativos,
@@ -30,7 +37,17 @@ from radar.servicos.avaliacao import (
     detalhar_imovel,
 )
 from radar.servicos.coleta import executar_coleta
-from tests.fabricas import LINHA_OK, custos, imovel, montar_csv, preferencias, regras, visita
+from tests.fabricas import (
+    HASH_LINHA_OK,
+    LINHA_OK,
+    MEDICAO_FRACA,
+    custos,
+    imovel,
+    montar_csv,
+    preferencias,
+    regras,
+    visita,
+)
 
 AGORA = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
 HORA = timedelta(minutes=60)
@@ -401,3 +418,61 @@ def test_desocupado_anotado_nao_tira_a_pendencia_de_ocupacao_se_a_fonte_diz_ocup
     d = _detalhar(fabrica)
     assert d.avaliado.estado is EstadoImovel.RED_FLAG
     assert "ocupação: confira" in d.pendencias
+
+
+# Localização (plano 12).
+
+
+def _configurar_e_coletar(fabrica: sessionmaker[Session], tmp_path: Path) -> Configuracao:
+    configuracao = Configuracao(preferencias(), custos(), aplicar_perfil(Perfil.CONSERVADOR))
+    with fabrica.begin() as s:
+        gravar_configuracao(s, configuracao, AGORA)
+    executar_coleta(
+        fabrica, lambda: montar_csv(LINHA_OK), OrigemColeta.ARQUIVO, tmp_path, AGORA, HORA
+    )
+    return configuracao
+
+
+def test_lugar_evitado_tira_do_funil(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    configuracao = _configurar_e_coletar(fabrica, tmp_path)
+    with fabrica.begin() as s:
+        evitar_lugar(s, "Porto Alegre", "São João", AGORA)
+    with fabrica() as s:
+        [av] = avaliar_com_estado(s, configuracao, AGORA)
+        ativos = avaliar_ativos(s, configuracao)
+    assert av.estado is EstadoImovel.FORA_DO_FUNIL
+    assert av.resultado.motivos == (Regra.LUGAR_EVITADO,)
+    assert ativos is not None and not ativos.resultados[0].passou
+
+
+def test_nota_fraca_gravada_vira_alerta(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    configuracao = _configurar_e_coletar(fabrica, tmp_path)
+    with fabrica.begin() as s:
+        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, HASH_LINHA_OK, "v1", AGORA)
+    with fabrica() as s:
+        [av] = avaliar_com_estado(s, configuracao, AGORA)
+    assert av.estado is EstadoImovel.CABE_NO_CAIXA
+    assert av.resultado.localizacao is not None and av.resultado.localizacao.nota == -3
+    assert av.alertas(configuracao.regras.ligadas) == (Regra.LOCALIZACAO_FRACA,)
+
+
+def test_parametros_da_configuracao_valem(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    configuracao = replace(
+        _configurar_e_coletar(fabrica, tmp_path), localizacao=ParametrosLocalizacao(limite=-4)
+    )
+    with fabrica.begin() as s:
+        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, HASH_LINHA_OK, "v1", AGORA)
+    with fabrica() as s:
+        [av] = avaliar_com_estado(s, configuracao, AGORA)
+    assert av.alertas(configuracao.regras.ligadas) == ()
+
+
+def test_medicao_de_outro_endereco_nao_vale(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    # A Caixa corrigiu o endereço e a medição nova ainda não foi feita: na dúvida, o radar mostra.
+    configuracao = _configurar_e_coletar(fabrica, tmp_path)
+    with fabrica.begin() as s:
+        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, "hash-do-endereco-antigo", "v1", AGORA)
+    with fabrica() as s:
+        [av] = avaliar_com_estado(s, configuracao, AGORA)
+    assert av.resultado.localizacao is None
+    assert av.alertas(configuracao.regras.ligadas) == ()

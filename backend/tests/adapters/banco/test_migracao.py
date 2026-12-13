@@ -5,8 +5,12 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import Connection, Engine, inspect, text
+from sqlalchemy.orm import Session
 
 from radar.adapters.banco.modelos import Base, incluir_objeto
+from radar.adapters.banco.repositorio import ler_configuracao
+from radar.core.localizacao import ParametrosLocalizacao
+from radar.core.regras import Regra
 from tests.conftest import ALEMBIC_INI
 
 
@@ -122,6 +126,60 @@ def test_migracao_0011_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None
         assert "mapas" not in inspect(engine).get_schema_names()
         command.upgrade(configuracao, "head")
         assert set(inspect(engine).get_table_names(schema="mapas")) >= TABELAS_MAPAS
+    finally:
+        command.upgrade(configuracao, "head")
+    with engine.connect() as conexao:
+        assert _diferencas(conexao) == []
+
+
+_CONFIGURACAO_ANTIGA = """
+INSERT INTO configuracao (id, caixa_disponivel, cidades, preco_minimo, preco_maximo,
+    desconto_minimo, financiar, percentual_financiado, itbi_percentual_padrao, itbi_por_cidade,
+    registro_percentual, comissao_leiloeiro_percentual, manutencao_mensal, perfil,
+    regras_ligadas, folga_caixa_percentual, area_minima_m2, atualizada_em)
+VALUES (1, 20000, '[]', 0, 200000, 0, true, 80, 3, '{}', 1.5, 5, 500, 'conservador',
+    '["condominio_tributos", "fracao_ideal", "gravame", "matricula_indisponivel",
+      "nao_aceita_financiamento", "ocupado"]', 0, 30, now())
+"""
+
+
+def test_migracao_0012_liga_lugar_evitado_na_configuracao_existente(
+    url_teste: str, engine: Engine
+) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    try:
+        with engine.begin() as conexao:
+            conexao.execute(text("TRUNCATE configuracao"))
+        command.downgrade(configuracao, "0011")
+        with engine.begin() as conexao:
+            conexao.execute(text(_CONFIGURACAO_ANTIGA))
+        command.upgrade(configuracao, "head")
+        with Session(engine) as sessao:
+            lida = ler_configuracao(sessao)
+        assert lida is not None
+        assert Regra.LUGAR_EVITADO in lida.regras.ligadas
+        assert not lida.regras.alterado
+        assert lida.localizacao == ParametrosLocalizacao()
+    finally:
+        command.upgrade(configuracao, "head")
+        with engine.begin() as conexao:
+            conexao.execute(text("TRUNCATE configuracao"))
+
+
+def test_migracao_0012_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    novas = {"localizacao_limite", "localizacao_pontos"}
+    try:
+        command.downgrade(configuracao, "0011")
+        assert "lugares_evitados" not in inspect(engine).get_table_names()
+        colunas = {c["name"] for c in inspect(engine).get_columns("configuracao")}
+        assert not novas & colunas
+        command.upgrade(configuracao, "head")
+        assert "lugares_evitados" in inspect(engine).get_table_names()
+        colunas = {c["name"] for c in inspect(engine).get_columns("configuracao")}
+        assert novas <= colunas
     finally:
         command.upgrade(configuracao, "head")
     with engine.connect() as conexao:

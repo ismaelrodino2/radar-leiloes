@@ -51,7 +51,7 @@ def test_sem_configuracao_da_409_em_todas_as_rotas(fabrica: FabricaSessao) -> No
 def test_le_a_configuracao_no_formato_da_pagina(fabrica: FabricaSessao) -> None:
     _configurar(fabrica)
     cfg = _configuracao(_cliente(fabrica))
-    assert set(cfg) == {"preferencias", "custos", "regras"}
+    assert set(cfg) == {"preferencias", "custos", "regras", "localizacao"}
     assert set(cfg["regras"]) == {
         "perfil",
         "alterado",
@@ -125,7 +125,7 @@ def test_perfil_aplica_e_devolve(fabrica: FabricaSessao) -> None:
     r = c.post("/configuracao/perfil", json={"perfil": "agressivo"}, headers=AUTH)
     assert r.status_code == 200, r.text
     regras = r.json()["regras"]
-    assert regras["perfil"] == "agressivo" and regras["ligadas"] == []
+    assert regras["perfil"] == "agressivo" and regras["ligadas"] == ["lugar_evitado"]
     assert regras["folga_caixa_percentual"] == "10.00"
     assert regras["area_minima_m2"] == antes
     assert _configuracao(c) == r.json()

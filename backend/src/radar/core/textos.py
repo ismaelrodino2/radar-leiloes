@@ -30,6 +30,8 @@ ROTULO_REGRA = {
     Regra.FRACAO_IDEAL: "fração ideal",
     Regra.MATRICULA_INDISPONIVEL: "matrícula indisponível",
     Regra.OCUPADO: "ocupado",
+    Regra.LUGAR_EVITADO: "lugar que você evita",
+    Regra.LOCALIZACAO_FRACA: "localização fraca",
 }
 ROTULO_VERIFICACAO_ANTIGA = "verificação antiga"
 # Rótulos curtos da tabela do `funil`: todo imóvel dela já passou na etapa 1.

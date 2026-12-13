@@ -13,20 +13,39 @@ from radar.core.regras import (
 
 
 def test_tabela_dos_perfis() -> None:
-    assert REGRAS_POR_PERFIL[Perfil.CONSERVADOR] == frozenset(Regra)
+    assert REGRAS_POR_PERFIL[Perfil.CONSERVADOR] == frozenset(Regra) - {Regra.LOCALIZACAO_FRACA}
     assert REGRAS_POR_PERFIL[Perfil.EQUILIBRADO] == {
         Regra.GRAVAME,
         Regra.FRACAO_IDEAL,
         Regra.MATRICULA_INDISPONIVEL,
         Regra.OCUPADO,
+        Regra.LUGAR_EVITADO,
     }
-    assert REGRAS_POR_PERFIL[Perfil.AGRESSIVO] == frozenset()
+    assert REGRAS_POR_PERFIL[Perfil.AGRESSIVO] == {Regra.LUGAR_EVITADO}
     assert FOLGA_POR_PERFIL == {
         Perfil.CONSERVADOR: 0,
         Perfil.EQUILIBRADO: 0,
         Perfil.AGRESSIVO: 10,
     }
     assert all(isinstance(v, Decimal) for v in FOLGA_POR_PERFIL.values())
+
+
+def test_lugar_evitado_ligada_em_todos_os_perfis() -> None:
+    # A lista é escolha explícita do usuário, não apetite de risco (spec da localização, 6.5).
+    for perfil in Perfil:
+        assert Regra.LUGAR_EVITADO in REGRAS_POR_PERFIL[perfil]
+
+
+def test_localizacao_fraca_desligada_em_todos_os_perfis() -> None:
+    # Na dúvida, o radar mostra: a nota só tira imóvel do funil se o usuário ligar.
+    for perfil in Perfil:
+        assert Regra.LOCALIZACAO_FRACA not in REGRAS_POR_PERFIL[perfil]
+
+
+def test_ordem_das_regras_novas() -> None:
+    assert list(Regra)[-2:] == [Regra.LUGAR_EVITADO, Regra.LOCALIZACAO_FRACA]
+    assert Regra.LUGAR_EVITADO.value == "lugar_evitado"
+    assert Regra.LOCALIZACAO_FRACA.value == "localizacao_fraca"
 
 
 def test_tabelas_sao_somente_leitura() -> None:
@@ -38,7 +57,7 @@ def test_tabelas_sao_somente_leitura() -> None:
 
 def test_aplicar_perfil_copia_regras_folga_e_area() -> None:
     cfg = aplicar_perfil(Perfil.AGRESSIVO)
-    assert cfg.ligadas == frozenset()
+    assert cfg.ligadas == {Regra.LUGAR_EVITADO}
     assert cfg.folga_caixa_percentual == Decimal(10)
     assert cfg.area_minima_m2 == Decimal(30)
     assert aplicar_perfil(Perfil.CONSERVADOR, Decimal(40)).area_minima_m2 == 40

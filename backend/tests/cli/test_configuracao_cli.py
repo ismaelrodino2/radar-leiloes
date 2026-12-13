@@ -1,10 +1,12 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from radar.adapters.banco.repositorio import gravar_medicao
 from radar.cli.main import app
 from tests.cli import ENV, _arquivos, _invocar_banco, runner
-from tests.fabricas import LINHA_OK, TOML_VALIDO, montar_csv
+from tests.fabricas import HASH_LINHA_OK, LINHA_OK, MEDICAO_FRACA, TOML_VALIDO, montar_csv
 
 
 def test_configurar_e_funil_usam_o_banco(
@@ -25,7 +27,7 @@ def test_perfil_e_regra(fabrica: sessionmaker[Session], url_teste: str, tmp_path
     _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
     _invocar_banco(url_teste, "configurar", "--arquivo", config)
     r = _invocar_banco(url_teste, "perfil", "agressivo")
-    assert "folga de 10%" in r.output and "0 regras ligadas" in r.output
+    assert "folga de 10%" in r.output and "1 regras ligadas" in r.output
     r = _invocar_banco(url_teste, "regra", "gravame", "--ligar")
     assert r.exit_code == 0 and "alterado" in r.output
     saida = _invocar_banco(url_teste, "configuracao").output
@@ -215,3 +217,38 @@ def test_funil_com_config_mantem_as_regras_agressivas_do_banco(
     assert "perfil agressivo" in r.output and "folga 10%" in r.output
     linha_do_imovel = [x for x in r.output.splitlines() if "1000000000001" in x]
     assert "cabe só pela folga" in linha_do_imovel[0]
+
+
+def test_configurar_le_localizacao_do_toml_e_mantem_sem_a_tabela(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    com_tabela = (
+        TOML_VALIDO + "\n[localizacao]\nlimite = -3\n\n[localizacao.pontos]\nenchente_dentro = 0\n"
+    )
+    _, config = _arquivos(tmp_path, montar_csv(LINHA_OK), com_tabela)
+    assert _invocar_banco(url_teste, "configurar", "--arquivo", config).exit_code == 0
+    saida = _invocar_banco(url_teste, "configuracao").output
+    assert "nota de localização: limite -3 (parâmetro seu)" in saida
+    assert "enchente_dentro: 0 pontos (padrão -1)" in saida
+
+    _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
+    assert _invocar_banco(url_teste, "configurar", "--arquivo", config).exit_code == 0
+    saida = _invocar_banco(url_teste, "configuracao").output
+    assert "nota de localização: limite -3 (parâmetro seu)" in saida
+
+
+def test_funil_com_config_sem_localizacao_usa_a_nota_gravada(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    com_limite = TOML_VALIDO + "\n[localizacao]\nlimite = -4\n"
+    arquivo, config_banco = _arquivos(tmp_path, montar_csv(LINHA_OK), com_limite)
+    _invocar_banco(url_teste, "configurar", "--arquivo", config_banco)
+    _invocar_banco(url_teste, "coletar", "--arquivo", arquivo, "--dados-dir", tmp_path)
+    _invocar_banco(url_teste, "regra", "localizacao_fraca", "--ligar")
+    with fabrica.begin() as s:
+        gravar_medicao(s, "1000000000001", MEDICAO_FRACA, HASH_LINHA_OK, "v1", datetime.now(UTC))
+    sem_tabela = tmp_path / "sem_localizacao.toml"
+    sem_tabela.write_text(TOML_VALIDO, encoding="utf-8")
+    r = _invocar_banco(url_teste, "funil", "--config", sem_tabela)
+    assert r.exit_code == 0, r.output
+    assert "1 de 1 imóveis passam" in r.output
