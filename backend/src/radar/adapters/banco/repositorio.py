@@ -182,26 +182,38 @@ def ultima_tentativa_download(sessao: Session) -> datetime | None:
     ).first()
 
 
+def _registro_coleta(m: ColetaModelo) -> RegistroColeta:
+    return RegistroColeta(
+        iniciada_em=m.iniciada_em,
+        origem=OrigemColeta(m.origem),
+        resultado=ResultadoColeta(m.resultado),
+        status_http=m.status_http,
+        hash_csv=m.hash_csv,
+        entraram=m.entraram,
+        sairam=m.sairam,
+        alterados=m.alterados,
+        erro=m.erro,
+    )
+
+
 def ultimas_coletas(sessao: Session, limite: int = 20) -> list[RegistroColeta]:
     modelos = sessao.scalars(
         select(ColetaModelo)
         .order_by(ColetaModelo.iniciada_em.desc(), ColetaModelo.id.desc())
         .limit(limite)
     )
-    return [
-        RegistroColeta(
-            iniciada_em=m.iniciada_em,
-            origem=OrigemColeta(m.origem),
-            resultado=ResultadoColeta(m.resultado),
-            status_http=m.status_http,
-            hash_csv=m.hash_csv,
-            entraram=m.entraram,
-            sairam=m.sairam,
-            alterados=m.alterados,
-            erro=m.erro,
-        )
-        for m in modelos
-    ]
+    return [_registro_coleta(m) for m in modelos]
+
+
+def ultima_coleta_ok(sessao: Session) -> RegistroColeta | None:
+    """A coleta mais recente que não falhou."""
+    modelo = sessao.scalars(
+        select(ColetaModelo)
+        .where(ColetaModelo.resultado != ResultadoColeta.FALHA.value)
+        .order_by(ColetaModelo.iniciada_em.desc(), ColetaModelo.id.desc())
+        .limit(1)
+    ).first()
+    return _registro_coleta(modelo) if modelo is not None else None
 
 
 def historico_do_imovel(sessao: Session, numero: str) -> list[RegistroHistorico]:

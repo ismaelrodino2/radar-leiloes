@@ -12,6 +12,7 @@ from radar.adapters.banco.repositorio import (
     quedas_de_preco,
     registrar_envio,
     sairam_desde,
+    ultima_coleta_ok,
     ultimas_coletas,
     ultimas_visitas,
     ultimo_envio_ok,
@@ -22,9 +23,11 @@ from radar.core.estado import EstadoImovel
 from radar.core.notificacao import ErroEnvio, Mensagem, Notificador, RegistroEnvio
 from radar.core.regras import Regra
 from radar.core.resumo import (
+    SaudeRadar,
     montar_resumo,
     renderizar_resumo,
     renderizar_verificacao,
+    saude_do_radar,
     ultima_rodada,
 )
 from radar.servicos.avaliacao import avaliar_com_estado
@@ -75,6 +78,12 @@ def _um_por_numero[T](itens: Iterable[T], numero: Callable[[T], str]) -> list[T]
     return unicos
 
 
+def _saude(sessao: Session, agora: datetime) -> SaudeRadar:
+    return saude_do_radar(
+        next(iter(ultimas_coletas(sessao, 1)), None), ultima_coleta_ok(sessao), agora
+    )
+
+
 def _entregar(
     fabrica: sessionmaker[Session],
     notificador: Notificador,
@@ -109,18 +118,19 @@ def enviar_resumo_diario(
         ligadas = configuracao.regras.ligadas if configuracao is not None else frozenset[Regra]()
         visitas_ok = ultimas_visitas(sessao, so_ok=True)
         red_flags_novas = {
-            a.resultado.imovel.numero
+            (a.resultado.imovel.numero, achado.regra)
             for a in avaliados
             if a.estado is EstadoImovel.RED_FLAG
             and visitas_ok.get(a.resultado.imovel.numero, desde) > desde
+            for achado in a.red_flags(ligadas)
         }
         resumo = montar_resumo(
             avaliados,
             entraram_desde(sessao, desde),
-            _um_por_numero(quedas_de_preco(sessao, desde), lambda q: q.imovel.numero),
+            quedas_de_preco(sessao, desde),
             _um_por_numero(sairam_desde(sessao, desde), lambda r: r.imovel.numero),
             red_flags_novas,
-            next(iter(ultimas_coletas(sessao, 1)), None),
+            _saude(sessao, agora),
             desde,
             ligadas=ligadas,
         )
@@ -150,6 +160,6 @@ def enviar_verificacao(
             avaliados,
             link_radar or None,
             ligadas=configuracao.regras.ligadas,
-            ultima_coleta=next(iter(ultimas_coletas(sessao, 1)), None),
+            saude=_saude(sessao, agora),
         )
     return _entregar(fabrica, notificador, TIPO_VERIFICACAO, mensagem, agora)

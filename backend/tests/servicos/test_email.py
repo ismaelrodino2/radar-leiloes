@@ -11,12 +11,14 @@ from radar.adapters.ambiente import Ambiente, AmbienteInvalido
 from radar.adapters.banco.repositorio import (
     entraram_desde,
     horarios_das_visitas,
+    registrar_coleta,
     registrar_envio,
     ultimo_envio_ok,
     ultimos_envios,
 )
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.adapters.notificacao.smtp import NotificadorSmtp
+from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta
 from radar.core.estado import StatusVisita
 from radar.core.notificacao import ErroEnvio, Mensagem, RegistroEnvio
 from radar.servicos.email import criar_notificador, enviar_resumo_diario, enviar_verificacao
@@ -112,7 +114,19 @@ def test_queda_repetida_na_janela_aparece_uma_vez_com_a_ultima(
     texto = n.enviadas[1].texto
     assert n.enviadas[1].assunto == "Radar: 1 queda de preço"
     assert texto.count("caiu de") == 1
-    assert "caiu de R$ 140.000,00 para R$ 130.000,00" in texto
+    assert "caiu de R$ 150.000,00 para R$ 130.000,00" in texto
+
+
+def test_queda_desfeita_na_janela_nao_aparece(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + HORA, None)
+    _coletar_arquivo(fabrica, tmp_path, [_mudar_preco("140.000,00")], AGORA + 2 * HORA)
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_OK], AGORA + 3 * HORA)  # volta a 150 mil
+    enviar_resumo_diario(fabrica, n, AGORA + 4 * HORA, None)
+    assert n.enviadas[1].assunto == "Radar: nada mudou"
 
 
 def test_saida_repetida_na_janela_aparece_uma_vez(
@@ -140,6 +154,59 @@ def test_red_flag_nova_so_conta_depois_do_marco(
     assert "Red flags novas" in n.enviadas[0].texto
     enviar_resumo_diario(fabrica, n, AGORA + 3 * HORA, None)
     assert n.enviadas[1].assunto == "Radar: nada mudou"
+
+
+def test_imovel_novo_com_red_flag_conta_uma_vez(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    registrar_visita(fabrica, visita(texto=PAGINA_GRAVAME_COMPRADOR, links=LINKS_SFI), AGORA + HORA)
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + 2 * HORA, None)
+    assert n.enviadas[0].assunto == "Radar: 1 red flag nova"
+    assert "red flag nova: gravame; novo na lista" in n.enviadas[0].texto
+    assert "Novos que cabem no caixa" not in n.enviadas[0].texto
+
+
+def test_queda_em_imovel_com_red_flag_mostra_a_red_flag(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    registrar_visita(fabrica, visita(texto=PAGINA_GRAVAME_COMPRADOR, links=LINKS_SFI), AGORA + HORA)
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + 2 * HORA, None)
+    _coletar_arquivo(fabrica, tmp_path, [_mudar_preco("140.000,00")], AGORA + 3 * HORA)
+    enviar_resumo_diario(fabrica, n, AGORA + 4 * HORA, None)
+    assert n.enviadas[1].assunto == "Radar: 1 queda de preço"
+    assert "caiu de R$ 150.000,00 para R$ 140.000,00; red flag: gravame" in n.enviadas[1].texto
+    assert "cabe no seu caixa" not in n.enviadas[1].texto
+
+
+def test_coleta_que_falhou_diz_a_ultima_que_deu_certo(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])  # deu certo às 12:00 de Brasília
+    with fabrica.begin() as s:
+        registrar_coleta(
+            s, RegistroColeta(AGORA + HORA, OrigemColeta.DOWNLOAD, ResultadoColeta.FALHA, 302)
+        )
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + 2 * HORA, None)
+    assert n.enviadas[0].texto.startswith(
+        "Atenção: a última coleta falhou (status 302); "
+        "última coleta que deu certo: 12/12/2026 12:00."
+    )
+
+
+def test_coleta_certa_ha_mais_de_26_horas_fica_em_destaque(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + timedelta(hours=27), None)
+    assert n.enviadas[0].texto.startswith(
+        "Atenção: a última coleta que deu certo foi em 12/12/2026 12:00, há mais de 26 horas."
+    )
 
 
 def test_saude_da_coleta_vem_da_ultima_coleta(
