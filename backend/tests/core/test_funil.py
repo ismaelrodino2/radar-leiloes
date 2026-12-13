@@ -1,3 +1,5 @@
+from dataclasses import replace
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -5,7 +7,18 @@ from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra
 from radar.core.documentos import StatusDocumento
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
 from radar.core.imovel import Imovel, Modalidade
+from radar.core.localizacao import (
+    PONTOS_PADRAO,
+    Faixa,
+    Medicao,
+    ParametrosLocalizacao,
+    Ponto,
+    PrecisaoEndereco,
+    SinaisCidade,
+    SinaisLocalizacao,
+)
 from radar.core.regras import Perfil, Regra, aplicar_perfil
+from radar.core.regras_localizacao import DadosLocalizacao, LugarEvitado
 from tests.fabricas import custos, imovel, preferencias, regras
 
 
@@ -204,3 +217,88 @@ def test_matricula_com_erro_ou_sem_registro_nao_gera_achado() -> None:
     for r in (com_erro, sem):
         assert r.passou
         assert all(a.regra is not Regra.MATRICULA_INDISPONIVEL for a in r.achados)
+
+
+# Localização (plano 12): as regras lugar_evitado e localizacao_fraca.
+_QUANDO = datetime(2026, 12, 13, 15, 0, tzinfo=UTC)
+
+
+def _medicao_fraca() -> Medicao:
+    # Comércio +1, renda -1, vila -2, enchente -1, setor 0, cidade 0: nota -3, completa.
+    return Medicao(
+        PrecisaoEndereco.NUMERO,
+        Ponto(-51.2, -30.0),
+        SinaisLocalizacao(
+            comercio=42,
+            renda_relativa=Decimal("0.7"),
+            distancia_vila_m=80,
+            enchente=True,
+            urbano=True,
+            cidade=SinaisCidade(Decimal(0), Decimal(5), Decimal(1)),
+        ),
+    )
+
+
+def _dados(
+    medicoes: dict[str, Medicao] | None = None,
+    lugares: list[LugarEvitado] | None = None,
+    parametros: ParametrosLocalizacao | None = None,
+) -> DadosLocalizacao:
+    return DadosLocalizacao(medicoes or {}, lugares or [], parametros or ParametrosLocalizacao())
+
+
+def test_lugar_evitado_ligado_reprova() -> None:
+    dados = _dados(lugares=[LugarEvitado(1, "Porto Alegre", None, _QUANDO)])
+    [r] = aplicar_etapa1(
+        [imovel()], preferencias(), custos(), aplicar_perfil(Perfil.AGRESSIVO), localizacao=dados
+    )
+    assert r.motivos == (Regra.LUGAR_EVITADO,)
+
+
+def test_lugar_evitado_desligado_vira_alerta() -> None:
+    dados = _dados(lugares=[LugarEvitado(1, "Porto Alegre", "Centro", _QUANDO)])
+    regras_ = replace(aplicar_perfil(Perfil.AGRESSIVO), ligadas=frozenset())
+    [r] = aplicar_etapa1([imovel()], preferencias(), custos(), regras_, localizacao=dados)
+    assert r.passou and alertas(r, regras_.ligadas) == (Regra.LUGAR_EVITADO,)
+
+
+def test_sem_medicao_e_regra_ligada_nao_reprova() -> None:
+    regras_ = replace(aplicar_perfil(Perfil.CONSERVADOR), ligadas=frozenset(Regra))
+    [r] = aplicar_etapa1([imovel()], preferencias(), custos(), regras_, localizacao=_dados())
+    assert r.passou and r.localizacao is None
+    [achado] = [a for a in r.achados if a.regra is Regra.LOCALIZACAO_FRACA]
+    assert achado.resultado is ResultadoRegra.NAO_VERIFICADO
+
+
+def test_nota_fraca_com_regra_desligada_vira_alerta() -> None:
+    i = imovel()
+    regras_ = aplicar_perfil(Perfil.CONSERVADOR)
+    dados = _dados(medicoes={i.numero: _medicao_fraca()})
+    [r] = aplicar_etapa1([i], preferencias(), custos(), regras_, localizacao=dados)
+    assert r.passou
+    assert r.localizacao is not None and r.localizacao.nota == -3
+    assert alertas(r, regras_.ligadas) == (Regra.LOCALIZACAO_FRACA,)
+
+
+def test_nota_fraca_com_regra_ligada_reprova() -> None:
+    i = imovel()
+    regras_ = replace(aplicar_perfil(Perfil.CONSERVADOR), ligadas=frozenset(Regra))
+    dados = _dados(medicoes={i.numero: _medicao_fraca()})
+    [r] = aplicar_etapa1([i], preferencias(), custos(), regras_, localizacao=dados)
+    assert r.motivos == (Regra.LOCALIZACAO_FRACA,)
+
+
+def test_pontos_trocados_mudam_a_nota() -> None:
+    i = imovel()
+    pontos = PONTOS_PADRAO | {Faixa.ENCHENTE_DENTRO: 0}
+    dados = _dados(
+        medicoes={i.numero: _medicao_fraca()}, parametros=ParametrosLocalizacao(-2, pontos)
+    )
+    [r] = aplicar_etapa1([i], preferencias(), custos(), regras(), localizacao=dados)
+    assert r.localizacao is not None and r.localizacao.nota == -2
+
+
+def test_sem_pacote_nao_ha_achado_de_localizacao() -> None:
+    r = _um(imovel())
+    assert {a.regra for a in r.achados}.isdisjoint({Regra.LUGAR_EVITADO, Regra.LOCALIZACAO_FRACA})
+    assert r.localizacao is None

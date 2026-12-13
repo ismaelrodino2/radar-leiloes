@@ -9,8 +9,14 @@ from radar.core.caixa import CaixaNecessario, calcular_caixa_necessario
 from radar.core.descricao import ler_descricao
 from radar.core.documentos import StatusDocumento
 from radar.core.imovel import Imovel, Modalidade
+from radar.core.localizacao import AvaliacaoLocalizacao, avaliar_localizacao
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Regra
+from radar.core.regras_localizacao import (
+    DadosLocalizacao,
+    achado_localizacao,
+    achado_lugar_evitado,
+)
 from radar.core.texto import normalizar_texto
 
 _CENTAVO = Decimal("0.01")
@@ -35,6 +41,8 @@ class ResultadoEtapa1:
     achados: tuple[Achado, ...] = ()
     informativos: tuple[Informativo, ...] = ()
     so_pela_folga: bool = False
+    # A nota de localização (None sem dados de localização ou sem medição do imóvel).
+    localizacao: AvaliacaoLocalizacao | None = None
 
     @property
     def passou(self) -> bool:
@@ -86,7 +94,13 @@ def aplicar_etapa1(
     custos: ParametrosCusto,
     regras: ConfiguracaoRegras,
     status_matricula: Mapping[str, StatusDocumento] | None = None,
+    localizacao: DadosLocalizacao | None = None,
 ) -> list[ResultadoEtapa1]:
+    """Etapa 1: cidade, preço, desconto, caixa e as regras que os dados já guardados respondem.
+
+    Sem `localizacao` (o `funil --arquivo`, que não lê o banco), as regras de localização não dão
+    achado nenhum.
+    """
     cidades = {normalizar_texto(c) for c in preferencias.cidades}
     limite = preferencias.caixa_disponivel * (1 + regras.folga_caixa_percentual / 100)
     resultados: list[ResultadoEtapa1] = []
@@ -108,6 +122,13 @@ def aplicar_etapa1(
         da_matricula = _achado_matricula((status_matricula or {}).get(imovel.numero))
         if da_matricula is not None:
             achados.append(da_matricula)
+        avaliacao = None
+        if localizacao is not None:
+            medicao = localizacao.medicoes.get(imovel.numero)
+            if medicao is not None:
+                avaliacao = avaliar_localizacao(medicao, localizacao.parametros)
+            achados.append(achado_lugar_evitado(imovel, localizacao.lugares_evitados))
+            achados.append(achado_localizacao(avaliacao, localizacao.parametros.limite))
         motivos.extend(
             a.regra
             for a in sorted(achados, key=lambda a: list(Regra).index(a.regra))
@@ -134,6 +155,7 @@ def aplicar_etapa1(
                 tuple(achados),
                 tuple(informativos),
                 so_pela_folga,
+                avaliacao,
             )
         )
     return resultados
