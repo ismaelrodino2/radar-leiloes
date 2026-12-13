@@ -32,10 +32,10 @@ from radar.cli.formato import (
     formatar_percentual,
     formatar_reais,
 )
-from radar.core.achados import Informativo, ResultadoRegra
+from radar.core.achados import Informativo
 from radar.core.coleta import OrigemColeta, ResultadoColeta
 from radar.core.configuracao import Configuracao
-from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, aplicar_etapa1
+from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
 from radar.core.imovel import Modalidade
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra, aplicar_perfil
@@ -98,11 +98,7 @@ def _montar_tabela(
         sobra = formatar_reais(r.sobra)
         if r.so_pela_folga:
             sobra = f"[red]{sobra} (cabe só pela folga)[/red]"
-        alertas = ", ".join(
-            a.regra.value
-            for a in r.achados
-            if a.resultado is ResultadoRegra.ACHOU and a.regra not in ligadas
-        )
+        texto_alertas = ", ".join(a.value for a in alertas(r, ligadas))
         tabela.add_row(
             f"[link={im.link}]{escape(im.numero)}[/link]",
             escape(im.cidade),
@@ -112,7 +108,7 @@ def _montar_tabela(
             formatar_percentual(im.desconto),
             formatar_reais(r.caixa.total),
             sobra,
-            f"[red]{escape(alertas)}[/red]" if alertas else "",
+            f"[red]{escape(texto_alertas)}[/red]" if texto_alertas else "",
             escape(
                 "; ".join(_rotulo_informativo(i, regras.area_minima_m2) for i in r.informativos)
             ),

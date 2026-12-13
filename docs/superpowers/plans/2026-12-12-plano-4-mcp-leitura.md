@@ -190,7 +190,7 @@ def test_dias_fora_da_faixa(fabrica):
         _chamar(criar_servidor(fabrica), "quedas_de_preco", dias=365)
 
 def test_banco_fora_do_ar():
-    fabrica = criar_fabrica(criar_engine("postgresql+psycopg://radar:x@127.0.0.1:1/radar"))
+    fabrica = criar_fabrica(criar_engine("postgresql+pg8000://radar:x@127.0.0.1:1/radar"))
     with pytest.raises(ToolError, match="docker compose up -d"):
         _chamar(criar_servidor(fabrica), "ultimas_coletas")
 
