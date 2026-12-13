@@ -1,9 +1,11 @@
 from collections.abc import Callable
 from datetime import date
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from langchain.chat_models import init_chat_model
+from langchain_core.exceptions import OutputParserException
 from pydantic import BaseModel, ValidationError
 
 from radar.adapters.ia.prompts import PROMPT_EDITAL, PROMPT_MATRICULA
@@ -41,14 +43,38 @@ class _EsquemaEdital(BaseModel):
 
 def separar_modelo(texto: str) -> tuple[str, str]:
     """`ollama:qwen3:8b` vira `("ollama", "qwen3:8b")`: o provedor vem antes do primeiro `:`."""
-    provedor, _, nome = texto.partition(":")
+    provedor, separador, nome = texto.partition(":")
+    if not separador or not provedor or not nome:
+        raise AnaliseFalhou("use o formato provedor:modelo, ex.: ollama:qwen3:8b")
     return provedor, nome
+
+
+def ollama_e_local(url: str) -> bool:
+    """O Ollama só conta como local se o endereço é da própria máquina."""
+    try:
+        host = urlsplit(url if "://" in url else f"//{url}").hostname
+    except ValueError:
+        return False
+    return host in ("127.0.0.1", "::1", "localhost")
+
+
+def _resumo_do_erro(erro: Exception) -> str:
+    """Só o tipo do erro e o começo da primeira linha, sem trazer texto do documento."""
+    linhas = str(erro).strip().splitlines()
+    primeira = anonimizar(linhas[0][:200]).texto if linhas else ""
+    return f"{type(erro).__name__}: {primeira}" if primeira else type(erro).__name__
 
 
 def _criar_modelo_padrao(ollama_url: str) -> Callable[[str, str], Any]:
     def criar(provedor: str, nome: str) -> Any:
         if provedor == "ollama":
-            return init_chat_model(nome, model_provider=provedor, base_url=ollama_url)
+            # base_url sempre explícito (OLLAMA_HOST é ignorado) e sem proxy do ambiente.
+            return init_chat_model(
+                nome,
+                model_provider=provedor,
+                base_url=ollama_url,
+                client_kwargs={"trust_env": False},
+            )
         return init_chat_model(nome, model_provider=provedor)
 
     return criar
@@ -64,6 +90,7 @@ class LangChainAnalyzer:
     ) -> None:
         self._modelo = modelo
         self._permite_externo = permite_externo
+        self._ollama_url = ollama_url
         self._criar_modelo = criar_modelo or _criar_modelo_padrao(ollama_url)
 
     def analisar_matricula(self, texto: str) -> AnaliseMatricula:
@@ -84,22 +111,29 @@ class LangChainAnalyzer:
 
     def _invocar[T: BaseModel](self, prompt: str, texto: str, esquema: type[T]) -> T:
         provedor, nome = separar_modelo(self._modelo)
-        if provedor != "ollama":
+        if provedor == "ollama" and not ollama_e_local(self._ollama_url):
+            externo = True
+            aviso = "o RADAR_OLLAMA_URL não é desta máquina"
+        else:
+            externo = provedor != "ollama"
+            aviso = "modelo externo"
+        if externo:
             if not self._permite_externo:
                 raise AnaliseFalhou(
-                    "modelo externo bloqueado: ligue RADAR_IA_PERMITE_EXTERNO "
-                    "e o texto será anonimizado"
+                    f"{aviso} bloqueado: ligue RADAR_IA_PERMITE_EXTERNO e o texto será anonimizado"
                 )
             texto = anonimizar(texto).texto
         try:
             modelo = self._criar_modelo(provedor, nome).with_structured_output(esquema)
             resposta = modelo.invoke([("system", prompt), ("human", texto)])
-        except (httpx.ConnectError, ConnectionError) as erro:
-            raise AnaliseFalhou("Ollama fora do ar: rode `ollama serve`") from erro
-        except ValidationError as erro:
+        except (ValidationError, OutputParserException) as erro:
             raise AnaliseFalhou("resposta do modelo fora do formato esperado") from erro
+        except (httpx.ConnectError, ConnectionError) as erro:
+            if provedor == "ollama":
+                raise AnaliseFalhou("Ollama fora do ar: rode `ollama serve`") from erro
+            raise AnaliseFalhou(f"falha de conexão com o provedor {provedor}") from erro
         except Exception as erro:
-            raise AnaliseFalhou(f"falha ao consultar o modelo: {erro}") from erro
+            raise AnaliseFalhou(f"falha ao consultar o modelo: {_resumo_do_erro(erro)}") from erro
         if not isinstance(resposta, esquema):
             raise AnaliseFalhou("resposta do modelo fora do formato esperado")
         return resposta
