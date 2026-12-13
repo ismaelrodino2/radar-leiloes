@@ -27,6 +27,9 @@ class Ambiente(BaseSettings):
     email_destinatario: str | None = None
     # Vazio = sem link: o e-mail diz para clicar no ícone do Radar no Chrome.
     link_radar: str = "http://radar.localhost/"
+    # Comando do Tesseract; pode ser "docker run --rm -i radar-ocr tesseract".
+    # Divida com shlex.split(..., posix=False).
+    ocr_comando: str = "tesseract"
 
     @field_validator(
         "dados_dir",

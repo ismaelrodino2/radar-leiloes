@@ -19,6 +19,7 @@ VARS = (
     "RADAR_EMAIL_REMETENTE",
     "RADAR_EMAIL_DESTINATARIO",
     "RADAR_LINK_RADAR",
+    "RADAR_OCR_COMANDO",
 )
 URL = "postgresql+pg8000://u:s@127.0.0.1:5432/radar"
 
