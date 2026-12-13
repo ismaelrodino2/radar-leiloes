@@ -164,3 +164,11 @@ def test_link_do_google_maps() -> None:
 
 def test_texto_nao_medido() -> None:
     assert TEXTO_NAO_MEDIDO == "Localização ainda não medida."
+
+
+def test_data_da_marcacao_no_horario_de_brasilia() -> None:
+    # 01:00 UTC do dia 14 ainda é dia 13 em Brasília (a mesma data que a página mostra).
+    noite = datetime(2026, 12, 14, 1, 0, tzinfo=UTC)
+    lugares = [LugarEvitado(1, "Cidade Inventada", None, noite)]
+    a = achado_lugar_evitado(imovel(cidade="CIDADE INVENTADA"), lugares)
+    assert a.nota == "cidade inteira, marcada em 13/12/2026"

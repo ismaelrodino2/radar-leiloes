@@ -11,6 +11,7 @@ from datetime import datetime
 from urllib.parse import quote
 
 from radar.core.achados import Achado, Fonte, ResultadoRegra
+from radar.core.edital import FUSO
 from radar.core.geocodificacao import chave_cidade
 from radar.core.imovel import Imovel
 from radar.core.localizacao import (
@@ -62,7 +63,8 @@ def achado_lugar_evitado(imovel: Imovel, lugares: Sequence[LugarEvitado]) -> Ach
     lugar = lugar_evitado_do_imovel(imovel, lugares)
     if lugar is None:
         return Achado(Regra.LUGAR_EVITADO, ResultadoRegra.PASSOU, Fonte.ANOTACAO)
-    data = f"{lugar.criado_em:%d/%m/%Y}"
+    # No horário de Brasília, a mesma data que a página mostra.
+    data = f"{lugar.criado_em.astimezone(FUSO):%d/%m/%Y}"
     nota = (
         f"cidade inteira, marcada em {data}"
         if lugar.bairro is None
