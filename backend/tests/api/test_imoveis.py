@@ -20,6 +20,7 @@ from radar.core.anotacoes import Ocupacao
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.estado import EstadoImovel
+from radar.core.regras import Regra
 from tests.fabricas import (
     AGORA,
     AUTH,
@@ -33,6 +34,7 @@ from tests.fabricas import (
     preferencias,
     regras,
 )
+from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR
 
 FabricaSessao = sessionmaker[Session]
 NUMERO = "1000000000001"
@@ -135,10 +137,10 @@ def test_item_de_quem_nao_passou_traz_os_motivos(fabrica: FabricaSessao, tmp_pat
     assert item["estado"] == "fora_do_funil" and item["motivos"] == ["caixa"]
 
 
-def test_ordem_dos_estados_poe_cabe_e_verificado_primeiro() -> None:
+def test_ordem_dos_estados_poe_verificado_e_cabe_primeiro() -> None:
     assert ORDEM_DOS_ESTADOS == (
-        EstadoImovel.CABE_NO_CAIXA,
         EstadoImovel.VERIFICADO,
+        EstadoImovel.CABE_NO_CAIXA,
         EstadoImovel.NAO_VERIFICADO,
         EstadoImovel.RED_FLAG,
         EstadoImovel.FORA_DO_FUNIL,
@@ -211,8 +213,6 @@ def test_alerta_de_regra_desligada_vem_da_anotacao(fabrica: FabricaSessao, tmp_p
 
 
 def test_alerta_de_regra_desligada_vem_da_visita(fabrica: FabricaSessao, tmp_path: Path) -> None:
-    from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR
-
     with fabrica.begin() as s:
         gravar_configuracao(
             s,
@@ -391,3 +391,36 @@ def test_matricula_de_numero_desconhecido_da_404(fabrica: FabricaSessao, tmp_pat
     _configurar(fabrica)
     r = _cliente(fabrica, tmp_path).get("/documentos/9999999999999/matricula", headers=AUTH)
     assert r.status_code == 404
+
+
+def _sem_ocupado() -> Configuracao:
+    ligadas = frozenset(Regra) - {Regra.OCUPADO}
+    return Configuracao(preferencias(), custos(), regras(ligadas=ligadas))
+
+
+def test_lista_poe_o_verificado_antes_do_cabe_no_caixa(
+    fabrica: FabricaSessao, tmp_path: Path
+) -> None:
+    _configurar(fabrica)
+    # o verificado é o mais caro: só a ordem por estado o põe na frente
+    barato = LINHA_OK.replace(NUMERO, OUTRO).replace("150.000,00", "110.000,00")
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_OK, barato], AGORA)
+    _visitar(fabrica, NUMERO, links=[{"texto": x.texto, "href": x.href} for x in LINKS_SFI])
+    itens = _cliente(fabrica).get("/imoveis", headers=AUTH).json()
+    assert [(i["numero"], i["estado"]) for i in itens] == [
+        (NUMERO, "verificado"),
+        (OUTRO, "cabe_no_caixa"),
+    ]
+
+
+def test_detalhe_mostra_achado_de_regra_desligada_com_ligada_falsa(
+    fabrica: FabricaSessao, tmp_path: Path
+) -> None:
+    with fabrica.begin() as s:
+        gravar_configuracao(s, _sem_ocupado(), datetime.now(UTC))
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_OK], AGORA)
+    with fabrica.begin() as s:
+        criar_anotacao(s, NUMERO, date(2026, 12, 12), "morador", Ocupacao.OCUPADO, AGORA)
+    d = _cliente(fabrica).get(f"/imoveis/{NUMERO}", headers=AUTH).json()
+    ocupado = next(a for a in d["achados"] if a["regra"] == "ocupado")
+    assert ocupado["resultado"] == "achou" and ocupado["ligada"] is False

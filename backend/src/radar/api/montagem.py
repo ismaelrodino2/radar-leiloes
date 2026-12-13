@@ -27,11 +27,11 @@ from radar.core.imovel import Modalidade
 from radar.core.regras import ConfiguracaoRegras, Regra
 from radar.servicos.avaliacao import DetalheImovel, ImovelAvaliado
 
-# Do que mais interessa para o que menos: quem cabe e quem foi verificado vêm antes de quem tem
-# pendência, red flag, ficou fora do funil ou saiu da lista.
+# Do que mais interessa para o que menos: quem foi verificado vem antes de quem só cabe no caixa,
+# e os dois antes de quem tem pendência, red flag, ficou fora do funil ou saiu da lista.
 ORDEM_DOS_ESTADOS: tuple[EstadoImovel, ...] = (
-    EstadoImovel.CABE_NO_CAIXA,
     EstadoImovel.VERIFICADO,
+    EstadoImovel.CABE_NO_CAIXA,
     EstadoImovel.NAO_VERIFICADO,
     EstadoImovel.RED_FLAG,
     EstadoImovel.FORA_DO_FUNIL,
