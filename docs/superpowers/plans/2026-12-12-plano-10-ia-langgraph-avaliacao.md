@@ -42,7 +42,7 @@
 ```
 backend/
   precos_modelos.toml                   # preços por milhão de tokens (parâmetros do usuário)
-  migrations/versions/0009_confianca.py
+  migrations/versions/0010_confianca.py
   src/radar/
     core/confianca.py                   # Confianca, avaliar_confianca
     core/avaliacao_ia.py                # Rotulo, MetricasModelo, comparar, resumir
@@ -108,7 +108,7 @@ git commit -m "feat(core): deterministic confidence score for AI registry analys
 ### Task 2: Fluxo LangGraph com escalada
 
 **Files:**
-- Create: `backend/src/radar/adapters/ia/fluxo.py`, `backend/migrations/versions/0009_confianca.py`
+- Create: `backend/src/radar/adapters/ia/fluxo.py`, `backend/migrations/versions/0010_confianca.py`
 - Modify: `backend/src/radar/adapters/ia/langchain_analyzer.py`, `backend/src/radar/adapters/ambiente.py`, `backend/src/radar/servicos/analise.py`, `backend/src/radar/adapters/banco/{modelos.py, repositorio.py}`, `backend/src/radar/api/app.py`, `extension/src/radar/telas/Detalhe.tsx`, `.env.example`, `backend/pyproject.toml` (via `uv add langgraph`)
 - Test: `backend/tests/adapters/test_fluxo.py`, `backend/tests/servicos/test_analise.py`
 
@@ -117,11 +117,11 @@ git commit -m "feat(core): deterministic confidence score for AI registry analys
 - Produces:
   - `Ambiente` ganha `modelo_ia_forte: str | None = None` e `ia_confianca_minima: Decimal = Decimal("0.7")`
   - `@dataclass(frozen=True) class UsoModelo` (no `core/analise.py`): `modelo: str`, `tokens_entrada: int`, `tokens_saida: int`, `duracao_s: float`
-  - `AnaliseMatricula` ganha `confianca: Decimal | None = None`, `escalou: bool = False` e `usos: tuple[UsoModelo, ...] = ()`
+  - `AnaliseMatricula` ganha `confianca: Decimal | None = None`, `motivos_confianca: tuple[str, ...] = ()`, `escalou: bool = False` e `usos: tuple[UsoModelo, ...] = ()`
   - `LangChainAnalyzer` preenche `usos` com o `usage_metadata` da resposta (`include_raw=True` no `with_structured_output`) e a duração medida
-  - `FluxoAnaliseMatricula(local: DocumentAnalyzer, forte: DocumentAnalyzer | None, limiar: Decimal, confianca_ocr: Callable[[], float | None], hoje: Callable[[], date])` implementa `DocumentAnalyzer`. O grafo `StateGraph` tem os nós `extrair_local` → `checar` → (`extrair_forte` → `checar_forte`)? → `escolher`. A aresta condicional vai para `extrair_forte` só com nota menor que `limiar` e `forte` presente. `escolher` fica com a de maior nota (no empate, a local), marca `escalou` e soma os `usos`. Falha no local com `forte` presente → tenta o forte; falha nos dois → `AnaliseFalhou` com as duas mensagens. `analisar_edital` repassa para o local.
+  - `FluxoAnaliseMatricula(local: DocumentAnalyzer, forte: DocumentAnalyzer | None, limiar: Decimal, hoje: Callable[[], date], aviso: str | None = None)` implementa `DocumentAnalyzer`. O grafo `StateGraph` tem os nós `extrair_local` → `checar` → (`extrair_forte` → `checar_forte`)? → `escolher`. A aresta condicional vai para `extrair_forte` só com nota menor que `limiar` e `forte` presente. `escolher` fica com a de maior nota (no empate, a local), marca `escalou` e soma os `usos`. Falha no local com `forte` presente → tenta o forte; falha nos dois → `AnaliseFalhou` com as duas mensagens. `analisar_edital` repassa para o local. A confiança do OCR chega por `analisar_matricula(texto, confianca_ocr=None)`, parâmetro novo do protocolo `DocumentAnalyzer` (no lugar do `Callable` do desenho original). Se o forte falha depois de um local que funcionou, fica o local com `escalou=True` e o motivo "modelo forte falhou: ..."; se o forte perde, o motivo guarda as duas notas.
   - `analises` ganha `confianca` Numeric nula, `escalou` Boolean (padrão `false`) e `motivos_confianca` JSON nula. O detalhe da API ganha `matricula.confianca` e `matricula.motivos_confianca`, e a tela mostra "confiança baixa: confira no PDF" abaixo do limiar.
-  - `servicos/analise.py` monta o fluxo a partir do ambiente (`criar_analisador(ambiente) -> DocumentAnalyzer`, em `adapters/ia/fluxo.py`)
+  - `criar_analisador(ambiente) -> FluxoAnaliseMatricula`, em `adapters/ia/fluxo.py`, monta o fluxo (a CLI o usa). O forte só existe com `RADAR_MODELO_IA_FORTE` e passa pela mesma conferência de privacidade do local: forte externo sem `RADAR_IA_PERMITE_EXTERNO` não é montado e o `aviso` do fluxo ("modelo forte externo desligado: RADAR_IA_PERMITE_EXTERNO=false") sai uma vez no `ia analisar`. `analisar_pendentes(..., reler_abaixo_de=limiar)`: a CLI só passa o limiar com forte montado; matrícula cuja última análise `ok` não escalou e tem nota abaixo do limiar (ou nenhuma) volta à fila, depois dos nunca analisados; após escalar, nunca mais. O detalhe da API traz também `matricula.confianca_baixa` (nota abaixo do limiar de `criar_app(..., confianca_minima=...)`), que a tela usa. Carregar o texto uma vez por avaliação ficou fora desta tarefa.
   - Da revisão final do plano 9: hoje um documento com análise `ok` sai da fila mesmo quando os achados dela ficaram "não verificado"; a escalada deve poder reler esses documentos (e o texto do documento é carregado de novo a cada avaliação: vale carregar uma vez só)
 
 - [ ] **Step 1: Escrever os testes que falham**
@@ -166,7 +166,7 @@ def test_os_dois_falham():
 ```
 
 - [ ] **Step 2: Rodar e ver falhar** — `uv run python -m pytest tests/adapters/test_fluxo.py -v` → FAIL
-- [ ] **Step 3: Implementar (migração `0009`, revisada)**
+- [ ] **Step 3: Implementar (migração nova `0010_confianca`, sobre a `0009`; a 0009 não muda)**
 - [ ] **Step 4: Rodar tudo e ver passar; commit**
 
 ```bash

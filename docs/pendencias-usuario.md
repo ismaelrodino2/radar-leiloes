@@ -146,6 +146,40 @@ Eu não pude rodar a IA de verdade à noite: o Tesseract e o Ollama não estão 
 - [ ] **d) Antes de ligar `RADAR_IA_PERMITE_EXTERNO=true`, conferir o mascaramento.** Faça isso com uma matrícula sua de verdade: depois de uma análise local, rode `uv run python -m radar ia ver NUMERO_DO_IMOVEL`, e/ou peça ao Claude para rodar o `anonimizar` no texto guardado e mostrar só o resultado mascarado.
   - Nomes sem palavra-marca antes (proprietário, adquirente etc.) não são mascarados. Se achar um nome solto, não ligue o modo externo.
 
+## Plano 10 (IA com escalada)
+
+O Radar agora dá uma nota de confiança (0 a 1) a cada leitura de matrícula. Quem dá a nota é o código, não o modelo. Se a nota ficar abaixo de 0,7, ele pode chamar um modelo mais forte uma única vez. Sem modelo forte, nada muda: a leitura local fica, com a nota anotada, e a página mostra "confiança baixa: confira no PDF". Só você pode fazer estes passos:
+
+- [ ] **a) Decidir se quer um modelo forte.** Ele é opcional. Duas opções:
+  - **Um modelo maior no Ollama local** (o texto não sai da máquina). Baixe e escreva no `.env`:
+    ```powershell
+    ollama pull qwen3:32b
+    ```
+    ```
+    RADAR_MODELO_IA_FORTE=ollama:qwen3:32b
+    ```
+    - Esse modelo é bem mais lento e pede mais memória. Troque por outro que o seu PC aguente.
+  - **Um modelo de API, como o da Anthropic** (o texto sai da máquina, anonimizado). Só faça depois do passo "d" do plano 9 (conferir o mascaramento com uma matrícula sua). No `.env`:
+    ```
+    RADAR_MODELO_IA_FORTE=anthropic:claude-haiku-5-5
+    ANTHROPIC_API_KEY=sua-chave-aqui
+    RADAR_IA_PERMITE_EXTERNO=true
+    ```
+    - A chave fica só no `.env` (o git ignora). Nunca cole a chave no chat nem no código.
+    - Se deixar `RADAR_IA_PERMITE_EXTERNO=false`, o forte externo não é usado e o `ia analisar` avisa: "modelo forte externo desligado: RADAR_IA_PERMITE_EXTERNO=false".
+- [ ] **b) Rodar a leitura.**
+  ```powershell
+  cd backend; uv run python -m radar ia analisar --limite 3
+  ```
+  - Esperado: cada linha traz "confiança 0,NN". Se o forte foi chamado, aparece "(escalou para o modelo forte)".
+  - Com forte ligado, as matrículas já lidas antes (sem nota) ou com nota baixa voltam para a fila uma vez. Isso gasta tempo, e dinheiro no caso da API.
+  - `uv run python -m radar ia ver NUMERO_DO_IMOVEL` mostra a nota e os motivos dela.
+- [ ] **c) Atualizar o banco (o Claude faz na hora de juntar o trabalho).** A migração `0010` acrescenta a nota na tabela das análises:
+  ```powershell
+  cd backend; uv run python -m alembic upgrade head
+  ```
+- [ ] **d) (Opcional) Mudar o limiar.** `RADAR_IA_CONFIANCA_MINIMA` no `.env` (padrão 0,7). Mais alto escala mais; mais baixo escala menos.
+
 ## Planos anteriores (ainda abertas)
 
 - [ ] Aprovar o servidor MCP numa sessão nova aberta na pasta da worktree (plano 4).
