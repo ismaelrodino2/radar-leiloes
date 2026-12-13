@@ -17,6 +17,7 @@ from radar.adapters.banco.repositorio import (
     tentativas_de_analise,
 )
 from radar.adapters.ocr import OcrFalhou
+from radar.core.achados_ia import recortar_edital
 from radar.core.analise import (
     AnaliseEdital,
     AnaliseFalhou,
@@ -29,12 +30,18 @@ from radar.core.documentos import TipoDocumento
 from radar.servicos.avaliacao import avaliar_ativos, codigos_de_edital_vigente
 from radar.servicos.documentos import caminho_seguro
 
-# Menos que isso é página em branco ou PDF ruim: o modelo não é chamado.
+# Menos que isso é página em branco ou PDF ruim: o modelo não é chamado. No edital, a camada de
+# texto do PDF com menos que isso (edital escaneado) passa pelo OCR.
 MINIMO_DE_CARACTERES = 500
-# Erros que uma nova rodada não resolve (o texto guardado não muda): o documento sai da fila.
 TEXTO_CURTO = {
     TipoDocumento.MATRICULA: "OCR sem texto suficiente",
     TipoDocumento.EDITAL: "edital sem texto suficiente",
+}
+NUMERO_FORA_DO_EDITAL = "número do imóvel não aparece no edital"
+# Erros que uma nova rodada não resolve (o texto guardado não muda): o documento sai da fila.
+_ERROS_DEFINITIVOS = {
+    TipoDocumento.MATRICULA: frozenset({TEXTO_CURTO[TipoDocumento.MATRICULA]}),
+    TipoDocumento.EDITAL: frozenset({TEXTO_CURTO[TipoDocumento.EDITAL], NUMERO_FORA_DO_EDITAL}),
 }
 _ORDEM_DOS_TIPOS = list(TipoDocumento)
 
@@ -80,7 +87,7 @@ def _pendentes(fabrica: sessionmaker[Session]) -> list[_Pendente]:
         ):
             continue  # só o edital vigente; sem edital vigente, nenhum
         feitas = tentativas.get(doc.id, [])
-        if any(ok or erro == TEXTO_CURTO[doc.tipo] for ok, erro in feitas):
+        if any(ok or erro in _ERROS_DEFINITIVOS[doc.tipo] for ok, erro in feitas):
             continue
         fila.append((bool(feitas), posicao[doc.numero], _ORDEM_DOS_TIPOS.index(doc.tipo), doc))
     fila.sort(key=lambda item: item[:3])
@@ -90,8 +97,18 @@ def _pendentes(fabrica: sessionmaker[Session]) -> list[_Pendente]:
 def _ler_texto(
     fabrica: sessionmaker[Session], doc: DocumentoParaAnalise, ocr: Ocr, dados_dir: Path
 ) -> tuple[str, float | None]:
-    """O texto guardado do documento; sem ele, faz o OCR do PDF e guarda o resultado."""
-    if doc.texto is not None and doc.texto.strip():
+    """O texto guardado do documento; sem ele, faz o OCR do PDF e guarda o resultado.
+
+    O OCR guardado nunca é refeito. No edital, a camada de texto do PDF (sem confiança de OCR)
+    com menos de `MINIMO_DE_CARACTERES` é de um edital escaneado: aí vale o OCR.
+    """
+    guardado = (doc.texto or "").strip()
+    curto_sem_ocr = (
+        doc.tipo is TipoDocumento.EDITAL
+        and doc.confianca_ocr is None
+        and len(guardado) < MINIMO_DE_CARACTERES
+    )
+    if doc.texto is not None and guardado and not curto_sem_ocr:
         return doc.texto, doc.confianca_ocr
     caminho = caminho_seguro(dados_dir, doc.arquivo) if doc.arquivo else None
     if caminho is None:
@@ -124,7 +141,12 @@ def _analisar(
         elif doc.tipo is TipoDocumento.MATRICULA:
             analise = analisador.analisar_matricula(texto)
         else:
-            analise = analisador.analisar_edital(texto, doc.numero, pendente.endereco)
+            # O modelo lê só a parte em volta do número; a conferência usa o texto inteiro.
+            recorte = recortar_edital(texto, doc.numero)
+            if recorte is None:
+                erro = NUMERO_FORA_DO_EDITAL
+            else:
+                analise = analisador.analisar_edital(recorte, doc.numero, pendente.endereco)
     except (OcrFalhou, AnaliseFalhou, _SemArquivo) as falha:
         erro = str(falha)
     registro = RegistroAnalise(
@@ -157,8 +179,9 @@ def analisar_pendentes(
 ) -> ResumoAnalise:
     """Lê com IA até `limite` documentos pendentes; cada falha vira uma análise com erro.
 
-    O OCR fica guardado no documento e não é refeito. Texto curto demais não vai ao modelo e
-    tira o documento da fila; os outros erros (OCR, Ollama fora do ar) voltam na próxima rodada.
+    O OCR fica guardado no documento e não é refeito. Texto curto demais, ou edital sem o número
+    do imóvel, não vai ao modelo e tira o documento da fila; os outros erros (OCR, Ollama fora do
+    ar, modelo que não respondeu a tempo) voltam na próxima rodada.
     `ao_registrar` recebe cada análise assim que ela é gravada (a CLI mostra o andamento).
     """
     fila = _pendentes(fabrica)

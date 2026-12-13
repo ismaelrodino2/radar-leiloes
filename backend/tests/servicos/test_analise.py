@@ -514,3 +514,58 @@ def test_desocupado_lido_pela_ia_nao_tira_a_pendencia_de_ocupacao(
     assert detalhe.achados[Regra.OCUPADO].resultado == ResultadoRegra.PASSOU
     assert detalhe.avaliado.estado == EstadoImovel.VERIFICADO
     assert "ocupação: confira" in detalhe.pendencias
+
+
+def test_edital_com_pouco_texto_no_pdf_passa_pelo_ocr(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_LEILAO], caixa_disponivel=Decimal("80000"))
+    pasta = tmp_path / "caixa" / "editais"
+    pasta.mkdir(parents=True)
+    (pasta / f"{CODIGO}.pdf").write_bytes(b"%PDF-1.4 exemplo")
+    _gravar_doc(
+        fabrica,
+        tipo=TipoDocumento.EDITAL,
+        codigo=CODIGO,
+        arquivo=f"caixa/editais/{CODIGO}.pdf",
+        texto="EDITAL Nº 0000/0000 (página escaneada, quase sem texto)",
+        dados=DADOS_EDITAL,
+    )
+    ocr = OcrFalso(EDITAL_OCUPADO_LONGO)
+    analisador = AnalisadorFalso(_analise(), edital=OCUPADO)
+    r = analisar_pendentes(fabrica, ocr, analisador, tmp_path, AGORA)
+    assert (r.analisadas, r.erros) == (2, 0), _erros(fabrica)
+    assert ocr.chamadas == 2
+    assert [texto for texto, _, _ in analisador.editais] == [EDITAL_OCUPADO_LONGO]
+
+
+def test_edital_sem_o_numero_do_imovel_nao_vai_ao_modelo(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_LEILAO], caixa_disponivel=Decimal("80000"))
+    _gravar_doc(
+        fabrica,
+        tipo=TipoDocumento.EDITAL,
+        codigo=CODIGO,
+        texto=EDITAL_OCUPADO_LONGO.replace("0.1000.0000000-01", "0.1000.0000000-09"),
+        dados=DADOS_EDITAL,
+    )
+    analisador = AnalisadorFalso(_analise(), edital=OCUPADO)
+    r = analisar_pendentes(fabrica, OcrFalso(MATRICULA_COM_PENHORA), analisador, tmp_path, AGORA)
+    assert (r.analisadas, r.erros, r.pendentes) == (1, 1, 0)
+    assert analisador.editais == []
+    assert _erros(fabrica) == ["número do imóvel não aparece no edital"]
+
+
+def test_edital_longo_vai_ao_modelo_recortado_e_confere_no_texto_inteiro(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_LEILAO], caixa_disponivel=Decimal("80000"))
+    longo = "ABERTURA DO EDITAL. " * 400 + EDITAL_OCUPADO_LONGO + " ANEXO SEM IMÓVEL." * 400
+    _gravar_doc(fabrica, tipo=TipoDocumento.EDITAL, codigo=CODIGO, texto=longo, dados=DADOS_EDITAL)
+    analisador = AnalisadorFalso(_analise(), edital=OCUPADO)
+    analisar_pendentes(fabrica, OcrFalso(MATRICULA_COM_PENHORA), analisador, tmp_path, AGORA)
+    [(recebido, _, _)] = analisador.editais
+    assert EDITAL_OCUPADO_LONGO in recebido and len(recebido) < len(longo)
+    assert _ocupado_por_ia(fabrica)
+    assert _avaliado(fabrica).achados[Regra.OCUPADO].resultado == ResultadoRegra.ACHOU

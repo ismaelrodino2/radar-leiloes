@@ -1055,7 +1055,8 @@ def ia_analisar(
     if resumo.erros:
         console.print(
             "Os documentos com erro de OCR ou do modelo voltam na próxima execução "
-            "(já contam nos pendentes); texto curto demais não volta."
+            "(já contam nos pendentes); texto curto demais, ou edital sem o número do imóvel, "
+            "não volta."
         )
     if resumo.analisadas or resumo.erros:
         console.print("Veja o que foi lido com `radar ia ver NÚMERO`.")
