@@ -1,4 +1,5 @@
 import io
+import shlex
 import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -13,6 +14,17 @@ _COLUNAS_TSV = 12
 
 class OcrFalhou(Exception):
     """O OCR não rodou ou não leu o PDF; a mensagem já é para o usuário."""
+
+
+def dividir_comando(texto: str) -> list[str]:
+    """Divide RADAR_OCR_COMANDO em argumentos, sem tratar a barra invertida do Windows."""
+    partes = [
+        p[1:-1] if len(p) >= 2 and p[0] == p[-1] == '"' else p
+        for p in shlex.split(texto, posix=False)
+    ]
+    if not partes:
+        raise OcrFalhou("RADAR_OCR_COMANDO está vazio. Use, por exemplo, tesseract.")
+    return partes
 
 
 def renderizar_paginas(caminho: Path, dpi: int = 300) -> list[bytes]:
@@ -90,6 +102,12 @@ class OcrTesseract:
             raise OcrFalhou(
                 f"Comando do OCR não encontrado ({self._comando[0]}). "
                 "Instale o Tesseract ou ajuste RADAR_OCR_COMANDO."
+            ) from erro
+        except OSError as erro:
+            raise OcrFalhou(
+                f"Não foi possível rodar o comando do OCR ({self._comando[0]}): {erro}. "
+                "O Windows pode ter bloqueado o programa; ajuste RADAR_OCR_COMANDO "
+                "ou use a alternativa com docker (docker/ocr)."
             ) from erro
         except subprocess.TimeoutExpired as erro:
             raise OcrFalhou(f"O OCR passou de {TIMEOUT_POR_PAGINA_S} s numa página.") from erro
