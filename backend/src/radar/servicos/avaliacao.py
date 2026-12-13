@@ -10,6 +10,7 @@ from radar.adapters.banco.repositorio import (
     ultima_versao,
     ultimas_verificacoes,
 )
+from radar.core.achados import Achado
 from radar.core.configuracao import Configuracao
 from radar.core.estado import EstadoImovel, Verificacao, decidir_estado
 from radar.core.fila import verificacao_antiga
@@ -40,6 +41,10 @@ class ImovelAvaliado:
     estado: EstadoImovel
     verificacao: Verificacao | None
     verificacao_antiga: bool
+
+    @property
+    def achados_da_visita(self) -> tuple[Achado, ...]:
+        return self.verificacao.achados if self.verificacao is not None else ()
 
 
 def avaliar_com_estado(

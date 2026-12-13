@@ -179,6 +179,23 @@ def test_cabe_so_pela_folga_com_alertas(fabrica: sessionmaker[Session], tmp_path
     assert "fracao_ideal" in item["alertas"]
 
 
+def test_alerta_da_pagina_em_regra_desligada(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    """Agressivo desliga o gravame: o achado da página vira alerta (spec 8.3)."""
+    with fabrica.begin() as s:
+        gravar_configuracao(
+            s,
+            Configuracao(preferencias(), custos(), aplicar_perfil(Perfil.AGRESSIVO)),
+            datetime.now(UTC),
+        )
+    _coletar(fabrica, tmp_path, LINHA_OK)
+    registrar(fabrica, visita(texto=PAGINA_GRAVAME_COMPRADOR, links=LINKS_SFI), datetime.now(UTC))
+    item = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")["itens"][0]
+    assert item["estado"] == "verificado pelo radar"
+    assert item["alertas"] == ["gravame"]
+
+
 def test_ordena_pelo_caixa_necessario(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     # NUMERO (150.000) vem antes de CARO na lista, mas CARO precisa de mais caixa.
     caro = OUTRO.replace("150.000,00", "155.000,00")

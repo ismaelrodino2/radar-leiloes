@@ -129,3 +129,18 @@ def test_funil_diz_o_que_continua_com_o_usuario(
     r = runner.invoke(app, ["funil"], env=_env(url_teste))
     assert " ".join(FICA_COM_VOCE.split()) in " ".join(r.output.split())
     assert "perfeito" not in r.output
+
+
+def test_funil_mostra_alerta_da_pagina_em_regra_desligada(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    """Agressivo desliga o gravame: o achado da página vira alerta, não some (spec 8.3)."""
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    assert runner.invoke(app, ["perfil", "agressivo"], env=_env(url_teste)).exit_code == 0
+    registrar_visita(
+        fabrica, visita(texto=PAGINA_GRAVAME_COMPRADOR, links=LINKS_SFI), datetime.now(UTC)
+    )
+    r = runner.invoke(app, ["funil"], env=_env(url_teste))
+    assert r.exit_code == 0, r.output
+    linha = next(x for x in r.output.splitlines() if "1000000000001" in x)
+    assert "verificado*" in linha and "gravame" in linha
