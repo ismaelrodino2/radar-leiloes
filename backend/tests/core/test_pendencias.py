@@ -23,6 +23,12 @@ def test_anotacao_de_ocupado_continua_pendente() -> None:
     assert "ocupação: confira" in pendencias(ocupado, Decimal("1"))
 
 
+def test_so_a_anotacao_tira_a_pendencia_de_ocupacao() -> None:
+    for fonte in (Fonte.EDITAL_IA, Fonte.PAGINA):
+        desocupado = Achado(Regra.OCUPADO, ResultadoRegra.PASSOU, fonte)
+        assert "ocupação: confira" in pendencias(desocupado, Decimal("1")), fonte
+
+
 def test_motivos_de_interesse() -> None:
     r = aplicar_etapa1([imovel()], preferencias(), custos(), regras())[0]
     motivos = motivos_de_interesse(r)

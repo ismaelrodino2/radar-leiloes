@@ -3,13 +3,16 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from radar.core.achados import Achado, ResultadoRegra, combinar
+from radar.core.achados import Achado, Fonte, ResultadoRegra, combinar
+from radar.core.achados_ia import achados_ia_que_contam
 from radar.core.documentos import StatusDocumento
 from radar.core.edital import DadosEdital
 from radar.core.estado import EstadoImovel, Verificacao
 from radar.core.fila import pode_entrar_na_fila
 from radar.core.funil import ResultadoEtapa1
 from radar.core.regras import Regra
+
+FONTES_DA_IA = frozenset({Fonte.MATRICULA_IA, Fonte.EDITAL_IA})
 
 
 @dataclass(frozen=True)
@@ -63,16 +66,32 @@ class ImovelAvaliado:
         return tuple(sorted(todos, key=lambda a: ordem.index(a.regra)))
 
     @property
-    def achados(self) -> dict[Regra, Achado]:
-        """Etapa 1, visita, IA e anotações, combinados: por regra, o achado mais grave."""
-        return combinar(
-            (
-                *self.resultado.achados,
-                *self.achados_da_visita,
-                *self.achados_ia,
-                *self.achados_do_usuario,
-            )
+    def _achados_que_contam(self) -> tuple[Achado, ...]:
+        return (
+            *self.resultado.achados,
+            *self.achados_da_visita,
+            *achados_ia_que_contam(self.achados_ia, self.achado_ocupacao),
+            *self.achados_do_usuario,
         )
+
+    @property
+    def achados(self) -> dict[Regra, Achado]:
+        """Etapa 1, visita, IA e anotações, combinados: por regra, o achado mais grave.
+
+        Da IA, só o que entra na decisão do estado (`achados_ia_que_contam`).
+        """
+        return combinar(self._achados_que_contam)
+
+    def fonte_so_da_ia(self, regra: Regra) -> Fonte | None:
+        """A fonte de IA, quando só a leitura por IA achou problema nessa regra; senão None."""
+        acharam = {
+            a.fonte
+            for a in self._achados_que_contam
+            if a.regra is regra and a.resultado is ResultadoRegra.ACHOU
+        }
+        if len(acharam) == 1 and acharam <= FONTES_DA_IA:
+            return next(iter(acharam))
+        return None
 
     @property
     def pode_verificar(self) -> bool:

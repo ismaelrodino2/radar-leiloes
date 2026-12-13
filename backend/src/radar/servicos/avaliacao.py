@@ -28,6 +28,7 @@ from radar.core.achados import Achado, Informativo
 from radar.core.achados_ia import (
     achados_da_matricula,
     achados_do_edital,
+    achados_ia_que_contam,
     data_certidao_conferida,
 )
 from radar.core.analise import AnaliseEdital, AnaliseMatricula, RegistroAnalise
@@ -206,7 +207,10 @@ def avaliar_com_estado(
             numero in fora,
             verificacao,
             configuracao.regras,
-            achados_extra=(*ia.achados, *((ocupacao,) if ocupacao is not None else ())),
+            achados_extra=(
+                *achados_ia_que_contam(ia.achados, ocupacao),
+                *((ocupacao,) if ocupacao is not None else ()),
+            ),
         )
         antiga = verificacao is not None and verificacao_antiga(verificacao.visitada_em, agora)
         mudou = numero in mudancas and (
@@ -271,7 +275,8 @@ def detalhar_imovel(
         avaliado=avaliado,
         historico=historico_do_imovel(sessao, numero),
         anotacoes=anotacoes_do_imovel(sessao, numero),
-        # A ocupação combinada: "desocupado" anotado não tira a pendência se uma fonte diz ocupado.
+        # A ocupação combinada: "desocupado" anotado não tira a pendência se uma fonte diz ocupado;
+        # só a anotação a tira (nunca a leitura por IA).
         pendencias=pendencias(avaliado.achados.get(Regra.OCUPADO), avaliado.valor_mercado),
         motivos_de_interesse=motivos_de_interesse(resultado) if interessa else (),
         achados=avaliado.achados,

@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from radar.core.achados import Achado, ResultadoRegra
+from radar.core.achados import Achado, Fonte, ResultadoRegra
 from radar.core.formato import formatar_percentual, formatar_reais
 from radar.core.funil import ResultadoEtapa1
 
@@ -10,9 +10,18 @@ VALOR_DE_MERCADO = "valor de mercado"
 
 
 def pendencias(ocupacao: Achado | None, valor_mercado: Decimal | None) -> tuple[str, ...]:
-    """O que continua com o usuário, mesmo num imóvel verificado pelo radar."""
+    """O que continua com o usuário, mesmo num imóvel verificado pelo radar.
+
+    `ocupacao` é o achado combinado da regra: só a anotação "desocupado" do próprio usuário
+    tira a pendência da ocupação (um "desocupado" lido pela IA não basta).
+    """
     itens = [MATRICULA_NO_CARTORIO]
-    if ocupacao is None or ocupacao.resultado is not ResultadoRegra.PASSOU:
+    anotou_desocupado = (
+        ocupacao is not None
+        and ocupacao.resultado is ResultadoRegra.PASSOU
+        and ocupacao.fonte is Fonte.ANOTACAO
+    )
+    if not anotou_desocupado:
         itens.append(OCUPACAO_CONFIRA)
     if valor_mercado is None:
         itens.append(VALOR_DE_MERCADO)

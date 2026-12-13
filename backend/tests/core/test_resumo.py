@@ -117,6 +117,34 @@ def test_red_flag_nova_com_a_regra_no_motivo() -> None:
     assert r.red_flags == () and r.acompanhados[0].motivo == "red flag nova: gravame"
 
 
+def test_red_flag_que_so_a_ia_achou_diz_a_fonte() -> None:
+    penhora = Achado(Regra.GRAVAME, ResultadoRegra.ACHOU, Fonte.MATRICULA_IA, "R-4: penhora")
+    so_ia = replace(avaliado(numero="7", estado=EstadoImovel.RED_FLAG), achados_ia=(penhora,))
+    r = montar_resumo(
+        [so_ia], set(), [], [], {("7", Regra.GRAVAME)}, SEM_COLETA, DESDE, ligadas=LIGADAS
+    )
+    assert [i.motivo for i in r.red_flags] == [
+        "red flag nova: gravame (matrícula, lida por IA — confira no PDF)"
+    ]
+    ocupado = Achado(Regra.OCUPADO, ResultadoRegra.ACHOU, Fonte.EDITAL_IA, "confira no edital")
+    edital = replace(avaliado(numero="9", estado=EstadoImovel.RED_FLAG), achados_ia=(ocupado,))
+    r = montar_resumo(
+        [edital], set(), [], [], {("9", Regra.OCUPADO)}, SEM_COLETA, DESDE, ligadas=LIGADAS
+    )
+    assert [i.motivo for i in r.red_flags] == [
+        "red flag nova: ocupado (edital, lido por IA — confira no edital)"
+    ]
+    # Com a página dizendo o mesmo, a red flag não é só da IA.
+    as_duas = replace(
+        avaliado(numero="8", achados=(GRAVAME,), estado=EstadoImovel.RED_FLAG),
+        achados_ia=(penhora,),
+    )
+    r = montar_resumo(
+        [as_duas], set(), [], [], {("8", Regra.GRAVAME)}, SEM_COLETA, DESDE, ligadas=LIGADAS
+    )
+    assert [i.motivo for i in r.red_flags] == ["red flag nova: gravame"]
+
+
 def test_quem_nao_passa_nao_entra() -> None:
     fora = avaliado(numero="3", passou=False)
     assert montar_resumo([fora], {"3"}, [], [], set(), SEM_COLETA, DESDE, ligadas=LIGADAS).vazio
