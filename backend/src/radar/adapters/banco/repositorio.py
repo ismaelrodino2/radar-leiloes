@@ -1,6 +1,6 @@
 """Consultas e gravações no banco. Nada aqui dá commit: quem chama controla a transação."""
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -18,6 +18,7 @@ from radar.adapters.banco.modelos import (
     EnvioModelo,
     HistoricoImovelModelo,
     ImovelModelo,
+    LugarEvitadoModelo,
     MedicaoLocalizacaoModelo,
     VersaoCsvModelo,
     VisitaModelo,
@@ -36,6 +37,7 @@ from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, Ver
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.estado import StatusVisita, Verificacao
+from radar.core.geocodificacao import chave_cidade
 from radar.core.historico import Diferencas, EventoHistorico, QuedaPreco, RegistroHistorico
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.localizacao import (
@@ -52,6 +54,7 @@ from radar.core.notificacao import RegistroEnvio
 from radar.core.pagina import LeituraPagina, Link
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra
+from radar.core.regras_localizacao import LugarEvitado
 
 if TYPE_CHECKING:
     from radar.servicos.verificacao import VisitaRecebida
@@ -1296,8 +1299,18 @@ def gravar_medicao(
 
 def ler_medicao(sessao: Session, numero: str) -> Medicao | None:
     m = sessao.get(MedicaoLocalizacaoModelo, numero)
-    if m is None:
-        return None
+    return None if m is None else _medicao(m)
+
+
+def medicoes(sessao: Session, numeros: Collection[str] | None = None) -> dict[str, Medicao]:
+    """As medições gravadas por número do imóvel (de todos, ou só dos `numeros`)."""
+    consulta = select(MedicaoLocalizacaoModelo)
+    if numeros is not None:
+        consulta = consulta.where(MedicaoLocalizacaoModelo.numero.in_(list(numeros)))
+    return {m.numero: _medicao(m) for m in sessao.scalars(consulta)}
+
+
+def _medicao(m: MedicaoLocalizacaoModelo) -> Medicao:
     precisao = PrecisaoEndereco(m.precisao)
     if precisao is PrecisaoEndereco.NAO_ACHADO or m.lon is None or m.lat is None:
         return Medicao(precisao, None, None)
@@ -1315,3 +1328,51 @@ def ler_medicao(sessao: Session, numero: str) -> Medicao | None:
             cidade=cidade,
         ),
     )
+
+
+def _lugar_evitado(m: LugarEvitadoModelo) -> LugarEvitado:
+    return LugarEvitado(m.id, m.cidade, m.bairro, m.criado_em)
+
+
+def lugares_evitados(sessao: Session) -> list[LugarEvitado]:
+    consulta = select(LugarEvitadoModelo).order_by(
+        LugarEvitadoModelo.criado_em, LugarEvitadoModelo.id
+    )
+    return [_lugar_evitado(m) for m in sessao.scalars(consulta)]
+
+
+def evitar_lugar(sessao: Session, cidade: str, bairro: str | None, agora: datetime) -> LugarEvitado:
+    """Põe a cidade (bairro `None`) ou o bairro na lista "nunca mais".
+
+    O mesmo lugar com outra grafia (acento, caixa, apóstrofo) é o mesmo: devolve o que já existe,
+    com a grafia da primeira vez.
+    """
+    chave_c = chave_cidade(cidade)
+    chave_b = chave_cidade(bairro) if bairro is not None else ""
+    existente = sessao.scalars(
+        select(LugarEvitadoModelo).where(
+            LugarEvitadoModelo.chave_cidade == chave_c,
+            LugarEvitadoModelo.chave_bairro == chave_b,
+        )
+    ).one_or_none()
+    if existente is not None:
+        return _lugar_evitado(existente)
+    modelo = LugarEvitadoModelo(
+        cidade=cidade,
+        bairro=bairro,
+        chave_cidade=chave_c,
+        chave_bairro=chave_b,
+        criado_em=agora,
+    )
+    sessao.add(modelo)
+    sessao.flush()
+    return _lugar_evitado(modelo)
+
+
+def remover_lugar_evitado(sessao: Session, id_: int) -> bool:
+    modelo = sessao.get(LugarEvitadoModelo, id_)
+    if modelo is None:
+        return False
+    sessao.delete(modelo)
+    sessao.flush()
+    return True
