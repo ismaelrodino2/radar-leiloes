@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { ErroApi } from "../src/api"
-import { executarRodada, limitarVisita } from "../src/rodada"
+import { classificarLeitura, executarRodada, limitarVisita } from "../src/rodada"
 import {
   TempoEsgotado,
   type ApiRadar,
@@ -131,10 +131,38 @@ describe("executarRodada", () => {
     expect(enviadas.map((v) => v.status)).toEqual(["erro", "ok"])
   })
 
+  it("página sem texto vai como erro e a rodada segue", async () => {
+    const vazia: LeituraAba = { ...leituraOk(ITEM1.link), texto: " " }
+    const { deps, enviadas } = montar([ITEM1, ITEM2], { [ITEM1.link]: vazia })
+    await executarRodada(deps)
+    expect(enviadas.map((v) => [v.status, v.erro])).toEqual([
+      ["erro", "a página carregou sem texto"],
+      ["ok", null],
+    ])
+    expect(enviadas[0]?.url_final).toBe(ITEM1.link)
+  })
+
   it("informa o progresso", async () => {
     const { deps, progressos } = montar([ITEM1, ITEM2])
     await executarRodada(deps)
     expect(progressos.at(-1)).toBe(2)
+  })
+})
+
+describe("classificarLeitura", () => {
+  it("página com texto é ok", () => {
+    expect(classificarLeitura(leituraOk(ITEM1.link))).toEqual({ status: "ok", erro: null })
+  })
+  it("página sem texto (vazia ou só espaços) é erro: o conteúdo pode não ter sido desenhado", () => {
+    for (const texto of ["", "  \n\t "]) {
+      expect(classificarLeitura({ ...leituraOk(ITEM1.link), texto })).toEqual({
+        status: "erro",
+        erro: "a página carregou sem texto",
+      })
+    }
+  })
+  it("desafio vence o texto vazio", () => {
+    expect(classificarLeitura(LEITURA_DESAFIO)).toEqual({ status: "desafio", erro: null })
   })
 })
 

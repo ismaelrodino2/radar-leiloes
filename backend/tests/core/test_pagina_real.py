@@ -20,6 +20,7 @@ from radar.core.pagina import Link, interpretar_pagina
 from radar.core.regras import Regra
 
 FALHA = ("parser", "falhou")
+NAO_DETALHE = ("parser", "nao_parece_detalhe")
 
 
 def _contar_visitas_reais() -> Counter[tuple[str, str]]:
@@ -49,6 +50,8 @@ def _contar_visitas_reais() -> Counter[tuple[str, str]]:
                 except Exception:
                     contagem[FALHA] += 1
                     continue
+                if not leitura.pagina_de_detalhe:
+                    contagem[NAO_DETALHE] += 1
                 contagem.update((a.regra.value, a.resultado.value) for a in leitura.achados)
     except SQLAlchemyError:
         pytest.skip("banco de uso fora do ar")
@@ -62,6 +65,8 @@ def _contar_visitas_reais() -> Counter[tuple[str, str]]:
 def test_parser_entende_a_maioria_das_paginas_reais() -> None:
     contagem = _contar_visitas_reais()
     assert contagem[FALHA] == 0, f"o parser falhou em {contagem[FALHA]} visitas"
+    # Toda captura real é uma página de detalhe: os marcadores de R18 precisam achá-la.
+    assert contagem[NAO_DETALHE] == 0, f"{contagem[NAO_DETALHE]} visitas sem cara de detalhe"
     # Cada visita gera exatamente um achado de gravame.
     total = sum(contagem[Regra.GRAVAME.value, r.value] for r in ResultadoRegra)
     regras = sorted({regra for regra, _ in contagem if regra != FALHA[0]})

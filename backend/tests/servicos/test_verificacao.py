@@ -16,13 +16,19 @@ from radar.core.estado import EstadoImovel, StatusVisita
 from radar.core.pagina import LeituraPagina
 from radar.core.regras import Regra
 from radar.servicos.avaliacao import avaliar_com_estado
+from radar.servicos.fila import montar_fila
 from radar.servicos.verificacao import (
     ImovelDesconhecido,
     registrar_visita,
     reprocessar_visitas,
 )
 from tests.fabricas import AGORA, HORA, LINHA_OK, _coletar_arquivo, _preparar, visita
-from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR, PAGINA_SEM_ONUS
+from tests.paginas import (
+    LINKS_SFI,
+    PAGINA_GRAVAME_COMPRADOR,
+    PAGINA_INDISPONIVEL,
+    PAGINA_SEM_ONUS,
+)
 
 LEITURA_COM_GRAVAME = LeituraPagina(
     achados=(Achado(Regra.GRAVAME, ResultadoRegra.ACHOU, Fonte.PAGINA, "nota de teste"),),
@@ -186,3 +192,32 @@ def test_avaliar_com_estado_inclui_quem_saiu_da_lista(
         "1000000000001": EstadoImovel.SAIU_DA_LISTA,
         "1000000000002": EstadoImovel.CABE_NO_CAIXA,
     }
+
+
+@pytest.mark.parametrize("texto", ["", PAGINA_INDISPONIVEL])
+def test_pagina_que_nao_e_de_detalhe_vale_como_falha_de_leitura(
+    fabrica: sessionmaker[Session], tmp_path: Path, texto: str
+) -> None:
+    """R18: a página carregou, mas não é a de detalhe. Não vira red flag, não sai da fila."""
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = registrar_visita(fabrica, visita(texto=texto, links=LINKS_SFI), AGORA)
+    assert r.estado == EstadoImovel.NAO_VERIFICADO
+    assert r.achados and all(a.resultado is ResultadoRegra.NAO_VERIFICADO for a in r.achados)
+    assert {a.nota for a in r.achados} == {"a página lida não parece a de detalhe do imóvel"}
+    with fabrica() as s:
+        modelo = s.scalars(select(VisitaModelo)).one()
+        assert modelo.status == "erro"
+        assert modelo.erro == "a página lida não parece a de detalhe do imóvel"
+        assert modelo.texto == texto  # o texto bruto fica guardado, para estudar
+        configuracao = ler_configuracao(s)
+        assert configuracao is not None
+        assert [i.numero for i in montar_fila(s, configuracao)] == ["1000000000001"]
+
+
+def test_pagina_que_nao_e_de_detalhe_nao_apaga_a_leitura_anterior(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    registrar_visita(fabrica, visita(texto=PAGINA_GRAVAME_COMPRADOR, links=LINKS_SFI), AGORA)
+    r = registrar_visita(fabrica, visita(texto=PAGINA_INDISPONIVEL), AGORA + HORA)
+    assert r.estado == EstadoImovel.RED_FLAG  # vale a última leitura ok

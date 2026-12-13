@@ -6,7 +6,8 @@ um chute. O radar não interpreta negação: "não há gravame" nunca é red fla
 `nao_verificado`; o pior erro aceitável é um `nao_verificado` a mais, nunca um `passou` falso.
 Pelo mesmo motivo, o limite de 10% do condomínio e dos tributos só passa quando a seção de
 despesas inteira casa a estrutura conhecida (R14): uma frase a mais, em qualquer lugar dela,
-derruba o limite.
+derruba o limite. Página que carregou mas não parece a de detalhe (aviso de "não disponível",
+página de erro, texto vazio) também não é lida (R18): todas as regras ficam `nao_verificado`.
 """
 
 import re
@@ -33,8 +34,10 @@ class LeituraPagina:
     tem_link_matricula: bool
     site_leiloeiro: str | None
     fotos: tuple[str, ...]
+    pagina_de_detalhe: bool = True
 
 
+NOTA_NAO_DETALHE = "a página lida não parece a de detalhe do imóvel"
 NOTA_SEM_GRAVAME = "a página não menciona; confira a matrícula"
 NOTA_CITA_ONUS = "a página cita ônus; confira a matrícula"
 NOTA_NAO_RECONHECIDO = "a página fala do assunto, mas o radar não reconheceu a frase; leia a página"
@@ -91,6 +94,8 @@ _LIMITE_POR_ASSUNTO = {
 # modelos inteiros, nesta ordem: frases de assunto e da CAIXA; depois, opcional, a nota de ônus
 # e, logo após ela, opcional, a regularização.
 _TITULO_DESPESAS = re.compile(r"\bdespesas?\b.*:$")
+# Toda página de detalhe real traz a linha do número do imóvel e o título da seção de despesas.
+_LINHA_NUMERO_DO_IMOVEL = re.compile(r"numero do imovel:")
 _FECHO_DA_SECAO = re.compile(r"corretor\w* credenciad\w*")
 _CAIXA_PAGA_EXCESSO = re.compile(
     r"a caixa (?:paga|quita|arca com|realiza\w* o pagamento)(?: apenas| integralmente)?"
@@ -123,6 +128,7 @@ class _Texto:
     na_secao: frozenset[int]  # índices das frases que estão numa seção de despesas
     secao_conhecida: bool  # há seção de despesas, fechada no link conhecido, só com modelos
     titulo: frozenset[int]  # frases da linha de título da página (o nome do prédio)
+    detalhe: bool  # tem a linha do número do imóvel e o título da seção de despesas
 
 
 def _sem_acento(texto: str) -> str:
@@ -143,8 +149,10 @@ def _ler(texto: str, links: Sequence[Link]) -> _Texto:
     fechos: list[bool] = []
     secao: list[int] | None = None
     achou_titulo = False
+    tem_numero = False
     for original in filter(None, linhas):
         linha = original.casefold()
+        tem_numero = tem_numero or bool(_LINHA_NUMERO_DO_IMOVEL.match(linha))
         e_titulo_de_secao = linha.endswith(":")
         if secao is not None and (e_titulo_de_secao or linha in textos_de_link):
             fechos.append(bool(_FECHO_DA_SECAO.fullmatch(linha)))
@@ -173,7 +181,8 @@ def _ler(texto: str, links: Sequence[Link]) -> _Texto:
         and all(fechos)
         and all(_secao_conhecida([frases[i] for i in s], [originais[i] for i in s]) for s in secoes)
     )
-    return _Texto(frases, originais, frozenset(na_secao), conhecida, frozenset(titulo))
+    detalhe = tem_numero and bool(secoes)
+    return _Texto(frases, originais, frozenset(na_secao), conhecida, frozenset(titulo), detalhe)
 
 
 def _mais_grave(resultados: Sequence[ResultadoRegra]) -> ResultadoRegra:
@@ -306,7 +315,32 @@ def _codigo_edital(links: Sequence[Link]) -> str | None:
     return None
 
 
+_REGRAS_DA_PAGINA = (
+    Regra.GRAVAME,
+    Regra.CONDOMINIO_TRIBUTOS,
+    Regra.FRACAO_IDEAL,
+    Regra.MATRICULA_INDISPONIVEL,
+)
+
+
+def _achados(lido: _Texto, matricula: Achado) -> tuple[Achado, ...]:
+    if not lido.detalhe:
+        # Spec 8.4: o que o radar não reconhece fica `nao_verificado`, nunca um chute.
+        return tuple(
+            _achado(regra, ResultadoRegra.NAO_VERIFICADO, NOTA_NAO_DETALHE)
+            for regra in _REGRAS_DA_PAGINA
+        )
+    return (
+        _gravame(lido.frases),
+        _condominio_tributos(lido),
+        _fracao_ideal(lido.frases),
+        matricula,
+    )
+
+
 def interpretar_pagina(texto: str, links: Sequence[Link], imagens: Sequence[str]) -> LeituraPagina:
+    """Os dados dos links (edital, matrícula, leiloeiro, fotos) saem mesmo de página que não
+    parece a de detalhe; as regras, não."""
     lido = _ler(texto, links)
     tem_pdf = any(_e_pdf_matricula(link) for link in links)
     tem_botao = any(_e_botao_matricula(link) for link in links)
@@ -324,14 +358,10 @@ def interpretar_pagina(texto: str, links: Sequence[Link], imagens: Sequence[str]
     )
     fotos = tuple(dict.fromkeys(i for i in imagens if "/fotos/" in urlsplit(i).path))
     return LeituraPagina(
-        achados=(
-            _gravame(lido.frases),
-            _condominio_tributos(lido),
-            _fracao_ideal(lido.frases),
-            matricula,
-        ),
+        achados=_achados(lido, matricula),
         codigo_edital=_codigo_edital(links),
         tem_link_matricula=tem_link_matricula,
         site_leiloeiro=site_leiloeiro,
         fotos=fotos,
+        pagina_de_detalhe=lido.detalhe,
     )

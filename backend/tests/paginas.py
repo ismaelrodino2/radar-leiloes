@@ -87,6 +87,13 @@ PAGINA_TRECHO_ESTRANHO = pagina_com_despesas(
     f"{CONDOMINIO_10}\n{TRIBUTOS_10}\n\n{_B}Há gravame registrado, ainda em estudo pela CAIXA."
 )
 
+# Páginas que carregam no site da Caixa, mas não são a de detalhe de um imóvel.
+PAGINA_INDISPONIVEL = """Início › Imóveis à venda
+
+O imóvel que você procura não está mais disponível.
+Volte à busca para ver outras ofertas.
+"""
+
 # Página de Leilão SFI: matrícula e edital em PDF, site do leiloeiro e galeria.
 LINKS_SFI = (
     Link("Imóveis à venda", "https://venda-imoveis.caixa.gov.br/sistema/index.asp"),
