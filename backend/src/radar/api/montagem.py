@@ -25,7 +25,7 @@ from radar.core.achados import Achado
 from radar.core.anotacoes import Anotacao
 from radar.core.caixa import CaixaNecessario
 from radar.core.configuracao import Configuracao
-from radar.core.documentos import url_matricula
+from radar.core.documentos import url_edital, url_matricula
 from radar.core.estado import EstadoImovel
 from radar.core.funil import alertas
 from radar.core.historico import RegistroHistorico
@@ -147,12 +147,14 @@ def _edital(detalhe: DetalheImovel) -> EditalSaida | None:
     if dados is None:
         return None
     primeiro, segundo = dados.data_1o_leilao, dados.data_2o_leilao
+    codigo = detalhe.codigo_edital
     return EditalSaida(
-        codigo=detalhe.codigo_edital,
+        codigo=codigo,
         data_1o_leilao=primeiro.isoformat() if primeiro is not None else None,
         data_2o_leilao=segundo.isoformat() if segundo is not None else None,
         site=dados.site_leilao,
         leiloeiro=dados.leiloeiro,
+        url_caixa=url_edital(codigo) if codigo is not None else None,
     )
 
 
