@@ -14,6 +14,7 @@ from radar.api.esquemas import (
     CustosSaida,
     DetalheImovelSaida,
     EditalSaida,
+    FaixaSaida,
     HistoricoSaida,
     ImovelSaida,
     LocalizacaoConfigSaida,
@@ -33,7 +34,17 @@ from radar.core.documentos import url_edital, url_matricula
 from radar.core.estado import EstadoImovel
 from radar.core.historico import RegistroHistorico
 from radar.core.imovel import Modalidade
-from radar.core.localizacao import ATRIBUICAO_MAPAS, TEXTO_PRECISAO, ParametrosLocalizacao
+from radar.core.localizacao import (
+    ATRIBUICAO_MAPAS,
+    PONTOS_PADRAO,
+    ROTULO_FAIXA,
+    ROTULO_SINAL,
+    TEXTO_PRECISAO,
+    Faixa,
+    ParametrosLocalizacao,
+    Sinal,
+    aviso_calibracao,
+)
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Regra
 from radar.core.regras_localizacao import TEXTO_NAO_MEDIDO, link_google_maps
@@ -105,6 +116,8 @@ def montar_item(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> ImovelSaida
         dados_mudaram=item.dados_mudaram,
         link=imovel.link,
         nota_localizacao=resultado.localizacao.nota if resultado.localizacao else None,
+        localizacao_fraca=resultado.localizacao.fraca if resultado.localizacao else False,
+        nota_provisoria=aviso_calibracao(resultado.localizacao) is not None,
     )
 
 
@@ -129,6 +142,7 @@ def _localizacao(item: ImovelAvaliado) -> LocalizacaoSaida:
         google_maps=link_google_maps(imovel),
         atribuicao=ATRIBUICAO_MAPAS,
         aviso=AVISO_TRIAGEM,
+        aviso_calibracao=aviso_calibracao(avaliacao),
     )
 
 
@@ -229,6 +243,22 @@ def montar_detalhe(
     )
 
 
+def _sinal_da_faixa(faixa: Faixa) -> Sinal:
+    # As faixas são nomeadas "<sinal>_<faixa>" (comercio_muito, vila_ate_100...).
+    return next(s for s in Sinal if faixa.value.startswith(f"{s.value}_"))
+
+
+def _faixa(faixa: Faixa) -> FaixaSaida:
+    sinal = _sinal_da_faixa(faixa)
+    return FaixaSaida(
+        faixa=faixa.value,
+        sinal=sinal.value,
+        rotulo_sinal=ROTULO_SINAL[sinal],
+        rotulo=ROTULO_FAIXA[faixa],
+        padrao=PONTOS_PADRAO[faixa],
+    )
+
+
 def montar_configuracao(configuracao: Configuracao) -> ConfiguracaoSaida:
     pref, custos, regras = configuracao.preferencias, configuracao.custos, configuracao.regras
     return ConfiguracaoSaida(
@@ -258,6 +288,7 @@ def montar_configuracao(configuracao: Configuracao) -> ConfiguracaoSaida:
         localizacao=LocalizacaoConfigSaida(
             limite=configuracao.localizacao.limite,
             pontos={f.value: p for f, p in configuracao.localizacao.pontos.items()},
+            faixas=[_faixa(f) for f in Faixa],
         ),
     )
 
