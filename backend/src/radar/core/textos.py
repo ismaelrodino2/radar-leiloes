@@ -1,6 +1,7 @@
 """Textos que a CLI e o servidor MCP mostram igual."""
 
 from radar.core.estado import EstadoImovel
+from radar.core.regras import Regra
 
 NAO_VERIFICADO = (
     "Ocupação ainda não é verificada. A matrícula em PDF é baixada de todo imóvel que passa na "
@@ -21,6 +22,14 @@ ROTULO_ESTADO = {
     EstadoImovel.RED_FLAG: "red flag",
     EstadoImovel.NAO_VERIFICADO: "não verificado",
     EstadoImovel.SAIU_DA_LISTA: "saiu da lista",
+}
+ROTULO_REGRA = {
+    Regra.NAO_ACEITA_FINANCIAMENTO: "não aceita financiamento",
+    Regra.GRAVAME: "gravame",
+    Regra.CONDOMINIO_TRIBUTOS: "condomínio e tributos",
+    Regra.FRACAO_IDEAL: "fração ideal",
+    Regra.MATRICULA_INDISPONIVEL: "matrícula indisponível",
+    Regra.OCUPADO: "ocupado",
 }
 ROTULO_VERIFICACAO_ANTIGA = "verificação antiga"
 # Rótulos curtos da tabela do `funil`: todo imóvel dela já passou na etapa 1.

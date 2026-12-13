@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -13,6 +14,7 @@ from radar.core.resumo import (
     renderizar_verificacao,
     ultima_rodada,
 )
+from radar.core.textos import ROTULO_REGRA
 from tests.fabricas import HORA, avaliado
 
 T1 = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
@@ -103,14 +105,6 @@ def test_red_flag_nova_com_a_regra_no_motivo() -> None:
     assert r.red_flags == () and r.acompanhados[0].motivo == "red flag nova: gravame"
 
 
-def test_motivo_cai_para_o_alerta_de_regra_desligada() -> None:
-    novo = avaliado(numero="9", achados=(GRAVAME,))
-    ligadas = LIGADAS - {Regra.GRAVAME}
-    # Sem motivo de interesse não há como ver o alerta; com interesse, o interesse vem antes.
-    r = montar_resumo([novo], {"9"}, [], [], set(), None, DESDE, ligadas=ligadas)
-    assert r.novos[0].motivo.startswith("cabe no seu caixa")
-
-
 def test_quem_nao_passa_nao_entra() -> None:
     fora = avaliado(numero="3", passou=False)
     assert montar_resumo([fora], {"3"}, [], [], set(), None, DESDE, ligadas=LIGADAS).vazio
@@ -173,3 +167,59 @@ def test_ultima_rodada() -> None:
     hs = [T1, T1 + timedelta(minutes=5), T1 + HORA, T1 + HORA + timedelta(minutes=8)]
     assert ultima_rodada(hs) == (T1 + HORA, T1 + HORA + timedelta(minutes=8))
     assert ultima_rodada([]) is None
+
+
+def test_todo_regra_tem_rotulo() -> None:
+    assert set(ROTULO_REGRA) == set(Regra)
+
+
+def test_coleta_que_falhou_aparece_no_topo_em_destaque() -> None:
+    coleta = RegistroColeta(T1, OrigemColeta.DOWNLOAD, ResultadoColeta.FALHA, status_http=302)
+    novo = avaliado(numero="1")
+    for entraram, avaliados in (({"1"}, [novo]), (set(), [])):
+        r = montar_resumo(avaliados, entraram, [], [], set(), coleta, DESDE, ligadas=LIGADAS)
+        m = renderizar_resumo(r, None)
+        falha = "Atenção: a última coleta falhou (status 302)."
+        assert m.texto.startswith(falha)
+        assert m.texto.count(falha) == 1
+        topo = m.html.index(f'<strong style="color:#b91c1c">{falha}</strong>')
+        assert topo < m.html.index("<ul>" if entraram else "Nada mudou")
+
+
+def test_queda_mostra_a_queda_e_depois_o_motivo() -> None:
+    caiu = avaliado(numero="2", preco=Decimal("140000.00"))
+    queda = QuedaPreco(caiu.resultado.imovel, Decimal("150000.00"), T1)
+    r = montar_resumo([caiu], set(), [queda], [], set(), None, DESDE, ligadas=LIGADAS)
+    assert r.quedas[0].motivo.startswith("caiu de R$ 150.000,00 para R$ 140.000,00; cabe no seu")
+
+
+def test_verificacao_motivo_de_cada_item() -> None:
+    flag = avaliado(numero="1", achados=(GRAVAME,), estado=EstadoImovel.RED_FLAG)
+    bom = avaliado(numero="2")
+    ocupado = Achado(Regra.OCUPADO, ResultadoRegra.ACHOU, Fonte.PAGINA)
+    fora = avaliado(numero="3", passou=False)
+    fora_com_alerta = avaliado(numero="4", passou=False, achados=(ocupado,))
+    ligadas = LIGADAS - {Regra.OCUPADO}
+    m = renderizar_verificacao([flag, bom, fora, fora_com_alerta], None, ligadas=ligadas)
+    linhas = m.texto.splitlines()
+    assert "red flag: gravame" in linhas
+    assert any(linha.startswith("cabe no seu caixa com sobra de") for linha in linhas)
+    assert "fora do funil" in linhas
+    assert "alerta: ocupado" in linhas
+    assert "red flag nova" not in m.texto
+
+
+def test_html_escapa_aspas_cidade_e_link() -> None:
+    base = avaliado(numero="1")
+    imovel_estranho = replace(
+        base.resultado.imovel,
+        cidade='PORTO "X" <ALEGRE>',
+        bairro='VILA "A"',
+        link='https://exemplo.test/a?x=1&y="2"',
+    )
+    novo = replace(base, resultado=replace(base.resultado, imovel=imovel_estranho))
+    r = montar_resumo([novo], {"1"}, [], [], set(), None, DESDE, ligadas=LIGADAS)
+    m = renderizar_resumo(r, None)
+    assert "PORTO &quot;X&quot; &lt;ALEGRE&gt;" in m.html and "VILA &quot;A&quot;" in m.html
+    assert 'href="https://exemplo.test/a?x=1&amp;y=&quot;2&quot;"' in m.html
+    assert 'PORTO "X" <ALEGRE>, VILA "A"' in m.texto
