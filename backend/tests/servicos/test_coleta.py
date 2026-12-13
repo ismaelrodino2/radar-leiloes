@@ -152,3 +152,24 @@ def test_se_registrar_a_falha_tambem_falha_sobe_o_erro_original(
     monkeypatch.setattr("radar.servicos.coleta.registrar_coleta", quebra_registro)
     with pytest.raises(SQLAlchemyError, match="original"):
         _coletar(fabrica, tmp_path, CSV)
+
+
+def test_csv_mais_antigo_que_a_ultima_versao_e_recusado(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    novo = CSV.replace(b"11/12/2026", b"12/12/2026")
+    _coletar(fabrica, tmp_path, novo)
+    antigo = montar_csv(LINHA_OK.replace("1000000000001", "1000000000002")).replace(
+        b"12/12/2026", b"11/12/2026"
+    )
+    rel = _coletar(fabrica, tmp_path, antigo, OrigemColeta.ARQUIVO, AGORA + timedelta(hours=6))
+    assert rel.registro.resultado == "falha"
+    assert "mais antigo" in (rel.registro.erro or "")
+    assert "11/12/2026" in (rel.registro.erro or "") and "12/12/2026" in (rel.registro.erro or "")
+    with fabrica() as s:
+        assert set(imoveis_ativos(s)) == {"1000000000001"}
+        versao = ultima_versao(s)
+        assert versao is not None and versao.data_geracao == "12/12/2026"
+    assert not (
+        tmp_path / "caixa" / "versoes" / f"{hashlib.sha256(antigo).hexdigest()}.csv"
+    ).exists()
