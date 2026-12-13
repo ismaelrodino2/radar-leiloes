@@ -1,6 +1,6 @@
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -10,6 +10,7 @@ from radar.adapters.banco.repositorio import (
     anotacoes_do_imovel,
     codigos_de_edital_visitados,
     dados_dos_editais,
+    documentos_para_analise,
     fotos_da_ultima_visita,
     historico_do_imovel,
     imoveis_ativos,
@@ -24,7 +25,11 @@ from radar.adapters.banco.repositorio import (
     ultimas_verificacoes,
 )
 from radar.core.achados import Achado, Informativo
-from radar.core.achados_ia import achados_da_matricula, achados_do_edital
+from radar.core.achados_ia import (
+    achados_da_matricula,
+    achados_do_edital,
+    data_certidao_conferida,
+)
 from radar.core.analise import AnaliseEdital, AnaliseMatricula, RegistroAnalise
 from radar.core.anotacoes import Anotacao, achado_ocupacao, desconto_real
 from radar.core.avaliado import ImovelAvaliado as ImovelAvaliado
@@ -90,6 +95,8 @@ class _LidoPorIa:
     achados: tuple[Achado, ...] = ()
     informativos: tuple[Informativo, ...] = ()
     analise_matricula: AnaliseMatricula | None = None
+    # Só quando aparece no texto lido.
+    data_certidao: date | None = None
 
 
 def _lido_por_ia(
@@ -100,13 +107,16 @@ def _lido_por_ia(
     achados: list[Achado] = []
     informativos: tuple[Informativo, ...] = ()
     analise_matricula = None
+    data_certidao = None
     if matricula is not None and isinstance(matricula.analise, AnaliseMatricula):
         analise_matricula = matricula.analise
-        da_matricula, informativos = achados_da_matricula(analise_matricula, matricula.texto or "")
+        texto = matricula.texto or ""
+        da_matricula, informativos = achados_da_matricula(analise_matricula, texto)
         achados.extend(da_matricula)
+        data_certidao = data_certidao_conferida(analise_matricula, texto)
     if edital is not None and isinstance(edital.analise, AnaliseEdital):
         achados.extend(achados_do_edital(edital.analise, edital.texto or "", numero))
-    return _LidoPorIa(tuple(achados), informativos, analise_matricula)
+    return _LidoPorIa(tuple(achados), informativos, analise_matricula, data_certidao)
 
 
 def codigos_de_edital_vigente(sessao: Session, imoveis: Iterable[Imovel]) -> dict[str, str]:
@@ -124,6 +134,20 @@ def codigos_de_edital_vigente(sessao: Session, imoveis: Iterable[Imovel]) -> dic
         if guardado is not None:
             vigentes[imovel.numero] = guardado[0]
     return vigentes
+
+
+def documentos_que_valem(sessao: Session, numero: str) -> set[int]:
+    """Os documentos cuja leitura por IA vale hoje para o imóvel: a matrícula atual e o edital
+    vigente (a mesma regra de `avaliar_com_estado`)."""
+    imovel = {**imoveis_fora_da_lista(sessao), **imoveis_ativos(sessao)}.get(numero)
+    if imovel is None:
+        return set()
+    vigente = codigos_de_edital_vigente(sessao, [imovel]).get(numero)
+    return {
+        d.id
+        for d in documentos_para_analise(sessao, [numero])
+        if d.tipo is TipoDocumento.MATRICULA or (d.codigo is not None and d.codigo == vigente)
+    }
 
 
 def avaliar_com_estado(
@@ -211,7 +235,7 @@ def avaliar_com_estado(
                 desconto_real(resultado.imovel.preco, valor_mercado),
                 ocupacao,
                 ia.achados,
-                ia.analise_matricula.data_certidao if ia.analise_matricula else None,
+                ia.data_certidao,
                 ia.analise_matricula.modelo if ia.analise_matricula else None,
             )
         )

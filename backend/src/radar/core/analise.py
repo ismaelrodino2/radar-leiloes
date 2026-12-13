@@ -59,6 +59,12 @@ class AnaliseMatricula:
     modelo: str
     # Trecho que mostra a fração ideal (ou o imóvel inteiro); sem ele, a regra não é verificada.
     trecho_fracao: str | None = None
+    # O modelo leu o texto anonimizado (modelo externo): os trechos citados trazem os rótulos
+    # ([CPF], [NOME]...) e são conferidos contra o texto anonimizado.
+    anonimizado: bool = False
+    # Proveniência: a versão do prompt e o tamanho do texto que o modelo recebeu.
+    versao_prompt: str | None = None
+    tamanho_texto: int | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +72,10 @@ class AnaliseEdital:
     ocupacao: Ocupacao | None
     trecho: str | None
     modelo: str
+    # Os mesmos campos de proveniência da análise da matrícula.
+    anonimizado: bool = False
+    versao_prompt: str | None = None
+    tamanho_texto: int | None = None
 
 
 class DocumentAnalyzer(Protocol):

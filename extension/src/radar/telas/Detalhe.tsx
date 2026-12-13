@@ -464,8 +464,8 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
               <p className="text-sm text-muted-foreground">
                 leitura por IA: {d.matricula.analisada_por} ·{" "}
                 {d.matricula.data_certidao === null
-                  ? "data da certidão não encontrada"
-                  : `certidão de ${formatarData(d.matricula.data_certidao)}`}
+                  ? "data da certidão não encontrada no texto — confira no PDF"
+                  : `certidão de ${formatarData(d.matricula.data_certidao)} — confira no PDF`}
               </p>
             )}
             {d.matricula.disponivel_local && (

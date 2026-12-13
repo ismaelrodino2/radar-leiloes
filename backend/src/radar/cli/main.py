@@ -45,7 +45,13 @@ from radar.cli.formato import (
     formatar_reais,
 )
 from radar.core.achados import Informativo
-from radar.core.achados_ia import cancelamento_confere, numero_perto_do_trecho, trecho_confere
+from radar.core.achados_ia import (
+    data_certidao_conferida,
+    problema_do_edital,
+    problema_do_onus,
+    texto_conferido,
+    trecho_confere,
+)
 from radar.core.analise import (
     AnaliseEdital,
     AnaliseFalhou,
@@ -75,7 +81,7 @@ from radar.core.textos import (
     ROTULO_ESTADO_TABELA,
 )
 from radar.servicos.analise import analisar_pendentes
-from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado
+from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado, documentos_que_valem
 from radar.servicos.coleta import ColetaAdiada, executar_coleta
 from radar.servicos.documentos import ResumoDocumentos, baixar_matriculas_pendentes
 from radar.servicos.email import criar_notificador, enviar_resumo_diario
@@ -1061,8 +1067,21 @@ def _sim_nao(valor: bool | None, vazio: str) -> str:
     return "sim" if valor else "não"
 
 
+def _linha_da_certidao(analise: AnaliseMatricula, texto_ocr: str) -> str:
+    dita = analise.data_certidao
+    if dita is None:
+        return "  Data da certidão: não encontrada"
+    if data_certidao_conferida(analise, texto_ocr) is None:
+        return (
+            "  Data da certidão: não encontrada no texto "
+            f"(o modelo disse {dita:%d/%m/%Y}; confira no PDF)"
+        )
+    return f"  Data da certidão: {dita:%d/%m/%Y} (confira no PDF)"
+
+
 def _linhas_da_matricula(registro: RegistroAnalise, analise: AnaliseMatricula) -> list[str]:
-    texto = registro.texto or ""
+    # Os trechos são conferidos contra o texto que o modelo leu (anonimizado, se foi externo).
+    texto = texto_conferido(registro.texto or "", analise.anonimizado)
     linhas = []
     if not analise.onus:
         linhas.append("  Ônus: nenhum encontrado pelo modelo")
@@ -1073,25 +1092,18 @@ def _linhas_da_matricula(registro: RegistroAnalise, analise: AnaliseMatricula) -
         partes = [onus.ato or "ato não informado", ROTULO_ONUS[onus.tipo], situacao]
         linhas.append(f"    {escape(' · '.join(partes))}")
         linhas.append(f'      trecho: "{escape(onus.trecho)}"')
-        if not trecho_confere(onus.trecho, texto):
-            linhas.append("      (trecho não encontrado no texto da matrícula)")
-        if onus.cancelado:
-            if onus.trecho_cancelamento:
-                linhas.append(f'      cancelamento: "{escape(onus.trecho_cancelamento)}"')
-            if not cancelamento_confere(onus, texto):
-                linhas.append("      (cancelamento não encontrado no texto da matrícula)")
-    certidao = analise.data_certidao
+        if onus.cancelado and onus.trecho_cancelamento:
+            linhas.append(f'      cancelamento: "{escape(onus.trecho_cancelamento)}"')
+        problema = problema_do_onus(onus, texto)
+        if problema is not None:
+            linhas.append(f"      ({escape(problema)})")
     fracao = f"  Fração ideal: {_sim_nao(analise.fracao_ideal, 'não informada')}"
     if analise.fracao_ideal is not None:
         if analise.trecho_fracao is None or not trecho_confere(analise.trecho_fracao, texto):
             fracao += " (trecho não encontrado no texto da matrícula)"
         else:
             fracao += f' · trecho: "{escape(analise.trecho_fracao)}"'
-    linhas += [
-        fracao,
-        "  Data da certidão: "
-        + (certidao.strftime("%d/%m/%Y") if certidao is not None else "não encontrada"),
-    ]
+    linhas += [fracao, _linha_da_certidao(analise, registro.texto or "")]
     return linhas
 
 
@@ -1102,17 +1114,32 @@ def _linhas_do_edital(registro: RegistroAnalise, analise: AnaliseEdital) -> list
     if analise.ocupacao is None:
         return ["  Ocupação: o edital não fala nisso (segundo o modelo)"]
     linhas = [f"  Ocupação: {ROTULO_OCUPACAO[analise.ocupacao]}"]
-    texto = registro.texto or ""
     if analise.trecho:
         linhas.append(f'    trecho: "{escape(analise.trecho)}"')
-    if analise.trecho is None or not trecho_confere(analise.trecho, texto):
-        linhas.append("    (trecho não encontrado no texto do edital)")
-    elif not numero_perto_do_trecho(analise.trecho, texto, registro.numero):
-        linhas.append("    (não deu para ligar o trecho a este imóvel)")
+    problema = problema_do_edital(analise, registro.texto or "", registro.numero)
+    if problema is not None:
+        linhas.append(f"    ({escape(problema)})")
     return linhas
 
 
-def _linhas_da_analise(tipo: TipoDocumento, analises: list[RegistroAnalise]) -> list[str]:
+LEITURA_ANTIGA = " (leitura antiga: não vale mais)"
+
+
+def _detalhes_da_leitura(registro: RegistroAnalise) -> str:
+    analise = registro.analise
+    versao = analise.versao_prompt if analise is not None else None
+    prompt = f"prompt {escape(versao)}" if versao else "prompt não registrado"
+    detalhes = [f"Modelo: {escape(registro.modelo)}", prompt, _segundos(registro.duracao_ms)]
+    if registro.confianca_ocr is not None:
+        detalhes.append(f"confiança do OCR {registro.confianca_ocr:.0f}%")
+    if analise is not None and analise.anonimizado:
+        detalhes.append("texto anonimizado")
+    return f"  {' · '.join(detalhes)}"
+
+
+def _linhas_da_analise(
+    tipo: TipoDocumento, analises: list[RegistroAnalise], documentos_que_valem: set[int]
+) -> list[str]:
     rotulo = ROTULO_DOCUMENTO[tipo].capitalize()
     do_tipo = [a for a in analises if a.tipo is tipo]
     if not do_tipo:
@@ -1127,15 +1154,14 @@ def _linhas_da_analise(tipo: TipoDocumento, analises: list[RegistroAnalise]) -> 
     boa = next((a for a in do_tipo if a.ok), None)
     if boa is None:
         return linhas
-    detalhes = [f"Modelo: {escape(boa.modelo)}", _segundos(boa.duracao_ms)]
-    if boa.confianca_ocr is not None:
-        detalhes.append(f"confiança do OCR {boa.confianca_ocr:.0f}%")
+    # Leitura de uma matrícula que já foi baixada de novo, ou de um edital que não é o vigente.
+    antiga = "" if boa.documento_id in documentos_que_valem else LEITURA_ANTIGA
     if tipo is TipoDocumento.EDITAL:
         nome = f"Edital {escape(boa.codigo)}" if boa.codigo else "Edital"
-        linhas.append(f"{nome}, lido por IA em {formatar_horario(boa.criada_em)}")
+        linhas.append(f"{nome}, lido por IA em {formatar_horario(boa.criada_em)}{antiga}")
     else:
-        linhas.append(f"{rotulo}, lida por IA em {formatar_horario(boa.criada_em)}")
-    linhas.append(f"  {' · '.join(detalhes)}")
+        linhas.append(f"{rotulo}, lida por IA em {formatar_horario(boa.criada_em)}{antiga}")
+    linhas.append(_detalhes_da_leitura(boa))
     if isinstance(boa.analise, AnaliseMatricula):
         linhas += _linhas_da_matricula(boa, boa.analise)
     elif isinstance(boa.analise, AnaliseEdital):
@@ -1152,10 +1178,11 @@ def ia_ver(numero: Annotated[str, typer.Argument(help="Número do imóvel.")]) -
             if not imovel_existe(sessao, numero):
                 raise _falhar(f"Imóvel {numero} não encontrado no banco.")
             analises = analises_do_imovel(sessao, numero)
+            valem = documentos_que_valem(sessao, numero)
     console = Console(soft_wrap=True)
     console.print(f"Leitura por IA do imóvel {escape(numero)}")
     for tipo in TipoDocumento:
-        for linha in _linhas_da_analise(tipo, analises):
+        for linha in _linhas_da_analise(tipo, analises, valem):
             console.print(linha)
     console.print(LEMBRETE_IA)
     console.print(AVISO_ESTUDO)

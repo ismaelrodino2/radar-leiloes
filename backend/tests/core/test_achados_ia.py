@@ -1,7 +1,15 @@
+from datetime import date
+
 import pytest
 
 from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra
-from radar.core.achados_ia import achados_da_matricula, achados_do_edital, trecho_confere
+from radar.core.achados_ia import (
+    achados_da_matricula,
+    achados_do_edital,
+    data_certidao_conferida,
+    data_confere,
+    trecho_confere,
+)
 from radar.core.analise import AnaliseEdital, AnaliseMatricula, Onus, TipoOnus
 from radar.core.anotacoes import Ocupacao
 from radar.core.regras import Regra
@@ -12,9 +20,11 @@ from tests.ia_exemplos import (
     MATRICULA_COM_PENHORA,
     MATRICULA_FRACAO_IDEAL,
     MATRICULA_PENHORA_CANCELADA,
+    MATRICULA_PENHORA_COM_CNPJ,
     TRECHO_FRACAO,
     TRECHO_IMOVEL_INTEIRO,
     TRECHO_PENHORA,
+    TRECHO_PENHORA_ANONIMIZADO,
 )
 
 NUMERO = "1000000000001"
@@ -347,3 +357,74 @@ def test_edital_desocupado_aceita_vago_e_livre(trecho: str) -> None:
     texto = f"Imóvel nº 1000000000001: {trecho}, conforme vistoria."
     [achado] = achados_do_edital(AnaliseEdital(Ocupacao.DESOCUPADO, trecho, "dublê"), texto, NUMERO)
     assert achado.resultado == ResultadoRegra.PASSOU
+
+
+@pytest.mark.parametrize(
+    ("data", "texto"),
+    [
+        (date(2026, 8, 28), "emitida em 28/08/2026."),
+        (date(2026, 8, 28), "emitida em 28/8/2026."),
+        (date(2026, 8, 28), "emitida em 28.08.2026."),
+        (date(2026, 8, 28), "emitida em 28 de agosto de 2026."),
+        (date(2026, 8, 28), "EMITIDA EM 28 DE AGOSTO DE 2026."),
+        (date(2025, 2, 3), "emitida em 03/02/2025."),
+        (date(2025, 2, 3), "emitida em 3/2/2025."),
+        (date(2025, 2, 3), "emitida em 3 de fevereiro de 2025."),
+        (date(2024, 3, 1), "emitida em 1º de março de 2024."),
+        (date(2024, 3, 1), "emitida em 01 de marco\nde 2024."),
+    ],
+)
+def test_data_confere_nas_formas_comuns(data: date, texto: str) -> None:
+    assert data_confere(data, texto)
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "emitida em 28/08/2025.",
+        "emitida em 08/28/2026.",
+        "emitida em 128/08/2026.",
+        "emitida em 28/08/20261.",
+        "emitida em 28 de julho de 2026.",
+        "sem data nenhuma",
+    ],
+)
+def test_data_que_nao_esta_no_texto_nao_confere(texto: str) -> None:
+    assert not data_confere(date(2026, 8, 28), texto)
+
+
+def test_data_da_certidao_so_vale_se_aparece_no_texto() -> None:
+    analise = AnaliseMatricula((), None, date(2026, 8, 28), "dublê")
+    assert data_certidao_conferida(analise, MATRICULA_COM_PENHORA) is None
+    texto = MATRICULA_COM_PENHORA + "\nCERTIDÃO emitida em 28/08/2026.\n"
+    assert data_certidao_conferida(analise, texto) == date(2026, 8, 28)
+    assert data_certidao_conferida(_analise(), texto) is None
+
+
+def test_analise_anonimizada_confere_trecho_contra_o_texto_anonimizado() -> None:
+    onus = Onus(TipoOnus.PENHORA, "R-7", False, TRECHO_PENHORA_ANONIMIZADO)
+    externa = AnaliseMatricula((onus,), None, None, "anthropic:x", anonimizado=True)
+    achados, _ = achados_da_matricula(externa, MATRICULA_PENHORA_COM_CNPJ)
+    assert achados[0].resultado == ResultadoRegra.ACHOU
+    # Uma leitura local cita o texto original: o rótulo não existe nele.
+    local = AnaliseMatricula((onus,), None, None, "ollama:x")
+    achados, _ = achados_da_matricula(local, MATRICULA_PENHORA_COM_CNPJ)
+    assert achados[0].resultado == ResultadoRegra.NAO_VERIFICADO
+
+
+def test_data_da_analise_anonimizada_confere_no_texto_anonimizado() -> None:
+    texto = "Proprietário: FULANO DE TAL. CERTIDÃO emitida em 28/08/2026."
+    analise = AnaliseMatricula((), None, date(2026, 8, 28), "anthropic:x", anonimizado=True)
+    assert data_certidao_conferida(analise, texto) == date(2026, 8, 28)
+
+
+def test_edital_anonimizado_confere_contra_o_texto_anonimizado() -> None:
+    texto = (
+        "Imóvel nº 1000000000001, de propriedade de quem consta no CNPJ 11.111.111/0001-11, "
+        "encontra-se ocupado por terceiros."
+    )
+    trecho = "CNPJ [CNPJ], encontra-se ocupado por terceiros"
+    externa = AnaliseEdital(Ocupacao.OCUPADO, trecho, "anthropic:x", anonimizado=True)
+    assert achados_do_edital(externa, texto, NUMERO)[0].resultado == ResultadoRegra.ACHOU
+    local = AnaliseEdital(Ocupacao.OCUPADO, trecho, "ollama:x")
+    assert achados_do_edital(local, texto, NUMERO)[0].resultado == ResultadoRegra.NAO_VERIFICADO

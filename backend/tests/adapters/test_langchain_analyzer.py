@@ -8,7 +8,9 @@ from langchain_core.exceptions import OutputParserException
 from radar.adapters.ambiente import Ambiente
 from radar.adapters.ia import langchain_analyzer
 from radar.adapters.ia.langchain_analyzer import LangChainAnalyzer, separar_modelo
+from radar.adapters.ia.prompts import VERSAO_PROMPT
 from radar.core.analise import AnaliseFalhou, AnaliseMatricula, Onus, TipoOnus
+from radar.core.anonimizar import anonimizar
 from radar.core.anotacoes import Ocupacao
 from tests.ia_exemplos import EDITAL_OCUPADO, MATRICULA_COM_PENHORA
 
@@ -66,7 +68,28 @@ def test_converte_para_o_core() -> None:
         False,
         date(2026, 8, 28),
         "ollama:qwen3:8b",
+        anonimizado=False,
+        versao_prompt=VERSAO_PROMPT,
+        tamanho_texto=len(MATRICULA_COM_PENHORA),
     )
+
+
+def test_externo_registra_que_anonimizou_e_o_tamanho_enviado() -> None:
+    falso = ModeloFalso(RESPOSTA)
+    analisador = _analisador(falso, "anthropic:claude-haiku-5-5", True)
+    a = analisador.analisar_matricula(MATRICULA_COM_PENHORA)
+    assert a.anonimizado is True and a.versao_prompt == VERSAO_PROMPT
+    assert a.tamanho_texto == len(anonimizar(MATRICULA_COM_PENHORA).texto)
+    edital = ModeloFalso({"ocupacao": None, "trecho": None})
+    e = _analisador(edital, "anthropic:claude-haiku-5-5", True).analisar_edital(
+        EDITAL_OCUPADO, NUMERO, ENDERECO
+    )
+    assert e.anonimizado is True and e.versao_prompt == VERSAO_PROMPT
+    assert e.tamanho_texto == len(EDITAL_OCUPADO)
+    local = _analisador(ModeloFalso({"ocupacao": None, "trecho": None})).analisar_edital(
+        EDITAL_OCUPADO, NUMERO, ENDERECO
+    )
+    assert local.anonimizado is False
 
 
 def test_ollama_recebe_texto_completo() -> None:

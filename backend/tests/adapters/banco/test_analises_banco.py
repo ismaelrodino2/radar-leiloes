@@ -4,6 +4,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from radar.adapters.banco.modelos import AnaliseModelo
 from radar.adapters.banco.repositorio import (
     analises_do_imovel,
     gravar_analise,
@@ -148,8 +149,18 @@ def test_todos_os_campos_da_analise_sobrevivem_ao_banco(fabrica: sessionmaker[Se
         date(2026, 8, 28),
         "ollama:qwen3:8b",
         "detém a fração ideal de 50% do imóvel",
+        anonimizado=True,
+        versao_prompt="2026-12-13",
+        tamanho_texto=1234,
     )
-    edital = AnaliseEdital(Ocupacao.DESOCUPADO, "encontra-se desocupado", "ollama:qwen3:8b")
+    edital = AnaliseEdital(
+        Ocupacao.DESOCUPADO,
+        "encontra-se desocupado",
+        "ollama:qwen3:8b",
+        anonimizado=True,
+        versao_prompt="2026-12-13",
+        tamanho_texto=567,
+    )
     with fabrica.begin() as s:
         doc_m = _documento(s, TipoDocumento.MATRICULA, MATRICULA_COM_PENHORA)
         doc_e = _documento(s, TipoDocumento.EDITAL, EDITAL_OCUPADO, codigo="EL00000000CPAEX")
@@ -164,3 +175,21 @@ def test_todos_os_campos_da_analise_sobrevivem_ao_banco(fabrica: sessionmaker[Se
         TipoDocumento.MATRICULA: matricula,
         TipoDocumento.EDITAL: edital,
     }
+
+
+def test_analise_gravada_sem_as_chaves_novas_volta_com_os_padroes(
+    fabrica: sessionmaker[Session],
+) -> None:
+    _gravar(fabrica, "a", T1, [imovel()])
+    matricula = AnaliseMatricula((), False, None, "ollama:qwen3:8b", anonimizado=True)
+    with fabrica.begin() as s:
+        doc = _documento(s, TipoDocumento.MATRICULA, MATRICULA_COM_PENHORA)
+        id_analise = gravar_analise(s, _registro(doc, TipoDocumento.MATRICULA, analise=matricula))
+        modelo = s.get(AnaliseModelo, id_analise)
+        assert modelo is not None and modelo.resultado is not None
+        novas = ("anonimizado", "versao_prompt", "tamanho_texto")
+        assert all(chave in modelo.resultado for chave in novas)
+        modelo.resultado = {k: v for k, v in modelo.resultado.items() if k not in novas}
+    with fabrica() as s:
+        lida = ultimas_analises(s)[NUMERO][TipoDocumento.MATRICULA].analise
+    assert lida == AnaliseMatricula((), False, None, "ollama:qwen3:8b")

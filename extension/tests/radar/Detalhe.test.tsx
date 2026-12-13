@@ -64,9 +64,17 @@ describe("Detalhe", () => {
   it("mostra a fonte da IA e a data da certidão", async () => {
     render(<Detalhe numero="1" api={apiFalsa({ detalhe: DETALHE_COM_IA })} />)
     expect(await screen.findByText(/matrícula, lida por IA/)).toBeInTheDocument()
-    expect(screen.getByText(/certidão de 28\/08\/2026/)).toBeInTheDocument()
-    expect(screen.getByText(/confira no PDF/)).toBeInTheDocument()
+    expect(screen.getByText(/certidão de 28\/08\/2026 — confira no PDF/)).toBeInTheDocument()
     expect(screen.getByText(/ollama:qwen3:8b/)).toBeInTheDocument()
+  })
+
+  it("sem data conferida no texto, a página não mostra data da certidão", async () => {
+    const detalhe = { ...DETALHE_COM_IA, matricula: { ...DETALHE_COM_IA.matricula, data_certidao: null } }
+    render(<Detalhe numero="1" api={apiFalsa({ detalhe })} />)
+    expect(
+      await screen.findByText(/data da certidão não encontrada no texto — confira no PDF/),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/certidão de/)).not.toBeInTheDocument()
   })
 
   it("página sem gravame e matrícula lida por IA com penhora aparecem lado a lado", async () => {

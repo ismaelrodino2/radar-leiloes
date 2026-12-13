@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 from urllib.parse import urlsplit
@@ -8,7 +9,7 @@ from langchain.chat_models import init_chat_model
 from langchain_core.exceptions import OutputParserException
 from pydantic import BaseModel, ValidationError
 
-from radar.adapters.ia.prompts import PROMPT_EDITAL, PROMPT_MATRICULA
+from radar.adapters.ia.prompts import PROMPT_EDITAL, PROMPT_MATRICULA, VERSAO_PROMPT
 from radar.core.analise import (
     AnaliseEdital,
     AnaliseFalhou,
@@ -42,6 +43,14 @@ class _EsquemaMatricula(BaseModel):
 class _EsquemaEdital(BaseModel):
     ocupacao: Ocupacao | None = None
     trecho: str | None = None
+
+
+@dataclass(frozen=True)
+class _TextoEnviado:
+    """O que o modelo recebeu: se o texto foi anonimizado e quantos caracteres tinha."""
+
+    anonimizado: bool
+    tamanho: int
 
 
 def separar_modelo(texto: str) -> tuple[str, str]:
@@ -99,7 +108,7 @@ class LangChainAnalyzer:
         self._criar_modelo = criar_modelo or _criar_modelo_padrao(ollama_url, ollama_num_ctx)
 
     def analisar_matricula(self, texto: str) -> AnaliseMatricula:
-        resposta = self._invocar(PROMPT_MATRICULA, texto, _EsquemaMatricula)
+        resposta, enviado = self._invocar(PROMPT_MATRICULA, texto, _EsquemaMatricula)
         return AnaliseMatricula(
             onus=tuple(
                 Onus(o.tipo, o.ato, o.cancelado, o.trecho, o.trecho_cancelamento)
@@ -109,12 +118,22 @@ class LangChainAnalyzer:
             data_certidao=resposta.data_certidao,
             modelo=self._modelo,
             trecho_fracao=resposta.trecho_fracao,
+            anonimizado=enviado.anonimizado,
+            versao_prompt=VERSAO_PROMPT,
+            tamanho_texto=enviado.tamanho,
         )
 
     def analisar_edital(self, texto: str, numero: str, endereco: str) -> AnaliseEdital:
         prompt = PROMPT_EDITAL.format(numero=numero, endereco=endereco)
-        resposta = self._invocar(prompt, texto, _EsquemaEdital)
-        return AnaliseEdital(resposta.ocupacao, resposta.trecho, self._modelo)
+        resposta, enviado = self._invocar(prompt, texto, _EsquemaEdital)
+        return AnaliseEdital(
+            resposta.ocupacao,
+            resposta.trecho,
+            self._modelo,
+            anonimizado=enviado.anonimizado,
+            versao_prompt=VERSAO_PROMPT,
+            tamanho_texto=enviado.tamanho,
+        )
 
     @property
     def modelo(self) -> str:
@@ -139,10 +158,13 @@ class LangChainAnalyzer:
             )
         return provedor, nome, externo
 
-    def _invocar[T: BaseModel](self, prompt: str, texto: str, esquema: type[T]) -> T:
+    def _invocar[T: BaseModel](
+        self, prompt: str, texto: str, esquema: type[T]
+    ) -> tuple[T, _TextoEnviado]:
         provedor, nome, externo = self._destino()
         if externo:
             texto = anonimizar(texto).texto
+        enviado = _TextoEnviado(anonimizado=externo, tamanho=len(texto))
         try:
             modelo = self._criar_modelo(provedor, nome).with_structured_output(esquema)
             resposta = modelo.invoke([("system", prompt), ("human", texto)])
@@ -156,4 +178,4 @@ class LangChainAnalyzer:
             raise AnaliseFalhou(f"falha ao consultar o modelo: {_resumo_do_erro(erro)}") from erro
         if not isinstance(resposta, esquema):
             raise AnaliseFalhou("resposta do modelo fora do formato esperado")
-        return resposta
+        return resposta, enviado
