@@ -20,6 +20,8 @@ Para o usuário, aparecem duas coisas:
 - **O e-mail diário**, com o resumo do que mudou desde o último envio e o link de cada imóvel.
 - **A página do Radar**, aberta pela extensão. Ela tem uma lista em abas por estado (cabe no caixa, verificado pelo radar, red flag, fora do funil, saiu da lista), com preço, caixa necessário, sobra e motivo em cada linha, e uma tela de detalhe com o caixa decomposto, as red flags em vermelho, as regras conferidas, o histórico de preço e as anotações do usuário. Há também uma tela de configurações, com perfis (conservador, equilibrado, agressivo) e chaves para ligar e desligar cada regra.
 
+Há ainda a **nota de localização**, para não perder tempo com imóvel em lugar ruim. Ela sai só de mapas públicos (OpenStreetMap, Censo 2022 do IBGE e a mancha da enchente de maio de 2024 da UFRGS), sem IA e sem lista pronta de "bairros ruins": comércio a até 1 km, renda do setor comparada com a da cidade, distância da favela ou comunidade urbana mais próxima, se alagou em 2024, se o setor é rural e se a cidade é procurada. Cada sinal aparece com o número medido e quanto somou ou tirou, e os limites foram calibrados com lugares que o autor conhece. Mapas: © colaboradores do OpenStreetMap (ODbL); IBGE, Censo 2022; IPH/UFRGS (CC BY 4.0).
+
 Uma imagem da página do Radar ainda não está no repositório: ela mostraria dados reais, e este repositório é público.
 
 ## 3. Arquitetura
@@ -61,6 +63,7 @@ A extensão é fina: só leva o texto da página ao servidor. Quem decide o que 
 - **Local primeiro, API só quando a confiança é baixa.** A leitura começa num modelo local (Ollama, só CPU, devagar mas sem custo e sem o texto sair da máquina). Se a nota fica abaixo do limiar, ou se o modelo local falha, e o usuário liberou o uso externo, um fluxo LangGraph chama um modelo mais forte uma única vez e fica com a análise de nota maior. Sem a liberação, fica a leitura local com a nota registrada e a tela avisa "confira no PDF".
 - **Anonimização antes de sair da máquina.** Um modelo externo só é aceito com `RADAR_IA_PERMITE_EXTERNO=true`, e o texto vai anonimizado (CPF, CNPJ, RG, nomes depois de marcadores conhecidos e qualquer sequência longa de dígitos viram rótulos; uma última checagem, independente da anonimização, segura o envio se ainda sobrar algo com cara de CPF ou CNPJ). Um nome solto, sem marcador, pode escapar; por isso é opt-in.
 - **LangSmith só para a avaliação opcional.** O tracing automático é recusado (manda prompts para fora). O único uso permitido é `ia avaliar --langsmith`, que envia um dataset anonimizado e as métricas, e recusa o envio de qualquer documento em que ainda caiba um padrão de CPF ou CNPJ.
+- **Mapas no PostGIS, conversão em container.** As consultas de distância e de "ponto dentro de polígono" rodam no banco, e o GDAL roda num container: nenhuma biblioteca de geometria com DLL própria no Windows. A distância é em linha reta (1 km para o comércio), e o `core` só recebe números, então um motor de rotas pode entrar depois sem mexer na nota.
 - **TDD e arquitetura em camadas.** Primeiro o teste, visto falhando; os testes nunca chamam modelo nem Tesseract de verdade e usam textos sintéticos escritos à mão.
 - **CI e pre-commit.** Há workflows do GitHub Actions para o backend (ruff, format, mypy e pytest com Postgres) e para a extensão, e um `pre-commit` com ruff.
 
