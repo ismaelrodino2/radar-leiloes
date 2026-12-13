@@ -15,6 +15,7 @@ from radar.core.estado import EstadoImovel
 from radar.core.formato import formatar_reais
 from radar.core.historico import QuedaPreco, RegistroHistorico
 from radar.core.imovel import Modalidade
+from radar.core.localizacao import ATRIBUICAO_MAPAS, AvaliacaoLocalizacao, aviso_calibracao
 from radar.core.notificacao import Mensagem
 from radar.core.pendencias import motivos_de_interesse
 from radar.core.regras import Regra
@@ -45,6 +46,8 @@ class ItemResumo:
     caixa_necessario: Decimal
     motivo: str
     link: str
+    # "localização: nota −3, fraca (...)"; vazio sem nota (sem medição ou endereço não achado).
+    localizacao: str = ""
 
 
 @dataclass(frozen=True)
@@ -125,6 +128,24 @@ def _quedas_na_janela(
     return textos
 
 
+def linha_localizacao(avaliacao: AvaliacaoLocalizacao | None) -> str:
+    """A nota do imóvel para o e-mail; vazio sem nota (seria a mesma frase em todo imóvel)."""
+    if avaliacao is None or avaliacao.nota is None:
+        return ""
+    nota = avaliacao.nota
+    sinal = "+" if nota > 0 else "\u2212" if nota < 0 else ""
+    partes = [f"localização: nota {sinal}{abs(nota)}"]
+    if avaliacao.parcial:
+        partes.append("parcial")
+    if avaliacao.fraca:
+        partes.append("fraca")
+    linha = ", ".join(partes)
+    aviso = aviso_calibracao(avaliacao)
+    if aviso is not None:
+        linha += " (provisória, ainda não calibrada)"
+    return linha
+
+
 def _item(avaliado: ImovelAvaliado, motivo: str) -> ItemResumo:
     imovel = avaliado.resultado.imovel
     sfi = imovel.modalidade is Modalidade.LEILAO_SFI
@@ -137,6 +158,7 @@ def _item(avaliado: ImovelAvaliado, motivo: str) -> ItemResumo:
         caixa_necessario=avaliado.resultado.caixa.total,
         motivo=motivo,
         link=imovel.link,
+        localizacao=linha_localizacao(avaliado.resultado.localizacao),
     )
 
 
@@ -297,6 +319,8 @@ def _linhas_do_item(item: ItemResumo) -> list[str]:
     ]
     if item.motivo:
         linhas.append(item.motivo)
+    if item.localizacao:
+        linhas.append(item.localizacao)
     linhas.append(item.link)
     return linhas
 
@@ -323,6 +347,8 @@ def _texto_das_secoes(secoes: list[tuple[str, tuple[ItemResumo, ...]]]) -> list[
 
 def _html_do_item(item: ItemResumo) -> str:
     motivo = f"<br>{escape(item.motivo)}" if item.motivo else ""
+    if item.localizacao:
+        motivo += f"<br>{escape(item.localizacao)}"
     return (
         f"<li><strong>{escape(item.numero)}</strong> · {escape(item.cidade)}, "
         f"{escape(item.bairro)}<br>{escape(item.rotulo_preco)} {formatar_reais(item.preco)} · "
@@ -349,21 +375,26 @@ def _montar(
     topo_html: list[str],
     saude: SaudeRadar,
     link_radar: str | None,
+    itens: Sequence[ItemResumo] = (),
 ) -> Mensagem:
+    """O e-mail; com alguma nota de localização à mostra, o rodapé leva a atribuição dos mapas."""
     falhou = saude.alerta
+    rodape = [AVISO_TRIAGEM, AVISO_DESCONTO]
+    if any(i.localizacao for i in itens):
+        rodape.append(ATRIBUICAO_MAPAS)
     texto_radar = f"Abrir o Radar: {link_radar}" if link_radar else SEM_LINK_DO_RADAR
     html_radar = _link_html(link_radar) if link_radar else escape(SEM_LINK_DO_RADAR)
     # Coleta que falhou ou atrasou vai para o topo, em destaque: mostra que o radar parou.
     texto = [saude.texto, "", *topo_texto] if falhou else list(topo_texto)
     texto += [texto_radar, ""] + ([] if falhou else [saude.texto, ""])
-    texto += [AVISO_TRIAGEM, AVISO_DESCONTO]
+    texto += rodape
     aviso = f'<p><strong style="color:#b91c1c">{escape(saude.texto)}</strong></p>'
     html = [
         *([aviso] if falhou else []),
         *topo_html,
         f"<p>{html_radar}</p>",
         *([] if falhou else [f"<p>{escape(saude.texto)}</p>"]),
-        f"<p><small>{escape(AVISO_TRIAGEM)}<br>{escape(AVISO_DESCONTO)}</small></p>",
+        f"<p><small>{'<br>'.join(escape(linha) for linha in rodape)}</small></p>",
     ]
     return Mensagem(
         assunto, "\n".join(texto) + "\n", "<html><body>" + "".join(html) + "</body></html>"
@@ -371,14 +402,15 @@ def _montar(
 
 
 def renderizar_resumo(resumo: ResumoDiario, link_radar: str | None) -> Mensagem:
+    secoes = _secoes(resumo)
     if resumo.vazio:
         linha = f"Nada mudou desde {_horario(resumo.desde)}."
         topo_texto, topo_html = [linha, ""], [f"<p>{escape(linha)}</p>"]
     else:
-        secoes = _secoes(resumo)
         topo_texto = _texto_das_secoes(secoes)
         topo_html = _html_das_secoes(secoes)
-    return _montar(_assunto(resumo), topo_texto, topo_html, resumo.saude, link_radar)
+    itens = [item for _, do_titulo in secoes for item in do_titulo]
+    return _montar(_assunto(resumo), topo_texto, topo_html, resumo.saude, link_radar, itens)
 
 
 def renderizar_verificacao(
@@ -399,7 +431,7 @@ def renderizar_verificacao(
             ["Nenhum imóvel na verificação.", ""],
             ["<p>Nenhum imóvel na verificação.</p>"],
         )
-    return _montar(assunto, topo_texto, topo_html, saude, link_radar)
+    return _montar(assunto, topo_texto, topo_html, saude, link_radar, itens)
 
 
 def ultima_rodada(
