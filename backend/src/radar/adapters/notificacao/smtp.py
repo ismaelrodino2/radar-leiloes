@@ -1,4 +1,5 @@
 import smtplib
+import ssl
 from email.message import EmailMessage
 from typing import Any
 
@@ -44,17 +45,22 @@ class NotificadorSmtp:
 
     def enviar(self, mensagem: Mensagem) -> None:
         email = montar_email(mensagem, self._remetente, self._destinatario)
+        # Contexto padrão: confere o certificado e o nome do servidor.
+        contexto = ssl.create_default_context()
         try:
             if self._porta == PORTA_SSL:
-                with self._fabrica_smtp_ssl(self._host, self._porta, timeout=TIMEOUT_SEGUNDOS) as s:
+                with self._fabrica_smtp_ssl(
+                    self._host, self._porta, timeout=TIMEOUT_SEGUNDOS, context=contexto
+                ) as s:
                     s.login(self._usuario, self._senha.get_secret_value())
                     s.send_message(email)
             else:
                 with self._fabrica_smtp(self._host, self._porta, timeout=TIMEOUT_SEGUNDOS) as s:
-                    s.starttls()
+                    s.starttls(context=contexto)
                     s.login(self._usuario, self._senha.get_secret_value())
                     s.send_message(email)
-        except (smtplib.SMTPException, OSError) as erro:
+        # ValueError inclui UnicodeError (senha ou endereço com acento, por exemplo).
+        except (smtplib.SMTPException, OSError, ValueError) as erro:
             # Só o tipo e o código: o texto do servidor ou do sistema pode citar a senha.
             codigo = getattr(erro, "smtp_code", None)
             detalhe = f" (código {codigo})" if codigo is not None else ""
