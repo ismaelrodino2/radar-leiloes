@@ -187,4 +187,26 @@ describe("Configuracoes", () => {
     expect(screen.queryByText(/ponto para os centavos/)).toBeNull()
     expect(screen.getByText(/2\.5 para 2,5%/)).toBeInTheDocument()
   })
+
+  it("o mesmo erro do salvar e da simulação aparece uma vez só", async () => {
+    const erro = { campo: "preferencias.percentual_financiado", mensagem: "deve ser no máximo 100" }
+    const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 3, total: 10 }, erroSalvar: erro })
+    api.simular.mockRejectedValue(new ErroApi("o servidor respondeu com erro 422", 422, [erro]))
+    render(<Configuracoes api={api} esperaMs={0} />)
+    expect(await screen.findByText("deve ser no máximo 100")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+    await vi.waitFor(() => expect(api.salvarConfiguracao).toHaveBeenCalled())
+    expect(screen.getAllByText("deve ser no máximo 100")).toHaveLength(1)
+    expect(screen.getByLabelText("Percentual financiado")).toHaveAccessibleDescription("deve ser no máximo 100")
+  })
+
+  it("avisa que aplicar um perfil grava na hora e troca a folga e a área pelas salvas", async () => {
+    const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 3, total: 10 } })
+    render(<Configuracoes api={api} esperaMs={0} />)
+    expect(
+      await screen.findByText(
+        "Aplicar um perfil grava na hora e troca regras, folga e área: o que você mudou nelas e não salvou se perde.",
+      ),
+    ).toBeInTheDocument()
+  })
 })

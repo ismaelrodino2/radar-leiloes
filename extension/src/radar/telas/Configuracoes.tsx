@@ -192,7 +192,8 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
 
   // Erro da página vale sobre o do servidor no mesmo campo (o do servidor é de um conteúdo antigo).
   const locais = new Set(errosLocais.map((e) => e.campo))
-  const doServidor = [...errosSalvar, ...errosSimulacao].filter((e) => !locais.has(e.campo))
+  // Depois de "Salvar", valem os erros dele; senão, os da simulação (os dois juntos repetiriam).
+  const doServidor = (errosSalvar.length ? errosSalvar : errosSimulacao).filter((e) => !locais.has(e.campo))
   const erros = [...errosLocais, ...doServidor]
   const geral = errosSemCampo(erros, CAMINHOS)
 
@@ -344,6 +345,9 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
             ))}
             {form.regras.alterado && <span className="text-sm text-muted-foreground">(perfil alterado por você)</span>}
           </div>
+          <p className="text-xs text-muted-foreground">
+            Aplicar um perfil grava na hora e troca regras, folga e área: o que você mudou nelas e não salvou se perde.
+          </p>
           <div className="grid gap-2 sm:grid-cols-2">
             {REGRAS_EM_ORDEM.map((r) => (
               <div key={r} className="flex items-center gap-2">

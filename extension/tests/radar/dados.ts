@@ -36,7 +36,7 @@ export const DETALHE: DetalheImovel = {
   ...ITEM,
   estado: "verificado",
   caixa: [
-    { parcela: "Entrada", valor: "30000.00", origem: "dado do imóvel" },
+    { parcela: "Entrada", valor: "30000.00", origem: "CSV + preferência" },
     { parcela: "ITBI", valor: "4500.00", origem: "parâmetro seu" },
     { parcela: "Registro", valor: "1500.00", origem: "parâmetro seu" },
     { parcela: "Comissão do leiloeiro", valor: "0.00", origem: "parâmetro seu" },
@@ -83,6 +83,7 @@ export const DETALHE: DetalheImovel = {
     },
   ],
   valor_mercado: null,
+  pode_verificar: true,
 }
 
 export const CONFIG: Configuracao = {

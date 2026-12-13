@@ -138,6 +138,8 @@ class DetalheImovelSaida(ImovelSaida):
     matricula: MatriculaSaida
     anotacoes: list[AnotacaoSaida]
     valor_mercado: str | None
+    # A extensão visitaria o imóvel se pedisse "verificar de novo" (mesma regra da fila).
+    pode_verificar: bool
 
 
 FUSO_LOCAL = ZoneInfo("America/Sao_Paulo")

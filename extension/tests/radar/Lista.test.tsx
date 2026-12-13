@@ -92,6 +92,16 @@ describe("Lista", () => {
     expect(api.listarImoveis).toHaveBeenLastCalledWith({ estado: "red_flag", acompanhados: true })
   })
 
+  it("ao trocar de aba some a lista anterior e aparece o carregando", async () => {
+    const api = apiFalsa({ imoveis: [ITEM] })
+    render(<Lista api={api} />)
+    await screen.findByText("PORTO ALEGRE")
+    api.listarImoveis.mockImplementationOnce(() => new Promise(() => {}))
+    await userEvent.click(screen.getByRole("tab", { name: "Red flag" }))
+    expect(screen.getByText("Carregando...")).toBeInTheDocument()
+    expect(screen.queryByText("PORTO ALEGRE")).toBeNull()
+  })
+
   it("clicar na linha abre o detalhe", async () => {
     const abrir = vi.fn()
     render(<Lista api={apiFalsa({ imoveis: [ITEM] })} abrir={abrir} />)

@@ -151,7 +151,8 @@ def test_configuracao_marca_regras_que_so_valem_para_visitados(
     _invocar_banco(url_teste, "regra", "gravame", "--desligar")
     saida = _invocar_banco(url_teste, "configuracao").output
     assert "gravame: desligada (só nos imóveis visitados)" in saida
-    assert "ocupado: ligada (ainda não avaliada)" in saida
+    assert "ocupado: ligada (só pelas suas anotações)" in saida
+    assert "ainda não avaliada" not in saida
     assert "condominio_tributos: ligada (só nos imóveis visitados)" in saida
     assert "matricula_indisponivel: ligada\n" in saida
     assert "fracao_ideal: ligada\n" in saida

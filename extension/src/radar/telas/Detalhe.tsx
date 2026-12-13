@@ -288,17 +288,19 @@ export function Detalhe({ numero, api, hoje = hojeLocal() }: Props) {
           <Button variant="outline" onClick={() => void escrever(() => api.acompanhar(numero, !d.acompanhado))}>
             {d.acompanhado ? "deixar de acompanhar" : "acompanhar"}
           </Button>
-          <Button
-            variant="outline"
-            onClick={() =>
-              void escrever(
-                () => api.reverificar(numero),
-                "Pedido registrado: a extensão visita o imóvel de novo na próxima rodada.",
-              )
-            }
-          >
-            verificar de novo
-          </Button>
+          {d.pode_verificar && (
+            <Button
+              variant="outline"
+              onClick={() =>
+                void escrever(
+                  () => api.reverificar(numero),
+                  "Pedido registrado: a extensão visita o imóvel de novo na próxima rodada.",
+                )
+              }
+            >
+              verificar de novo
+            </Button>
+          )}
         </div>
       </div>
       {aviso && <p className="text-sm">{aviso}</p>}

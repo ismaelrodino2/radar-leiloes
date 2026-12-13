@@ -70,8 +70,8 @@ DADOS_PADRAO = RAIZ_BACKEND.parent / "dados"
 
 # Ligar ou desligar estas regras só muda o estado de quem a extensão já visitou (etapa 2).
 REGRAS_SO_NOS_VISITADOS = frozenset({Regra.GRAVAME, Regra.CONDOMINIO_TRIBUTOS})
-# Nenhuma etapa verifica esta regra ainda; ligar ou desligar não muda nada.
-REGRAS_AINDA_NAO_AVALIADAS = frozenset({Regra.OCUPADO})
+# Só as suas anotações ("está ocupado"/"está desocupado") avaliam esta regra por enquanto.
+REGRAS_SO_PELAS_ANOTACOES = frozenset({Regra.OCUPADO})
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -773,8 +773,8 @@ def configuracao() -> None:
     for regra_ in Regra:
         estado = "ligada" if regra_ in r.ligadas else "desligada"
         nota = ""
-        if regra_ in REGRAS_AINDA_NAO_AVALIADAS:
-            nota = " (ainda não avaliada)"
+        if regra_ in REGRAS_SO_PELAS_ANOTACOES:
+            nota = " (só pelas suas anotações)"
         elif regra_ in REGRAS_SO_NOS_VISITADOS:
             nota = " (só nos imóveis visitados)"
         console.print(f"  {regra_.value}: {estado}{nota}")

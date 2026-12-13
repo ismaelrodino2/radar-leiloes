@@ -1,6 +1,12 @@
 from datetime import datetime, timedelta
 
 VERIFICACAO_ANTIGA = timedelta(days=30)
+PREFIXO_LINK = "https://venda-imoveis.caixa.gov.br/"
+
+
+def pode_entrar_na_fila(*, passou: bool, ativo: bool, link: str) -> bool:
+    """A extensão só visita imóvel ativo, que passa na etapa 1 e tem página na Caixa."""
+    return passou and ativo and link.startswith(PREFIXO_LINK)
 
 
 def precisa_verificar(

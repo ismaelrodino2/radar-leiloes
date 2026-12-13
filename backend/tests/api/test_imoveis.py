@@ -264,7 +264,7 @@ def test_detalhe_tem_caixa_decomposto_e_pendencias(fabrica: FabricaSessao, tmp_p
         "valor": "18750.00",
         "origem": "regra conservadora",
     } in d["caixa"]
-    assert {"parcela": "Entrada", "valor": "30000.00", "origem": "dado do imóvel"} in d["caixa"]
+    assert {"parcela": "Entrada", "valor": "30000.00", "origem": "CSV + preferência"} in d["caixa"]
     assert any(p["origem"] == "parâmetro seu" for p in d["caixa"])
     assert sum(Decimal(p["valor"]) for p in d["caixa"]) == Decimal(d["caixa_necessario"])
     assert "ocupação: confira" in d["pendencias"]
@@ -272,6 +272,7 @@ def test_detalhe_tem_caixa_decomposto_e_pendencias(fabrica: FabricaSessao, tmp_p
     assert "matrícula atualizada no cartório" in d["pendencias"]
     assert d["motivos_de_interesse"][0] == "cabe no seu caixa com sobra de R$ 700,00"
     assert d["numero"] == NUMERO and d["estado"] == "cabe_no_caixa"
+    assert d["pode_verificar"] is True
 
 
 def test_detalhe_de_quem_nao_passou_nao_tem_motivos_de_interesse(
@@ -280,6 +281,7 @@ def test_detalhe_de_quem_nao_passou_nao_tem_motivos_de_interesse(
     _preparar(fabrica, tmp_path, [LINHA_OK], caixa_disponivel=Decimal("1000"))
     d = _cliente(fabrica).get(f"/imoveis/{NUMERO}", headers=AUTH).json()
     assert d["estado"] == "fora_do_funil" and d["motivos_de_interesse"] == []
+    assert d["pode_verificar"] is False
 
 
 def test_detalhe_traz_achados_combinados_com_a_marca_de_ligada(
@@ -304,7 +306,7 @@ def test_detalhe_de_quem_saiu_da_lista(fabrica: FabricaSessao, tmp_path: Path) -
         criar_anotacao(s, NUMERO, date(2026, 12, 11), "olhei por fora", None, AGORA)
     _coletar_arquivo(fabrica, tmp_path, [LINHA_OK.replace(NUMERO, "1000000000003")], AGORA + HORA)
     d = _cliente(fabrica).get(f"/imoveis/{NUMERO}", headers=AUTH).json()
-    assert d["estado"] == "saiu_da_lista"
+    assert d["estado"] == "saiu_da_lista" and d["pode_verificar"] is False
     assert [h["evento"] for h in d["historico"]] == ["entrou", "saiu"]
     assert d["historico"][0]["preco"] == "150000.00"
     assert [a["texto"] for a in d["anotacoes"]] == ["olhei por fora"]

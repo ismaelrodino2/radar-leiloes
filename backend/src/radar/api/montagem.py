@@ -45,7 +45,8 @@ ORDEM_DOS_ESTADOS: tuple[EstadoImovel, ...] = (
     EstadoImovel.SAIU_DA_LISTA,
 )
 
-ORIGEM_DADO = "dado do imóvel"
+# A entrada sai do preço do CSV e do percentual financiado que você escolheu.
+ORIGEM_CSV_E_PREFERENCIA = "CSV + preferência"
 ORIGEM_PARAMETRO = "parâmetro seu"
 ORIGEM_REGRA = "regra conservadora"
 
@@ -102,7 +103,7 @@ def montar_item(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> ImovelSaida
 
 def parcelas(caixa: CaixaNecessario) -> list[ParcelaSaida]:
     linhas = (
-        ("Entrada", caixa.entrada, ORIGEM_DADO),
+        ("Entrada", caixa.entrada, ORIGEM_CSV_E_PREFERENCIA),
         ("ITBI", caixa.itbi, ORIGEM_PARAMETRO),
         ("Registro", caixa.registro, ORIGEM_PARAMETRO),
         ("Comissão do leiloeiro", caixa.comissao, ORIGEM_PARAMETRO),
@@ -183,6 +184,7 @@ def montar_detalhe(
         ),
         anotacoes=[_anotacao(a) for a in detalhe.anotacoes],
         valor_mercado=_texto_ou_none(item.valor_mercado),
+        pode_verificar=item.pode_verificar,
     )
 
 

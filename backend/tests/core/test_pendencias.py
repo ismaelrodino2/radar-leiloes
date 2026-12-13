@@ -27,7 +27,7 @@ def test_motivos_de_interesse() -> None:
     r = aplicar_etapa1([imovel()], preferencias(), custos(), regras())[0]
     motivos = motivos_de_interesse(r)
     assert motivos[0].startswith("cabe no seu caixa com sobra de R$ ")
-    assert "desconto de 20,00% sobre a avaliação do banco" in motivos
+    assert "desconto de 20,00% sobre a avaliação do banco; confira o valor de mercado" in motivos
     assert motivos[-1] == "aceita financiamento"
 
 
