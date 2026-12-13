@@ -643,8 +643,13 @@ def token() -> None:
 
 
 @app.command()
-def api() -> None:
-    """Sobe a API local (só em 127.0.0.1) que a extensão do Chrome consulta."""
+def api(
+    host: Annotated[
+        str,
+        typer.Option(help="Endereço de escuta. Use 0.0.0.0 só dentro do container."),
+    ] = "127.0.0.1",
+) -> None:
+    """Sobe a API local (por padrão só em 127.0.0.1) que a extensão do Chrome consulta."""
     import uvicorn
 
     from radar.api.app import criar_app
@@ -656,4 +661,4 @@ def api() -> None:
     if not ambiente.api_token:
         raise _falhar("Defina RADAR_API_TOKEN no .env (gere com `radar token`).")
     fabrica = criar_fabrica(criar_engine(ambiente.database_url))
-    uvicorn.run(criar_app(fabrica, ambiente.api_token), host="127.0.0.1", port=ambiente.api_porta)
+    uvicorn.run(criar_app(fabrica, ambiente.api_token), host=host, port=ambiente.api_porta)

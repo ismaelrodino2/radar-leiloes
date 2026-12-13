@@ -22,7 +22,8 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 - Os testes de banco precisam de `docker compose up -d` (na raiz) e de `RADAR_DATABASE_URL_TESTE` no `.env`; sem ela, são pulados.
 - `pre-commit`: ruff (`--fix`) e `ruff format` nos arquivos de `backend/` a cada commit. Instale uma vez, na raiz: `uv run --project backend python -m pre_commit install` (neste PC o `pre-commit.exe` é bloqueado, então use `python -m pre_commit`).
 - CI: `.github/workflows/backend.yml` roda ruff, format, mypy e pytest (com Postgres de serviço) a cada push e pull request.
-- TODO, porque ainda não existem: frontend/extensão (Next.js com TypeScript). Os comandos reais serão confirmados quando existirem.
+- Extensão do Chrome (rodar em `extension/`; precisa do Node.js): `npm ci`, `npm test`, `npm run typecheck`, `npm run lint` e `npm run build` (gera `dist/`, que se carrega no Chrome em modo desenvolvedor; veja `extension/README.md`). A API que ela consulta sobe com `uv run python -m radar api` (ou `docker compose --profile api up -d --build`).
+- TODO, porque ainda não existe: frontend (Next.js com TypeScript). Os comandos reais serão confirmados quando existir.
 
 ## Convenções que diferem do padrão
 
@@ -42,4 +43,5 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 - O CSV real da Caixa começa com uma linha em branco antes do título (o leitor já trata isso).
 - Baixar o CSV duas vezes seguidas, em pouco tempo, devolveu um redirecionamento HTTP 302 (provável bloqueio anti-robô). Evite downloads repetidos e, ao testar, use `--arquivo` com o arquivo já salvo.
 - O download da Caixa tem intervalo mínimo de 60 minutos entre tentativas, contando as que falharam. Para testar, use `coletar --arquivo`.
+- As abas que a extensão abre ficam num grupo aberto: abas num grupo recolhido não carregam no Chrome, então nunca recolha o grupo "Radar".
 - A DLL do psycopg é bloqueada pelo Windows neste PC, por isso o driver do banco é o pg8000.

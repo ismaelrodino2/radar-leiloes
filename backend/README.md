@@ -23,6 +23,9 @@ Sempre `uv run python -m radar ...`:
 - `funil [--arquivo CAMINHO] [--config CAMINHO]`: lista quem passa na etapa 1, com alertas e informativos. Sem `--arquivo`, lê imóveis e configuração do banco; `--config` troca só preferências e custos pelo TOML. Com `--arquivo`, não usa o banco (TOML e perfil Conservador).
 - `coletas [--limite N]`: mostra as últimas tentativas e quantos downloads dos últimos 7 dias foram bloqueados.
 - `historico NUMERO`: mostra o histórico de um imóvel (entrou, mudou, saiu, voltou).
+- `token`: gera um token aleatório para a API local; ponha em `RADAR_API_TOKEN` no `.env` e cole nas opções da extensão.
+- `api [--host ENDEREÇO]`: sobe a API local que a extensão consulta (`GET /saude`, `GET /fila`, `POST /visitas`), na porta `RADAR_API_PORTA` (padrão 8765) e só em `127.0.0.1`. Todo pedido, menos `/saude`, exige `Authorization: Bearer <token>`. Mantenha o terminal aberto enquanto a extensão trabalha.
+- `visitas [--limite N]`: lista as últimas visitas da extensão. `visitas texto ID` imprime o texto bruto de uma visita e `visitas reprocessar` reaplica o parser atual aos textos guardados.
 - `mcp`: sobe o servidor MCP, só de leitura, por stdio (veja a seção abaixo). Quem inicia é o assistente, não você.
 
 ## Servidor MCP (só leitura)
@@ -62,6 +65,17 @@ Você mesmo edita o `claude_desktop_config.json` (menu Configurações, Desenvol
 ```
 
 Reinicie o Claude Desktop depois de salvar.
+
+## API no Docker (opcional)
+
+No dia a dia, `uv run python -m radar api` basta. Se preferir a API em container, na raiz do repositório:
+
+```powershell
+docker compose --profile api up -d --build
+curl http://127.0.0.1:8765/saude
+```
+
+O container usa o `.env` (precisa de `RADAR_API_TOKEN`), fala com o banco pelo nome `banco` e publica a porta só em `127.0.0.1`. Para desligar só a API, sem derrubar o banco: `docker compose --profile api stop api` e `docker compose --profile api rm -f api`. Não use as duas formas ao mesmo tempo, porque as duas querem a porta 8765.
 
 ## Agendar a coleta
 
