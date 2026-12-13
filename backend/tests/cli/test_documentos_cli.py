@@ -5,20 +5,33 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from rich.console import Console
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import gravar_documento
 from radar.adapters.download_caixa import URL_CSV_RS, criar_cliente
-from radar.cli.main import ROTULO_INFORMATIVO, app
+from radar.cli.main import ROTULO_INFORMATIVO, _imprimir_resumo_matriculas, app
 from radar.core.achados import Informativo
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento, url_matricula
 from radar.core.edital import DadosEdital
 from radar.core.textos import LEMBRETE_CARTORIO
+from radar.servicos.documentos import ResumoDocumentos, baixar_matriculas_pendentes
 from tests.cli import _arquivos, _env, runner
 from tests.fabricas import LINHA_OK, _configurar, _preparar, montar_csv
 
 PDF = b"%PDF-1.4\nconteudo de exemplo\n%%EOF"
 NUMERO = "1000000000001"
+
+
+def _sem_dormir(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Troca a espera do serviço de matrículas por uma lista que registra as pausas."""
+    pausas: list[float] = []
+    real = baixar_matriculas_pendentes
+    monkeypatch.setattr(
+        "radar.cli.main.baixar_matriculas_pendentes",
+        lambda *a, **k: real(*a, **{**k, "dormir": pausas.append}),
+    )
+    return pausas
 
 
 def _mock(monkeypatch: pytest.MonkeyPatch, respostas: dict[str, httpx.Response]) -> list[str]:
@@ -42,7 +55,7 @@ def test_matriculas_baixa_e_resume(
     _mock(monkeypatch, {url_matricula("RS", NUMERO): httpx.Response(200, content=PDF)})
     r = runner.invoke(app, ["matriculas", "--dados-dir", str(tmp_path)], env=_env(url_teste))
     assert r.exit_code == 0, r.output
-    assert "Matrículas: 1 baixadas, 0 indisponível, 0 com erro; 0 pendentes." in r.output
+    assert "Matrículas: 1 baixada, 0 indisponíveis, 0 com erro; 0 pendentes." in r.output
     assert LEMBRETE_CARTORIO in " ".join(r.output.split())
     assert (tmp_path / "caixa" / "matriculas" / f"{NUMERO}.pdf").exists()
 
@@ -56,7 +69,7 @@ def test_matriculas_302_para_e_sai_com_codigo_1(
     )
     r = runner.invoke(app, ["matriculas", "--dados-dir", str(tmp_path)], env=_env(url_teste))
     assert r.exit_code == 1
-    assert "Matrículas: 0 baixadas, 0 indisponível, 0 com erro; 1 pendentes." in r.output
+    assert "Matrículas: 0 baixadas, 0 indisponíveis, 0 com erro; 1 pendente." in r.output
     assert "Parou: possível bloqueio anti-robô." in r.output
 
 
@@ -87,6 +100,7 @@ def test_coletar_sem_arquivo_baixa_as_matriculas(
     fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _configurar(fabrica)
+    pausas = _sem_dormir(monkeypatch)
     _mock(
         monkeypatch,
         {
@@ -96,8 +110,38 @@ def test_coletar_sem_arquivo_baixa_as_matriculas(
     )
     r = runner.invoke(app, ["coletar", "--dados-dir", str(tmp_path)], env=_env(url_teste))
     assert r.exit_code == 0, r.output
-    assert "Matrículas: 1 baixadas, 0 indisponível, 0 com erro; 0 pendentes." in r.output
+    assert "Matrículas: 1 baixada, 0 indisponíveis, 0 com erro; 0 pendentes." in r.output
     assert (tmp_path / "caixa" / "matriculas" / f"{NUMERO}.pdf").exists()
+    assert pausas == [5.0]  # espera antes do primeiro pedido, logo depois do download do CSV
+
+
+def test_matriculas_sozinho_nao_espera_antes_do_primeiro_pedido(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    pausas = _sem_dormir(monkeypatch)
+    _mock(monkeypatch, {url_matricula("RS", NUMERO): httpx.Response(200, content=PDF)})
+    r = runner.invoke(app, ["matriculas", "--dados-dir", str(tmp_path)], env=_env(url_teste))
+    assert r.exit_code == 0, r.output
+    assert pausas == []
+
+
+@pytest.mark.parametrize(
+    ("baixadas", "indisponiveis", "pendentes", "esperado"),
+    [
+        (1, 1, 1, "1 baixada, 1 indisponível, 2 com erro; 1 pendente."),
+        (3, 3, 3, "3 baixadas, 3 indisponíveis, 2 com erro; 3 pendentes."),
+        (0, 0, 0, "0 baixadas, 0 indisponíveis, 2 com erro; 0 pendentes."),
+    ],
+)
+def test_resumo_das_matriculas_concorda_no_singular_e_no_plural(
+    baixadas: int, indisponiveis: int, pendentes: int, esperado: str
+) -> None:
+    console = Console(width=200, record=True)
+    _imprimir_resumo_matriculas(
+        ResumoDocumentos(baixadas, indisponiveis, 2, pendentes, False), console
+    )
+    assert f"Matrículas: {esperado}" in console.export_text()
 
 
 SP = ZoneInfo("America/Sao_Paulo")

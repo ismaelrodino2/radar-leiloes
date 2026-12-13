@@ -61,6 +61,29 @@ def test_baixa_so_quem_passa_com_pausa_entre_downloads(
     assert doc.tamanho == len(PDF) and doc.status is StatusDocumento.BAIXADO
 
 
+def test_pausa_inicial_espera_antes_do_primeiro_download(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK, _linha(NUMERO_3)])
+    pausas: list[float] = []
+    cliente = _cliente_fixo(httpx.Response(200, content=PDF))
+    baixar_matriculas_pendentes(
+        fabrica, cliente, tmp_path, AGORA, dormir=pausas.append, pausa_inicial=True
+    )
+    assert pausas == [5.0, 5.0]
+
+
+def test_pausa_inicial_nao_espera_sem_nada_para_baixar(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    pausas: list[float] = []
+    cliente = _cliente_fixo(httpx.Response(200, content=PDF))
+    baixar_matriculas_pendentes(
+        fabrica, cliente, tmp_path, AGORA, dormir=pausas.append, pausa_inicial=True
+    )
+    assert pausas == []
+
+
 def test_302_para_a_leva(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK, _linha(NUMERO_3)])
     cliente = _cliente_fixo(httpx.Response(302, headers={"Location": "/x"}))
