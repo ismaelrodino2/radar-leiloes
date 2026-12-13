@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -9,9 +10,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
-from radar.adapters.banco.repositorio import gravar_configuracao
+from radar.adapters.banco.repositorio import gravar_configuracao, sairam_desde
 from radar.core.coleta import OrigemColeta
 from radar.core.configuracao import Configuracao
+from radar.core.regras import Perfil, Regra, aplicar_perfil
+from radar.core.textos import MENSAGEM_BANCO, NAO_VERIFICADO
 from radar.mcp.servidor import AVISO, criar_servidor
 from radar.servicos.coleta import executar_coleta
 from tests.fabricas import LINHA_OK, custos, montar_csv, preferencias, regras
@@ -19,6 +22,7 @@ from tests.fabricas import LINHA_OK, custos, montar_csv, preferencias, regras
 NUMERO = "1000000000001"
 OUTRO = LINHA_OK.replace(NUMERO, "1000000000002")
 BARATO = LINHA_OK.replace("150.000,00", "140.000,00")
+SFI = LINHA_OK.replace("Venda Direta Online", "Leilão SFI - Edital Único").replace(";Sim;", ";Não;")
 
 
 def _chamar(servidor: MCPServer, nome: str, **args: Any) -> Any:
@@ -39,9 +43,11 @@ def _consultar(servidor: MCPServer, nome: str, **args: Any) -> dict[str, Any]:
     return _resultado(_chamar(servidor, nome, **args))
 
 
-def _configurar(fabrica: sessionmaker[Session]) -> None:
+def _configurar(fabrica: sessionmaker[Session], **pref: Any) -> None:
     with fabrica.begin() as s:
-        gravar_configuracao(s, Configuracao(preferencias(), custos(), regras()), datetime.now(UTC))
+        gravar_configuracao(
+            s, Configuracao(preferencias(**pref), custos(), regras()), datetime.now(UTC)
+        )
 
 
 def _coletar(fabrica: sessionmaker[Session], pasta: Path, *linhas: str, minutos: int = 0) -> None:
@@ -56,8 +62,8 @@ def _coletar(fabrica: sessionmaker[Session], pasta: Path, *linhas: str, minutos:
     )
 
 
-def _preparar(fabrica: sessionmaker[Session], pasta: Path, linhas: list[str]) -> None:
-    _configurar(fabrica)
+def _preparar(fabrica: sessionmaker[Session], pasta: Path, linhas: list[str], **pref: Any) -> None:
+    _configurar(fabrica, **pref)
     _coletar(fabrica, pasta, *linhas)
 
 
@@ -86,6 +92,82 @@ def test_imoveis_que_cabem(fabrica: sessionmaker[Session], tmp_path: Path) -> No
     assert item["link"].startswith("https://")
 
 
+def test_imoveis_que_cabem_traz_as_ressalvas(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")
+    assert r["nao_verificado"] == NAO_VERIFICADO
+    assert r["perfil"] == "conservador" and r["data_geracao"] == "11/12/2026"
+    assert r["total"] == 1
+    item = r["itens"][0]
+    assert item["estado"] == "cabe no caixa, aguarda verificação"
+    assert not item.get("observacao")
+
+
+def test_perfil_alterado_aparece(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    with fabrica.begin() as s:
+        gravar_configuracao(
+            s,
+            Configuracao(preferencias(), custos(), regras(ligadas=frozenset({Regra.GRAVAME}))),
+            datetime.now(UTC),
+        )
+    _coletar(fabrica, tmp_path, LINHA_OK)
+    r = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")
+    assert r["perfil"] == "conservador (alterado)"
+
+
+def test_sfi_avisa_que_preco_e_lance_minimo(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [SFI], caixa_disponivel=Decimal("1000000"), financiar=False)
+    item = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")["itens"][0]
+    assert item["observacao"] == "preço é o lance mínimo; o lance final pode ser maior"
+
+
+def test_cabe_so_pela_folga_com_alertas(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    linha = LINHA_OK.replace("1 vaga(s) de garagem", "fração ideal de 50%, sem vaga")
+    with fabrica.begin() as s:
+        gravar_configuracao(
+            s,
+            Configuracao(
+                preferencias(caixa_disponivel=Decimal("58000")),
+                custos(),
+                aplicar_perfil(Perfil.AGRESSIVO),
+            ),
+            datetime.now(UTC),
+        )
+    _coletar(fabrica, tmp_path, linha)
+    item = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")["itens"][0]
+    assert item["so_pela_folga"] is True
+    assert "fracao_ideal" in item["alertas"]
+
+
+def test_ordena_pelo_caixa_necessario(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    # NUMERO (150.000) vem antes de CARO na lista, mas CARO precisa de mais caixa.
+    caro = OUTRO.replace("150.000,00", "155.000,00")
+    _preparar(fabrica, tmp_path, [caro, LINHA_OK], caixa_disponivel=Decimal("1000000"))
+    r = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")
+    assert [i["numero"] for i in r["itens"]] == [NUMERO, "1000000000002"]
+    assert Decimal(r["itens"][0]["caixa_necessario"]) < Decimal(r["itens"][1]["caixa_necessario"])
+
+
+def test_cidade_que_esvazia_a_lista_e_nomeada(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    s = criar_servidor(fabrica)
+    r = _consultar(s, "imoveis_que_cabem", cidade="Canoas")
+    assert r["itens"] == [] and "Canoas" in r["mensagem"] and r["total"] == 0
+    for vazia in ("", "   "):
+        r = _consultar(s, "imoveis_que_cabem", cidade=vazia)
+        assert len(r["itens"]) == 1
+
+
+def test_total_mostra_o_que_o_limite_cortou(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK, OUTRO])
+    r = _consultar(criar_servidor(fabrica), "imoveis_que_cabem", limite=1)
+    assert len(r["itens"]) == 1 and r["total"] == 2
+
+
 def test_imoveis_que_cabem_filtra_cidade_e_limite(
     fabrica: sessionmaker[Session], tmp_path: Path
 ) -> None:
@@ -109,6 +191,8 @@ def test_banco_vazio_explica(fabrica: sessionmaker[Session]) -> None:
     for nome in ("quedas_de_preco", "imoveis_que_sairam", "ultimas_coletas"):
         r = _consultar(s, nome)
         assert r["itens"] == [] and "radar coletar" in r["mensagem"] and r["aviso"] == AVISO
+    r = _consultar(s, "historico_de_preco", numero=NUMERO)
+    assert r["itens"] == [] and "radar coletar" in r["mensagem"] and r["aviso"] == AVISO
 
 
 def test_configurado_sem_coleta_pede_coleta(fabrica: sessionmaker[Session]) -> None:
@@ -144,6 +228,30 @@ def test_quedas_de_preco(fabrica: sessionmaker[Session], tmp_path: Path) -> None
     assert item["cidade"] == "PORTO ALEGRE" and item["link"].startswith("https://")
 
 
+def test_saidas_tem_total_e_limite(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    ficou = LINHA_OK.replace(NUMERO, "1000000000003")
+    _configurar(fabrica)
+    _coletar(fabrica, tmp_path, LINHA_OK, OUTRO, ficou)
+    _coletar(fabrica, tmp_path, ficou, minutos=1)  # os outros dois saem
+    r = _consultar(criar_servidor(fabrica), "imoveis_que_sairam", limite=1)
+    assert len(r["itens"]) == 1 and r["total"] == 2
+
+
+def test_quedas_tem_total_e_limite(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _configurar(fabrica)
+    _coletar(fabrica, tmp_path, LINHA_OK, OUTRO)
+    _coletar(fabrica, tmp_path, BARATO, OUTRO.replace("150.000,00", "140.000,00"), minutos=1)
+    r = _consultar(criar_servidor(fabrica), "quedas_de_preco", limite=1)
+    assert len(r["itens"]) == 1 and r["total"] == 2
+
+
+def test_limite_fora_da_faixa_nas_listas_de_historico(fabrica: sessionmaker[Session]) -> None:
+    s = criar_servidor(fabrica)
+    for nome in ("quedas_de_preco", "imoveis_que_sairam"):
+        with pytest.raises(ToolError, match="1 a 100"):
+            _chamar(s, nome, limite=101)
+
+
 def test_sem_queda_na_janela_diz_isso(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK])
     r = _consultar(criar_servidor(fabrica), "quedas_de_preco")
@@ -169,6 +277,13 @@ def test_imoveis_que_sairam_deduplica_mantendo_o_mais_recente(
     r = _consultar(criar_servidor(fabrica), "imoveis_que_sairam")
     assert [i["numero"] for i in r["itens"]] == [NUMERO]
     assert r["itens"][0]["ultimo_preco"] == "150000.00"
+    assert r["total"] == 1
+    with fabrica() as sessao:
+        saidas = sairam_desde(sessao, datetime.now(UTC) - timedelta(days=7))
+    assert len(saidas) == 2  # dois `saiu` do NUMERO; o item é o mais recente
+    assert r["itens"][0]["quando"] == saidas[0].registrado_em.astimezone().isoformat(
+        timespec="seconds"
+    )
     assert datetime.fromisoformat(r["itens"][0]["quando"]).utcoffset() is not None
 
 
@@ -182,7 +297,22 @@ def test_ultimas_coletas(fabrica: sessionmaker[Session], tmp_path: Path) -> None
     assert r["aviso"] == AVISO
 
 
-def test_banco_fora_do_ar() -> None:
+def test_banco_fora_do_ar(caplog: pytest.LogCaptureFixture) -> None:
     fabrica = criar_fabrica(criar_engine("postgresql+pg8000://radar:x@127.0.0.1:1/radar"))
-    with pytest.raises(ToolError, match="docker compose up -d"):
+    with (
+        caplog.at_level("WARNING", logger="radar.mcp.servidor"),
+        pytest.raises(ToolError, match="alembic upgrade head") as info,
+    ):
         _chamar(criar_servidor(fabrica), "ultimas_coletas")
+    assert MENSAGEM_BANCO in str(info.value) and "docker compose up -d" in str(info.value)
+    registros = [r for r in caplog.records if r.name == "radar.mcp.servidor"]
+    assert registros and registros[0].exc_info is not None
+
+
+def test_ferramentas_declaram_somente_leitura(fabrica: sessionmaker[Session]) -> None:
+    ferramentas = anyio.run(criar_servidor(fabrica).list_tools)
+    assert len(ferramentas) == 5
+    for t in ferramentas:
+        assert t.annotations is not None, t.name
+        assert t.annotations.read_only_hint is True, t.name
+        assert t.annotations.open_world_hint is False, t.name

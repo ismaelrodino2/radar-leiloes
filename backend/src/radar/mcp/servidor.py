@@ -1,5 +1,6 @@
 """Servidor MCP só de leitura: 5 consultas fixas ao banco do radar."""
 
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -8,6 +9,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -21,21 +23,24 @@ from radar.adapters.banco.repositorio import (
 from radar.adapters.banco.repositorio import quedas_de_preco as consultar_quedas
 from radar.adapters.banco.repositorio import ultimas_coletas as consultar_coletas
 from radar.core.funil import alertas
-from radar.core.imovel import Imovel
+from radar.core.imovel import Imovel, Modalidade
 from radar.core.texto import normalizar_texto
+from radar.core.textos import MENSAGEM_BANCO, NAO_VERIFICADO
 from radar.servicos.avaliacao import avaliar_ativos
 
 AVISO = (
     "Estudo e triagem, não assessoria jurídica nem financeira. "
     "Desconto sobre a avaliação do banco; confira o valor de mercado."
 )
-MENSAGEM_BANCO = (
-    "Não consegui ler o banco do radar. Rode `docker compose up -d` na raiz do repositório."
-)
 MENSAGEM_SEM_CONFIGURACAO = (
     "O banco ainda não tem configuração. Rode `radar configurar` (em backend/) primeiro."
 )
 MENSAGEM_SEM_COLETA = "Nenhuma coleta no banco ainda. Rode `radar coletar` primeiro."
+ESTADO_APROVADO = "cabe no caixa, aguarda verificação"
+OBSERVACAO_SFI = "preço é o lance mínimo; o lance final pode ser maior"
+
+_registro = logging.getLogger(__name__)
+SOMENTE_LEITURA = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
 DIAS_PADRAO, DIAS_MAXIMO = 7, 90
 LIMITE_MAXIMO = 100
@@ -70,6 +75,7 @@ def _sessao(fabrica: sessionmaker[Session]) -> Iterator[Session]:
         with fabrica() as sessao:
             yield sessao
     except SQLAlchemyError as erro:
+        _registro.warning("Falha ao ler o banco do radar.", exc_info=erro)
         raise ToolError(MENSAGEM_BANCO) from erro
 
 
@@ -80,7 +86,7 @@ def _identificacao(imovel: Imovel) -> dict[str, Any]:
 def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
     servidor = MCPServer("radar-leiloes")
 
-    @servidor.tool()
+    @servidor.tool(annotations=SOMENTE_LEITURA)
     def imoveis_que_cabem(cidade: str | None = None, limite: int = 20) -> dict[str, Any]:
         """Lista os imóveis ativos que passam no funil e cabem no caixa, do menor ao maior
         caixa necessário; `cidade` filtra. Só leitura: não coleta nem grava nada."""
@@ -92,10 +98,12 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
             avaliacao = avaliar_ativos(sessao, configuracao)
         if avaliacao is None:
             return _resposta([], MENSAGEM_SEM_COLETA)
-        ligadas = configuracao.regras.ligadas
+        regras = configuracao.regras
+        ligadas = regras.ligadas
         aprovados = [r for r in avaliacao.resultados if r.passou]
-        if cidade is not None:
-            alvo = normalizar_texto(cidade)
+        nome_cidade = (cidade or "").strip()
+        alvo = normalizar_texto(nome_cidade)
+        if alvo:
             aprovados = [r for r in aprovados if normalizar_texto(r.imovel.cidade) == alvo]
         aprovados.sort(key=lambda r: r.caixa.total)
         itens = [
@@ -110,17 +118,34 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
                 "so_pela_folga": r.so_pela_folga,
                 "alertas": [a.value for a in alertas(r, ligadas)],
                 "informativos": [i.value for i in r.informativos],
+                "estado": ESTADO_APROVADO,
+                "observacao": (
+                    OBSERVACAO_SFI if r.imovel.modalidade == Modalidade.LEILAO_SFI else None
+                ),
                 "link": r.imovel.link,
             }
             for r in aprovados[:limite]
         ]
-        return _resposta(itens, "Nenhum imóvel passa com as preferências atuais.")
+        if alvo and not aprovados and any(r.passou for r in avaliacao.resultados):
+            mensagem = f"Nenhum imóvel que passa fica em {nome_cidade}."
+        else:
+            mensagem = "Nenhum imóvel passa com as preferências atuais."
+        return _resposta(
+            itens,
+            mensagem,
+            total=len(aprovados),
+            nao_verificado=NAO_VERIFICADO,
+            perfil=regras.perfil.value + (" (alterado)" if regras.alterado else ""),
+            data_geracao=avaliacao.data_geracao,
+        )
 
-    @servidor.tool()
-    def quedas_de_preco(dias: int = DIAS_PADRAO) -> dict[str, Any]:
+    @servidor.tool(annotations=SOMENTE_LEITURA)
+    def quedas_de_preco(dias: int = DIAS_PADRAO, limite: int = 20) -> dict[str, Any]:
         """Lista os imóveis cujo preço caiu nos últimos `dias` dias, cada queda comparada
-        com o preço anterior. Só leitura: não coleta nem grava nada."""
+        com o preço anterior (`total` é a contagem antes do corte de `limite`). Só leitura:
+        não coleta nem grava nada."""
         _validar("dias", dias, DIAS_MAXIMO)
+        _validar("limite", limite, LIMITE_MAXIMO)
         with _sessao(fabrica) as sessao:
             if ultima_versao(sessao) is None:
                 return _resposta([], MENSAGEM_SEM_COLETA)
@@ -134,16 +159,20 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
                 "quando": _horario(q.quando),
                 "link": q.imovel.link,
             }
-            for q in quedas
+            for q in quedas[:limite]
         ]
-        return _resposta(itens, f"Nenhuma queda de preço nos últimos {dias} dias.")
+        return _resposta(
+            itens, f"Nenhuma queda de preço nos últimos {dias} dias.", total=len(quedas)
+        )
 
-    @servidor.tool()
+    @servidor.tool(annotations=SOMENTE_LEITURA)
     def historico_de_preco(numero: str) -> dict[str, Any]:
         """Mostra a história de um imóvel pelo número: quando entrou, mudou, saiu ou voltou,
         com preço, avaliação e desconto. Só leitura."""
         numero = numero.strip()
         with _sessao(fabrica) as sessao:
+            if ultima_versao(sessao) is None:
+                return _resposta([], MENSAGEM_SEM_COLETA)
             registros = historico_do_imovel(sessao, numero)
         itens = [
             {
@@ -158,11 +187,13 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
         ]
         return _resposta(itens, f"Imóvel {numero} não encontrado no banco.")
 
-    @servidor.tool()
-    def imoveis_que_sairam(dias: int = DIAS_PADRAO) -> dict[str, Any]:
+    @servidor.tool(annotations=SOMENTE_LEITURA)
+    def imoveis_que_sairam(dias: int = DIAS_PADRAO, limite: int = 20) -> dict[str, Any]:
         """Lista os imóveis que saíram da lista da Caixa nos últimos `dias` dias e ainda
-        estão fora, um item por imóvel, o mais recente primeiro. Só leitura."""
+        estão fora, um item por imóvel, o mais recente primeiro (`total` é a contagem antes
+        do corte de `limite`). Só leitura."""
         _validar("dias", dias, DIAS_MAXIMO)
+        _validar("limite", limite, LIMITE_MAXIMO)
         with _sessao(fabrica) as sessao:
             if ultima_versao(sessao) is None:
                 return _resposta([], MENSAGEM_SEM_COLETA)
@@ -181,9 +212,13 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
                     "link": saida.imovel.link,
                 }
             )
-        return _resposta(itens, f"Nenhum imóvel saiu da lista nos últimos {dias} dias.")
+        return _resposta(
+            itens[:limite],
+            f"Nenhum imóvel saiu da lista nos últimos {dias} dias.",
+            total=len(itens),
+        )
 
-    @servidor.tool()
+    @servidor.tool(annotations=SOMENTE_LEITURA)
     def ultimas_coletas(limite: int = 10) -> dict[str, Any]:
         """Mostra as últimas tentativas de coleta e quantos downloads dos últimos 7 dias
         foram bloqueados (HTTP 3xx). Só leitura: não aciona nenhuma coleta."""
