@@ -4,7 +4,7 @@
 
 **Goal:** `radar mcp` sobe um servidor MCP (stdio) com 5 ferramentas de consulta ao banco do radar, para um assistente de IA responder perguntas como "o que caiu de preço esta semana?". O servidor nunca escreve no banco e nunca aciona coleta.
 
-**Architecture:** Camada nova `radar/mcp/`, ao lado da `cli` e da futura `api`. Ela usa o SDK oficial `mcp` (FastMCP) e só chama funções de leitura do repositório e o serviço `avaliar_ativos` do plano 3. Três barreiras garantem a leitura: as ferramentas são funções fixas, sem SQL vindo de fora; a sessão do banco abre em modo só leitura (`SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY` a cada conexão nova); e um teste falha se `radar.mcp` importar qualquer coisa que grave ou baixe.
+**Architecture:** Camada nova `radar/mcp/`, ao lado da `cli` e da futura `api`. Ela usa o SDK oficial `mcp` (a classe `MCPServer`, em `mcp.server.mcpserver`; no SDK 2.x ela substitui o antigo `FastMCP`) e só chama funções de leitura do repositório e o serviço `avaliar_ativos` do plano 3. Três barreiras garantem a leitura: as ferramentas são funções fixas, sem SQL vindo de fora; a sessão do banco abre em modo só leitura (`SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY` a cada conexão nova); e um teste falha se `radar.mcp` importar qualquer coisa que grave ou baixe.
 
 **Tech Stack:** o dos planos anteriores mais o pacote `mcp` (SDK Python oficial do Model Context Protocol).
 
@@ -139,7 +139,7 @@ git commit -m "feat(adapters): price-drop and removed-property queries; read-onl
 - Consumes: `ler_configuracao`, `avaliar_ativos` (plano 3); `quedas_de_preco`, `sairam_desde` (Task 1); `historico_do_imovel`, `ultimas_coletas`, `contar_downloads` (plano 2)
 - Produces:
   - `AVISO: str` (texto das Global Constraints)
-  - `criar_servidor(fabrica: sessionmaker[Session]) -> FastMCP` — nome `"radar-leiloes"`, com as ferramentas abaixo; cada uma devolve um `dict` com `itens: list[dict]`, `aviso: str` e, quando a lista está vazia por falta de dado, `mensagem: str`
+  - `criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer` — nome `"radar-leiloes"`, com as ferramentas abaixo; cada uma devolve um `dict` com `itens: list[dict]`, `aviso: str` e, quando a lista está vazia por falta de dado, `mensagem: str`
 
 | Ferramenta | Parâmetros | Cada item |
 |---|---|---|
@@ -154,7 +154,7 @@ A descrição de cada ferramenta (docstring) diz em uma frase o que ela devolve 
 - [ ] **Step 1: Adicionar a dependência**
 
 Run: `uv add mcp`
-Confira na versão instalada os nomes `FastMCP`, `call_tool` e `list_tools` (em `mcp.server.fastmcp`) e ajuste os testes se a API tiver mudado.
+Confira na versão instalada os nomes `MCPServer`, `call_tool` e `list_tools` (em `mcp.server.mcpserver`) e ajuste os testes se a API tiver mudado.
 
 - [ ] **Step 2: Escrever os testes que falham**
 
@@ -235,7 +235,7 @@ git commit -m "feat(mcp): read-only MCP server with five query tools"
 
 **Interfaces:**
 - Consumes: `criar_servidor`, `carregar_ambiente`, `criar_engine(..., somente_leitura=True)`
-- Produces: comando `mcp` — carrega o ambiente, cria a fábrica só leitura e chama `criar_servidor(fabrica).run()` (stdio). `AmbienteInvalido` vai para `stderr`, com código 1.
+- Produces: comando `mcp` — carrega o ambiente, cria a fábrica só leitura e chama `criar_servidor(fabrica).run("stdio")`. `AmbienteInvalido` vai para `stderr`, com código 1.
 
 - [ ] **Step 1: Escrever o teste que falha**
 
