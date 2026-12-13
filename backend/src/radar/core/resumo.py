@@ -16,20 +16,11 @@ from radar.core.imovel import Modalidade
 from radar.core.notificacao import Mensagem
 from radar.core.pendencias import motivos_de_interesse
 from radar.core.regras import Regra
-from radar.core.textos import ROTULO_ESTADO
+from radar.core.textos import ROTULO_ESTADO, ROTULO_REGRA
 
 AVISO_TRIAGEM = "Estudo e triagem, não assessoria jurídica nem financeira."
 AVISO_DESCONTO = "Desconto sobre a avaliação do banco; confira o valor de mercado."
 SEM_LINK_DO_RADAR = "Para abrir o Radar, clique no ícone do Radar no Chrome."
-
-ROTULO_REGRA = {
-    Regra.NAO_ACEITA_FINANCIAMENTO: "não aceita financiamento",
-    Regra.GRAVAME: "gravame",
-    Regra.CONDOMINIO_TRIBUTOS: "condomínio e tributos",
-    Regra.FRACAO_IDEAL: "fração ideal",
-    Regra.MATRICULA_INDISPONIVEL: "matrícula indisponível",
-    Regra.OCUPADO: "ocupado",
-}
 
 
 @dataclass(frozen=True)
@@ -76,6 +67,14 @@ def _motivo_de_interesse(avaliado: ImovelAvaliado, ligadas: AbstractSet[Regra]) 
         return motivos_de_interesse(resultado)[0]
     alertas = avaliado.alertas(ligadas)
     return f"alerta: {ROTULO_REGRA[alertas[0]]}" if alertas else ""
+
+
+def _motivo_da_verificacao(avaliado: ImovelAvaliado, ligadas: AbstractSet[Regra]) -> str:
+    """Nada é novo numa verificação sob demanda: red flag, interesse, alerta ou o estado."""
+    flags = avaliado.red_flags(ligadas)
+    if flags:
+        return f"red flag: {ROTULO_REGRA[flags[0].regra]}"
+    return _motivo_de_interesse(avaliado, ligadas) or ROTULO_ESTADO[avaliado.estado]
 
 
 def _item(avaliado: ImovelAvaliado, motivo: str) -> ItemResumo:
@@ -130,11 +129,13 @@ def montar_resumo(
         av = por_numero.get(numero)
         if av is None or not interessa(av):
             continue
+        antes, depois = formatar_reais(queda.preco_antes), formatar_reais(queda.imovel.preco)
+        texto_queda = f"caiu de {antes} para {depois}"
         if av.acompanhado:
-            antes, depois = formatar_reais(queda.preco_antes), formatar_reais(queda.imovel.preco)
-            mudancas.setdefault(numero, []).append(f"caiu de {antes} para {depois}")
+            mudancas.setdefault(numero, []).append(texto_queda)
         else:
-            itens_quedas.append(_item(av, _motivo_de_interesse(av, ligadas)))
+            motivo = "; ".join(m for m in (texto_queda, _motivo_de_interesse(av, ligadas)) if m)
+            itens_quedas.append(_item(av, motivo))
 
     itens_flags: list[ItemResumo] = []
     for numero in sorted(red_flags_novas):
@@ -261,13 +262,18 @@ def _montar(
     saude: str,
     link_radar: str | None,
 ) -> Mensagem:
+    falhou = saude.startswith("Atenção")
     texto_radar = f"Abrir o Radar: {link_radar}" if link_radar else SEM_LINK_DO_RADAR
     html_radar = _link_html(link_radar) if link_radar else escape(SEM_LINK_DO_RADAR)
-    texto = [*topo_texto, texto_radar, "", saude, "", AVISO_TRIAGEM, AVISO_DESCONTO]
+    # Coleta que falhou vai para o topo, em destaque: é o que mostra que o radar parou.
+    texto = [saude, "", *topo_texto] if falhou else list(topo_texto)
+    texto += [texto_radar, ""] + ([] if falhou else [saude, ""]) + [AVISO_TRIAGEM, AVISO_DESCONTO]
+    aviso = f'<p><strong style="color:#b91c1c">{escape(saude)}</strong></p>'
     html = [
+        *([aviso] if falhou else []),
         *topo_html,
         f"<p>{html_radar}</p>",
-        f"<p>{escape(saude)}</p>",
+        *([] if falhou else [f"<p>{escape(saude)}</p>"]),
         f"<p><small>{escape(AVISO_TRIAGEM)}<br>{escape(AVISO_DESCONTO)}</small></p>",
     ]
     return Mensagem(
@@ -295,10 +301,7 @@ def renderizar_verificacao(
     ultima_coleta: RegistroColeta | None = None,
 ) -> Mensagem:
     """O resultado da última verificação (o botão "enviar por e-mail"): uma lista só."""
-    itens = tuple(
-        _item(a, _red_flag(a, ligadas) if a.red_flags(ligadas) else ROTULO_ESTADO[a.estado])
-        for a in avaliados
-    )
+    itens = tuple(_item(a, _motivo_da_verificacao(a, ligadas)) for a in avaliados)
     assunto = f"Radar: resultado da verificação ({_plural(len(itens), 'imóvel', 'imóveis')})"
     if itens:
         topo_texto = _texto_das_secoes([("Resultado da verificação", itens)])
