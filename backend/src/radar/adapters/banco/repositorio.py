@@ -622,4 +622,20 @@ def dados_dos_editais(sessao: Session) -> dict[str, dict[str, Any]]:
 
 
 def status_matriculas(sessao: Session) -> dict[str, StatusDocumento]:
-    return {n: d.status for n, d in ultimos_documentos(sessao, TipoDocumento.MATRICULA).items()}
+    """O status que vale para a regra da matrícula: o último conclusivo de cada imóvel.
+
+    `baixado` e `indisponivel` são conclusivos; um `erro` mais novo não os apaga (um erro não
+    prova nada). `erro` só aparece para quem nunca teve resposta conclusiva.
+    """
+    modelos = sessao.scalars(
+        select(DocumentoModelo)
+        .where(DocumentoModelo.tipo == TipoDocumento.MATRICULA.value)
+        .order_by(DocumentoModelo.tentado_em, DocumentoModelo.id)
+    )
+    resultado: dict[str, StatusDocumento] = {}
+    for m in modelos:
+        status = StatusDocumento(m.status)
+        if status is StatusDocumento.ERRO and resultado.get(m.numero) not in (None, status):
+            continue
+        resultado[m.numero] = status
+    return resultado

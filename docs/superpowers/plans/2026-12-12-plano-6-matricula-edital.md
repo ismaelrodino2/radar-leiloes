@@ -14,7 +14,7 @@
 
 1. **Até 20 matrículas por execução**, com **5 s** entre downloads, no fim de cada `coletar` que deu certo, e também por `radar matriculas`.
 2. **Retentativas:** erro de rede ou status 5xx tenta de novo depois de 24 h; "indisponível" (404) tenta de novo depois de 7 dias; matrícula baixada não é baixada de novo. Um 3xx (provável anti-robô) para a leva inteira na hora.
-3. **"Matrícula indisponível" na etapa 1 só com 404.** Erro de rede não prova nada, então não gera achado.
+3. **"Matrícula indisponível" na etapa 1 só com 404.** Erro de rede não prova nada, então não gera achado. Um erro mais novo também não apaga um 404 já provado: a regra usa o último status conclusivo (baixado ou indisponível).
 4. **Datas do edital no fuso `America/Sao_Paulo`.** O padrão das frases é confirmado olhando o primeiro edital real baixado (como o parser da página no plano 5).
 5. **"Leilão encerrado, aguardando atualização da Caixa"** é um achado informativo: as duas datas já passaram e o imóvel continua no CSV.
 6. **A data da certidão da matrícula fica para o plano 9**, porque a matrícula é imagem e precisa de OCR.
@@ -149,7 +149,7 @@ git commit -m "feat: document URLs, retry rule and validated PDF download"
   - Tabela `documentos`: `id` PK; `numero` FK `imoveis.numero`, com índice; `tipo` String(10); `codigo` String(40) nula (edital); `url` Text; `status` String(15); `arquivo` String(255) nula; `tamanho` Integer nula; `tentado_em` timestamptz; `status_http` Integer nula; `erro` Text nula; `texto` Text nula; `dados` JSON nula (edital)
   - `gravar_documento(sessao, documento: RegistroDocumento) -> int` e `RegistroDocumento` (dataclass do `core/documentos.py`, com os mesmos campos da tabela menos o `id`)
   - `ultimos_documentos(sessao, tipo: TipoDocumento) -> dict[str, RegistroDocumento]` (o mais recente de cada imóvel; para edital, um por imóvel)
-  - `status_matriculas(sessao) -> dict[str, StatusDocumento]`
+  - `status_matriculas(sessao) -> dict[str, StatusDocumento]` (o último status conclusivo de cada imóvel; `erro` só se nunca houve resposta conclusiva)
   - `@dataclass(frozen=True) class ResumoDocumentos`: `baixados: int`, `indisponiveis: int`, `erros: int`, `pendentes: int`, `parou_por_bloqueio: bool`
   - `baixar_matriculas_pendentes(fabrica, cliente: httpx.Client, dados_dir: Path, agora: datetime, limite: int = 20, pausa_s: float = 5.0, dormir: Callable[[float], None] = time.sleep) -> ResumoDocumentos` — pega quem passa na etapa 1 calculada **sem** a regra da matrícula, aplica `precisa_baixar`, baixa em ordem de caixa necessário, grava cada tentativa e dorme `pausa_s` entre downloads (não depois do último); 3xx para tudo
   - `aplicar_etapa1(..., status_matricula: Mapping[str, StatusDocumento] | None = None)`: `INDISPONIVEL` → `Achado(MATRICULA_INDISPONIVEL, ACHOU, Fonte.DOWNLOAD)`; `BAIXADO` → `PASSOU`; outro valor ou ausente → nenhum achado
