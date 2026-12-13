@@ -602,6 +602,36 @@ def ultimo_documento(
     return _registro(modelo) if modelo is not None else None
 
 
+def edital_baixado_do_codigo(sessao: Session, codigo: str) -> RegistroDocumento | None:
+    """O download `baixado` mais recente desse código de edital, de qualquer imóvel."""
+    modelo = sessao.scalars(
+        select(DocumentoModelo)
+        .where(
+            DocumentoModelo.tipo == TipoDocumento.EDITAL.value,
+            DocumentoModelo.codigo == codigo,
+            DocumentoModelo.status == StatusDocumento.BAIXADO.value,
+        )
+        .order_by(DocumentoModelo.tentado_em.desc(), DocumentoModelo.id.desc())
+        .limit(1)
+    ).first()
+    return _registro(modelo) if modelo is not None else None
+
+
+def houve_redirecionamento_de_edital(sessao: Session, desde: datetime) -> bool:
+    """Algum pedido de edital recebeu um redirecionamento (3xx) a partir de `desde`?"""
+    achado = sessao.scalars(
+        select(DocumentoModelo.id)
+        .where(
+            DocumentoModelo.tipo == TipoDocumento.EDITAL.value,
+            DocumentoModelo.status_http >= 300,
+            DocumentoModelo.status_http < 400,
+            DocumentoModelo.tentado_em >= desde,
+        )
+        .limit(1)
+    ).first()
+    return achado is not None
+
+
 def dados_dos_editais(sessao: Session) -> dict[str, dict[str, dict[str, Any]]]:
     """Os dados lidos de cada edital `baixado`: imóvel, depois código do edital.
 
