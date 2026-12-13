@@ -1,0 +1,45 @@
+import { criarApiRadar } from "./api"
+import { lerConfiguracao } from "./config"
+import { criarNavegadorChrome } from "./navegador"
+import { executarRodada } from "./rodada"
+import type { FimRodada, Progresso } from "./tipos"
+
+let emAndamento = false
+
+const gravar = (dados: { progresso?: Progresso | null; fim?: FimRodada | null; rodando?: boolean }) =>
+  chrome.storage.session.set({ rodada: dados })
+
+async function iniciar(): Promise<void> {
+  if (emAndamento) return
+  emAndamento = true
+  let ultimo: Progresso | null = null
+  try {
+    await chrome.action.setBadgeText({ text: "" })
+    await gravar({ progresso: null, fim: null, rodando: true })
+    const { url, token } = await lerConfiguracao()
+    const fim = await executarRodada({
+      api: criarApiRadar(url, token),
+      navegador: criarNavegadorChrome(),
+      esperar: (ms) => new Promise((r) => setTimeout(r, ms)),
+      aoProgredir: (p) => {
+        ultimo = p
+        void gravar({ progresso: p, fim: null, rodando: true })
+      },
+    })
+    if (fim.motivo === "desafio") await chrome.action.setBadgeText({ text: "!" })
+    await gravar({ progresso: ultimo, fim, rodando: false })
+  } catch (e) {
+    const mensagem = e instanceof Error ? e.message : "erro inesperado"
+    await gravar({
+      progresso: ultimo,
+      fim: { motivo: "api", feitos: 0, total: 0, mensagem },
+      rodando: false,
+    })
+  } finally {
+    emAndamento = false
+  }
+}
+
+chrome.runtime.onMessage.addListener((mensagem: { tipo?: string }) => {
+  if (mensagem.tipo === "iniciar") void iniciar()
+})

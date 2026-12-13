@@ -30,3 +30,6 @@ out/
 Thumbs.db
 .vscode/
 .idea/
+
+# Extensão
+extension/dist/
