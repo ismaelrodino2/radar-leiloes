@@ -18,6 +18,7 @@ from radar.adapters.banco.modelos import (
     EnvioModelo,
     HistoricoImovelModelo,
     ImovelModelo,
+    MedicaoLocalizacaoModelo,
     VersaoCsvModelo,
     VisitaModelo,
 )
@@ -37,6 +38,13 @@ from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocume
 from radar.core.estado import StatusVisita, Verificacao
 from radar.core.historico import Diferencas, EventoHistorico, QuedaPreco, RegistroHistorico
 from radar.core.imovel import Imovel, Modalidade
+from radar.core.localizacao import (
+    Medicao,
+    Ponto,
+    PrecisaoEndereco,
+    SinaisCidade,
+    SinaisLocalizacao,
+)
 from radar.core.notificacao import RegistroEnvio
 from radar.core.pagina import LeituraPagina, Link
 from radar.core.preferencias import ParametrosCusto, Preferencias
@@ -1222,3 +1230,69 @@ def horarios_das_visitas(sessao: Session, desde: datetime) -> list[datetime]:
 def maior_id_do_historico(sessao: Session) -> int:
     """O id mais alto já gravado em `historico_imoveis` (0 sem nenhum): o marco do diário."""
     return sessao.scalar(select(func.coalesce(func.max(HistoricoImovelModelo.id), 0))) or 0
+
+
+def medicoes_gravadas(sessao: Session) -> dict[str, tuple[str, str]]:
+    """Número do imóvel → (hash do endereço medido, versão dos mapas usada)."""
+    linhas = sessao.execute(
+        select(
+            MedicaoLocalizacaoModelo.numero,
+            MedicaoLocalizacaoModelo.endereco_hash,
+            MedicaoLocalizacaoModelo.versao_mapas,
+        )
+    )
+    return {numero: (hash_, versao) for numero, hash_, versao in linhas}
+
+
+def gravar_medicao(
+    sessao: Session,
+    numero: str,
+    medicao: Medicao,
+    endereco_hash: str,
+    versao_mapas: str,
+    agora: datetime,
+) -> None:
+    s = medicao.sinais
+    cidade = s.cidade if s is not None else None
+    sessao.merge(
+        MedicaoLocalizacaoModelo(
+            numero=numero,
+            endereco_hash=endereco_hash,
+            precisao=medicao.precisao.value,
+            lon=medicao.ponto.lon if medicao.ponto else None,
+            lat=medicao.ponto.lat if medicao.ponto else None,
+            comercio=s.comercio if s else None,
+            renda_relativa=s.renda_relativa if s else None,
+            distancia_vila_m=s.distancia_vila_m if s else None,
+            enchente=s.enchente if s else None,
+            urbano=s.urbano if s else None,
+            cidade_crescimento_pp=cidade.crescimento_vs_uf_pp if cidade else None,
+            cidade_uso_ocasional_pct=cidade.uso_ocasional_pct if cidade else None,
+            cidade_renda_relativa=cidade.renda_vs_mediana_uf if cidade else None,
+            versao_mapas=versao_mapas,
+            medido_em=agora,
+        )
+    )
+
+
+def ler_medicao(sessao: Session, numero: str) -> Medicao | None:
+    m = sessao.get(MedicaoLocalizacaoModelo, numero)
+    if m is None:
+        return None
+    precisao = PrecisaoEndereco(m.precisao)
+    if precisao is PrecisaoEndereco.NAO_ACHADO or m.lon is None or m.lat is None:
+        return Medicao(precisao, None, None)
+    numeros_cidade = (m.cidade_crescimento_pp, m.cidade_uso_ocasional_pct, m.cidade_renda_relativa)
+    cidade = None if all(v is None for v in numeros_cidade) else SinaisCidade(*numeros_cidade)
+    return Medicao(
+        precisao,
+        Ponto(m.lon, m.lat),
+        SinaisLocalizacao(
+            comercio=m.comercio,
+            renda_relativa=m.renda_relativa,
+            distancia_vila_m=m.distancia_vila_m,
+            enchente=m.enchente,
+            urbano=m.urbano,
+            cidade=cidade,
+        ),
+    )

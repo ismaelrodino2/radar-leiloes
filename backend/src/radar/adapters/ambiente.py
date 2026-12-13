@@ -31,6 +31,12 @@ class Ambiente(BaseSettings):
     # Comando do Tesseract; pode ser "docker run --rm -i radar-ocr tesseract".
     # Divida com shlex.split(..., posix=False).
     ocr_comando: str = "tesseract"
+    # Comando do ogr2ogr (GDAL) que converte os mapas; "{pasta}" vira a pasta dados/mapas.
+    # O padrão roda no container, porque o Windows bloqueia as DLLs do GDAL.
+    gdal_comando: str = (
+        'docker run --rm -v "{pasta}:/mapas" -w /mapas ghcr.io/osgeo/gdal:ubuntu-small-3.13.4 '
+        "ogr2ogr"
+    )
     # IA: "provedor:modelo". Só o Ollama local recebe o texto completo da matrícula.
     modelo_ia: str = "ollama:qwen3:8b"
     # Com false, configurar um modelo de outro provedor é erro; ligado, o texto sai anonimizado.

@@ -46,6 +46,7 @@ from radar.cli.formato import (
     formatar_percentual,
     formatar_reais,
 )
+from radar.cli.mapas import localizar_comando, mapas_app, texto_resumo_localizacao
 from radar.core.achados import Informativo
 from radar.core.achados_ia import (
     data_certidao_conferida,
@@ -89,6 +90,7 @@ from radar.servicos.avaliacao_ia import avaliar
 from radar.servicos.coleta import ColetaAdiada, executar_coleta
 from radar.servicos.documentos import ResumoDocumentos, baixar_matriculas_pendentes
 from radar.servicos.email import criar_notificador, enviar_resumo_diario
+from radar.servicos.localizacao import localizar
 from radar.servicos.verificacao import reprocessar_visitas
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[3]
@@ -104,6 +106,8 @@ NOTA_DAS_REGRAS_DA_ETAPA_2 = {
 }
 
 app = typer.Typer(no_args_is_help=True)
+app.add_typer(mapas_app, name="mapas")
+app.command("localizar")(localizar_comando)
 
 
 @app.callback()
@@ -289,6 +293,7 @@ def coletar(
         )
     if registro.resultado == ResultadoColeta.FALHA:
         raise typer.Exit(code=1)
+    _localizar_depois_da_coleta(fabrica, agora, console)
     if arquivo is not None:
         console.print(
             "Com --arquivo não acesso a rede: rode `radar matriculas` para baixar as matrículas."
@@ -299,6 +304,18 @@ def coletar(
             tem_configuracao = ler_configuracao(sessao) is not None
         if tem_configuracao:
             _baixar_matriculas(fabrica, dados_dir, agora, 20, console, depois_de_baixar_o_csv=True)
+
+
+def _localizar_depois_da_coleta(
+    fabrica: sessionmaker[Session], agora: datetime, console: Console
+) -> None:
+    """Consulta local nos mapas: roda também com --arquivo. Erro aqui não derruba a coleta."""
+    try:
+        resumo = localizar(fabrica, agora)
+    except SQLAlchemyError:
+        console.print(f"Localização: não medi ({MENSAGEM_BANCO})")
+        return
+    console.print(texto_resumo_localizacao(resumo))
 
 
 def _plural(quantidade: int, singular: str, plural: str) -> str:
