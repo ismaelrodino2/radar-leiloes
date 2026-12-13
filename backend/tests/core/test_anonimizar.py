@@ -87,3 +87,96 @@ def test_nome_nao_atravessa_linha_em_branco() -> None:
 def test_nome_nao_engole_texto_em_minuscula() -> None:
     r = anonimizar("credora: Empresa Exemplo Ltda, com sede em Cidade")
     assert "Empresa" not in r.texto and "com sede em Cidade" in r.texto
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "proprietários FULANO DE TAL e BELTRANA DA SILVA, residentes",
+        "proprietário(s): FULANO DE TAL e BELTRANA DA SILVA, residentes",
+        "adquirentes FULANO DE TAL e BELTRANA DA SILVA, residentes",
+        "devedor(es) FULANO DE TAL e BELTRANA DA SILVA, residentes",
+        "credores FULANO DE TAL e BELTRANA DA SILVA, residentes",
+        "vendedor(es): FULANO DE TAL e BELTRANA DA SILVA, residentes",
+    ],
+)
+def test_marcadores_no_plural(texto: str) -> None:
+    r = anonimizar(texto)
+    assert "FULANO" not in r.texto and "BELTRANA" not in r.texto, r.texto
+    assert "residentes" in r.texto
+
+
+@pytest.mark.parametrize(
+    "marcador",
+    [
+        "exequente",
+        "executado",
+        "executada",
+        "fiduciante",
+        "fiduciantes",
+        "devedores fiduciantes",
+        "devedor(es) fiduciante(s)",
+        "DEVEDOR FIDUCIANTE",
+        "transmitente",
+        "cedente",
+        "cessionário",
+        "cessionária",
+        "doador",
+        "doadora",
+        "doador(a)",
+        "donatário",
+        "donatária",
+        "herdeiro",
+        "herdeira",
+        "herdeiros",
+        "inventariante",
+        "usufrutuário",
+        "usufrutuária",
+        "cônjuge",
+        "esposa",
+        "marido",
+        "requerente",
+        "requerido",
+        "requerida",
+        "em favor de",
+        "EM FAVOR DE",
+    ],
+)
+def test_marcadores_novos(marcador: str) -> None:
+    r = anonimizar(f"{marcador}: FULANO DE TAL, brasileiro")
+    assert "FULANO" not in r.texto and "TAL" not in r.texto, r.texto
+    assert "[NOME]" in r.texto and "brasileiro" in r.texto
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "casado\ncom FULANO DE TAL, brasileiro",
+        "em\nfavor de FULANO DE TAL, brasileiro",
+        "devedores\nfiduciantes: FULANO DE TAL, brasileiro",
+        "Proprietário:FULANO DE TAL, brasileiro",
+        "credora ,FULANO DE TAL, brasileiro",
+    ],
+)
+def test_marcador_com_quebra_de_linha_ou_sem_espaco(texto: str) -> None:
+    r = anonimizar(texto)
+    assert "FULANO" not in r.texto, r.texto
+    assert "brasileiro" in r.texto
+
+
+def test_palavra_que_so_comeca_com_o_marcador_nao_e_marcador() -> None:
+    texto = "Credenciamento Exemplo e Maridoca Exemplo"
+    assert anonimizar(texto) == TextoAnonimo(texto, 0)
+
+
+@pytest.mark.parametrize(
+    ("texto", "rotulo"),
+    [
+        ("CPF 000.000.\n000-00, brasileiro", "[CPF]"),
+        ("CPF 000\n000 000 00, brasileiro", "[CPF]"),
+        ("CNPJ 00.000.000/\n0001-00, brasileiro", "[CNPJ]"),
+    ],
+)
+def test_cpf_e_cnpj_partidos_na_quebra_de_linha(texto: str, rotulo: str) -> None:
+    r = anonimizar(texto)
+    assert r.texto == f"{texto.split()[0]} {rotulo}, brasileiro", r.texto

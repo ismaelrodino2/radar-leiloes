@@ -115,7 +115,7 @@ Variáveis do `.env` (modelo em `.env.example`):
 - `RADAR_MODELO_IA`: `provedor:modelo` (padrão `ollama:qwen3:8b`).
 - `RADAR_OLLAMA_URL`: endereço do Ollama (padrão `http://127.0.0.1:11434`).
 - `RADAR_OLLAMA_NUM_CTX`: janela de contexto do Ollama em tokens (padrão 16384; o padrão do próprio Ollama, 2048, cortaria a matrícula em silêncio).
-- `RADAR_IA_PERMITE_EXTERNO`: `false` (padrão). Privacidade: só o Ollama desta máquina recebe o texto completo. Um modelo de outro provedor, ou um Ollama em outra máquina, só é aceito com isto ligado, e aí o texto sai anonimizado (CPF, CNPJ, RG e nomes trocados por rótulos). Com `false`, essa configuração é recusada antes de ler qualquer documento.
+- `RADAR_IA_PERMITE_EXTERNO`: `false` (padrão). Privacidade: só o Ollama desta máquina recebe o texto completo. Um modelo de outro provedor, ou um Ollama em outra máquina, só é aceito com isto ligado, e aí o texto sai anonimizado: CPF, CNPJ, RG e os nomes que vêm logo depois de marcadores conhecidos (proprietário, adquirente, outorgante, devedor fiduciante, credor, exequente, executado, herdeiro, cônjuge, "casado com", "em favor de" e outros, no singular ou no plural) viram rótulos (`[CPF]`, `[NOME]`...). Um nome solto, sem marcador antes, não é trocado: a anonimização reduz o risco, não o elimina. Com `false`, essa configuração é recusada antes de ler qualquer documento.
 - `LANGSMITH_TRACING` ligado faz o `ia analisar` parar com erro: o texto completo da matrícula sairia da máquina.
 
 Comandos (em `backend/`):
