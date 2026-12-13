@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { ErroApi } from "../../src/api"
+import { MENSAGEM_DINHEIRO } from "../../src/radar/dinheiro"
 import { Detalhe } from "../../src/radar/telas/Detalhe"
 import { apiFalsa } from "./apiFalsa"
 import { DETALHE } from "./dados"
@@ -187,11 +188,34 @@ describe("Detalhe", () => {
     const preco = within(await screen.findByRole("region", { name: "Preço e desconto" }))
     expect(preco.getByText(/desconto real: 25,00%/)).toBeInTheDocument()
     expect(preco.getByText("20,00%")).toBeInTheDocument()
-    expect(preco.getByText(/R\$\s200\.000,00/)).toBeInTheDocument()
+    expect(preco.getByText(/valor de mercado anotado por você: R\$\s200\.000,00/)).toBeInTheDocument()
+    expect(preco.getByLabelText("Valor de mercado")).toHaveValue("200.000,00")
     await userEvent.click(screen.getByRole("button", { name: "deixar de acompanhar" }))
     expect(api.acompanhar).toHaveBeenCalledWith(NUMERO, false)
     await userEvent.click(screen.getByRole("button", { name: "apagar valor" }))
     expect(api.gravarValorMercado).toHaveBeenCalledWith(NUMERO, null)
+  })
+
+  it("valor de mercado aceita o jeito brasileiro e mostra o valor ao lado", async () => {
+    const api = apiFalsa({ detalhe: DETALHE })
+    render(<Detalhe numero={NUMERO} api={api} />)
+    await userEvent.type(await screen.findByLabelText("Valor de mercado"), "250.000")
+    const preco = within(screen.getByRole("region", { name: "Preço e desconto" }))
+    expect(preco.getByText(/R\$\s250\.000,00/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "salvar valor" }))
+    expect(api.gravarValorMercado).toHaveBeenCalledWith(NUMERO, "250000")
+  })
+
+  it("valor de mercado com ponto nos centavos é recusado na própria página", async () => {
+    const api = apiFalsa({ detalhe: DETALHE })
+    render(<Detalhe numero={NUMERO} api={api} />)
+    const campo = await screen.findByLabelText("Valor de mercado")
+    await userEvent.type(campo, "2.5")
+    await userEvent.click(screen.getByRole("button", { name: "salvar valor" }))
+    expect(await screen.findByText(MENSAGEM_DINHEIRO)).toBeInTheDocument()
+    expect(campo).toHaveAttribute("aria-invalid", "true")
+    expect(campo).toHaveAccessibleDescription(MENSAGEM_DINHEIRO)
+    expect(api.gravarValorMercado).not.toHaveBeenCalled()
   })
 
   it("imóvel desconhecido mostra a mensagem do servidor", async () => {

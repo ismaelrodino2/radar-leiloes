@@ -3,9 +3,16 @@ from decimal import Decimal
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
-from radar.adapters.configuracao import ModeloCustos, ModeloPreferencias
+from radar.adapters.configuracao import ModeloCustos, ModeloPreferencias, ate_dois_decimais
 from radar.core.achados import Fonte, ResultadoRegra
 from radar.core.anotacoes import Ocupacao
 from radar.core.estado import EstadoImovel, StatusVisita
@@ -165,7 +172,14 @@ class AcompanharEntrada(BaseModel):
 
 
 class ValorMercadoEntrada(BaseModel):
-    valor: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)] | None
+    valor: (
+        Annotated[
+            Decimal,
+            BeforeValidator(ate_dois_decimais),
+            Field(gt=0, max_digits=14, decimal_places=2),
+        ]
+        | None
+    )
 
 
 class AnotacaoEntrada(BaseModel):

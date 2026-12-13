@@ -455,6 +455,18 @@ def test_valor_de_mercado_precisa_ser_positivo(
     assert r.json()["detail"][0]["campo"] == "valor"
 
 
+@pytest.mark.parametrize("valor", ["250.000", "1.5555", 2.555])
+def test_valor_de_mercado_com_mais_de_duas_casas_da_422(
+    fabrica: FabricaSessao, tmp_path: Path, valor: object
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _detalhe_apos(_cliente(fabrica), "PUT", "/valor-mercado", json={"valor": valor})
+    assert r.status_code == 422
+    assert r.json()["detail"] == [
+        {"campo": "valor", "mensagem": "use no máximo 2 casas decimais (centavos)"}
+    ]
+
+
 def test_acompanhar_e_deixar_de_acompanhar(fabrica: FabricaSessao, tmp_path: Path) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK])
     c = _cliente(fabrica)

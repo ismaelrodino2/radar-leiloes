@@ -38,8 +38,8 @@ cd C:\Users\User\radar-leiloes\.claude\worktrees\feat-plan-2-database-history-a3
   1. A lista mostra os mesmos imóveis do `radar funil`.
   2. Abra o detalhe de um imóvel: confira o caixa decomposto e as pendências. Se tiver matrícula baixada, clique para abrir o PDF.
   3. Anote "desocupado" com a data de hoje: a pendência de ocupação some.
-  4. Ponha um valor de mercado 10% acima da avaliação: o "desconto real" aparece ao lado do desconto da Caixa.
-  5. Em Configurações, ponha caixa de R$ 30.000 **sem salvar**: o contador muda, a lista não.
+  4. Ponha um valor de mercado 10% acima da avaliação: o "desconto real" aparece ao lado do desconto da Caixa. Digite só o número, do jeito brasileiro, sem "R$": `250.000` ou `250.000,00` (vírgula nos centavos). Ao lado do campo aparece "R$ 250.000,00" para você conferir; `2.5` ou `250.000.00` dão erro.
+  5. Em Configurações, ponha caixa `30.000` (ou `30.000,00`) **sem salvar**: ao lado aparece "R$ 30.000,00", o contador muda, a lista não.
   - Eu já conferi a API com os seus dados reais (lista, detalhe, simulação e token). Falta ver a tela.
 
 ## Planos anteriores (ainda abertas)
