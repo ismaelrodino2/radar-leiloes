@@ -5,7 +5,7 @@ from sqlalchemy import Connection
 
 from radar.adapters.ambiente import carregar_ambiente
 from radar.adapters.banco.conexao import criar_engine
-from radar.adapters.banco.modelos import Base
+from radar.adapters.banco.modelos import Base, incluir_objeto
 
 config = context.config
 
@@ -24,7 +24,9 @@ def _url() -> str:
 
 
 def _executar(conexao: Connection) -> None:
-    context.configure(connection=conexao, target_metadata=target_metadata)
+    context.configure(
+        connection=conexao, target_metadata=target_metadata, include_object=incluir_objeto
+    )
     with context.begin_transaction():
         context.run_migrations()
 
@@ -33,6 +35,7 @@ def run_migrations_offline() -> None:
     context.configure(
         url=_url(),
         target_metadata=target_metadata,
+        include_object=incluir_objeto,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )

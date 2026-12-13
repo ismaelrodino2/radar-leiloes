@@ -55,6 +55,7 @@ def engine(url_teste: str) -> Iterator[Engine]:
     motor = criar_engine(url_teste)
     try:
         with motor.begin() as conexao:
+            conexao.execute(text("DROP SCHEMA IF EXISTS mapas CASCADE"))
             conexao.execute(text("DROP SCHEMA public CASCADE"))
             conexao.execute(text("CREATE SCHEMA public"))
         configuracao = Config(str(ALEMBIC_INI))
@@ -74,7 +75,28 @@ def fabrica(engine: Engine) -> sessionmaker[Session]:
         conexao.execute(
             text(
                 "TRUNCATE documentos, visitas, historico_imoveis, imoveis, versoes_csv, coletas, "
-                "configuracao, envios, analises RESTART IDENTITY CASCADE"
+                "configuracao, envios, analises, medicoes_localizacao RESTART IDENTITY CASCADE"
             )
         )
     return criar_fabrica(engine)
+
+
+TABELAS_MAPAS = (
+    "fontes",
+    "referencias",
+    "municipios",
+    "setores",
+    "favelas",
+    "enchente",
+    "enchente_cobertura",
+    "comercio",
+    "enderecos",
+)
+
+
+@pytest.fixture
+def mapas_vazios(engine: Engine) -> Engine:
+    with engine.begin() as conexao:
+        tabelas = ", ".join(f"mapas.{t}" for t in TABELAS_MAPAS)
+        conexao.execute(text(f"TRUNCATE {tabelas} RESTART IDENTITY"))
+    return engine
