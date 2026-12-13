@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { cn } from "cn"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
@@ -7,7 +8,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { BotaoEmail } from "../BotaoEmail"
 import type { ApiPagina, EstadoImovel, FiltroImoveis, ItemImovel } from "../api"
 import { Carregando, Desconto, Preco, SeloEstado, Sobra } from "../componentes"
-import { ESTADOS_EM_ORDEM, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
+import { ESTADOS_EM_ORDEM, formatarPontos, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
 import { hashDe, irPara } from "../rotas"
 import { Erro } from "./Erro"
 
@@ -52,6 +53,19 @@ function Observacoes({ item }: { item: ItemImovel }) {
       ))}
       {item.verificacao_antiga && <span className="text-xs text-muted-foreground">verificação antiga</span>}
       {item.dados_mudaram && <span className="text-xs text-muted-foreground">os dados mudaram desde a verificação</span>}
+    </div>
+  )
+}
+
+/** A nota que a API mandou; vermelho só quando ela é fraca (é risco). */
+function NotaLocalizacao({ item }: { item: ItemImovel }) {
+  if (item.nota_localizacao === null) return <span className="text-xs text-muted-foreground">não medida</span>
+  return (
+    <div>
+      <div className={cn("tabular-nums", item.localizacao_fraca && "font-medium text-destructive")}>
+        {formatarPontos(item.nota_localizacao)}
+      </div>
+      {item.nota_provisoria && <div className="text-xs text-muted-foreground">provisória</div>}
     </div>
   )
 }
@@ -122,6 +136,7 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
               <TableHead>Caixa necessário</TableHead>
               <TableHead>Sobra</TableHead>
               <TableHead>Desconto</TableHead>
+              <TableHead>Localização</TableHead>
               <TableHead>Estado</TableHead>
               <TableHead>Motivo</TableHead>
             </TableRow>
@@ -148,6 +163,9 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
                 </TableCell>
                 <TableCell className="max-w-56 whitespace-normal">
                   <Desconto desconto={item.desconto} descontoReal={item.desconto_real} />
+                </TableCell>
+                <TableCell>
+                  <NotaLocalizacao item={item} />
                 </TableCell>
                 <TableCell>
                   <SeloEstado estado={item.estado} />
