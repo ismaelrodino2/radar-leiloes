@@ -65,6 +65,7 @@ export const DETALHE: DetalheImovel = {
     data_2o_leilao: null,
     site: "www.leiloeiro-exemplo.test/leilao",
     leiloeiro: null,
+    url_caixa: "https://venda-imoveis.caixa.gov.br/editais/EL00000000CPAEX.PDF",
   },
   matricula: {
     status: "baixado",

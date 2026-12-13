@@ -5,7 +5,13 @@ export type Rota = { tela: "lista" } | { tela: "imovel"; numero: string } | { te
 export function lerRota(hash: string): Rota {
   const caminho = hash.replace(/^#/, "")
   const imovel = /^\/imovel\/([^/]+)$/.exec(caminho)
-  if (imovel?.[1]) return { tela: "imovel", numero: decodeURIComponent(imovel[1]) }
+  if (imovel?.[1]) {
+    try {
+      return { tela: "imovel", numero: decodeURIComponent(imovel[1]) }
+    } catch {
+      return { tela: "lista" } // escape inválido ("%"): melhor a lista que uma página em branco
+    }
+  }
   if (caminho === "/configuracoes") return { tela: "configuracoes" }
   return { tela: "lista" }
 }

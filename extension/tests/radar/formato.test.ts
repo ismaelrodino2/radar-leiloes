@@ -3,7 +3,7 @@ import {
   formatarData,
   formatarPercentual,
   formatarReais,
-  linkExterno,
+  linkSeguro,
   rotuloEstado,
   rotuloMotivo,
   rotuloRegra,
@@ -48,9 +48,22 @@ describe("formato", () => {
     expect(rotuloMotivo("preço")).toBe("preço")
   })
 
-  it("link externo ganha https só quando não tem esquema", () => {
-    expect(linkExterno("www.leiloeiro-exemplo.test/leilao")).toBe("https://www.leiloeiro-exemplo.test/leilao")
-    expect(linkExterno("http://leiloeiro-exemplo.test")).toBe("http://leiloeiro-exemplo.test")
-    expect(linkExterno("HTTPS://leiloeiro-exemplo.test")).toBe("HTTPS://leiloeiro-exemplo.test")
+  it("link seguro ganha https só quando não tem esquema", () => {
+    expect(linkSeguro("www.leiloeiro-exemplo.test/leilao")).toBe("https://www.leiloeiro-exemplo.test/leilao")
+    expect(linkSeguro("www.x.com.br")).toBe("https://www.x.com.br/")
+    expect(linkSeguro("www.x.com.br:8080/leilao")).toBe("https://www.x.com.br:8080/leilao")
+    expect(linkSeguro("http://leiloeiro-exemplo.test/a")).toBe("http://leiloeiro-exemplo.test/a")
+    expect(linkSeguro("HTTPS://leiloeiro-exemplo.test/a")).toBe("https://leiloeiro-exemplo.test/a")
+  })
+
+  it("link seguro recusa tudo que não é http ou https", () => {
+    expect(linkSeguro("javascript:alert(1)")).toBeNull()
+    expect(linkSeguro("javascript://%0aalert(1)")).toBeNull()
+    expect(linkSeguro(" JavaScript:alert(1)")).toBeNull()
+    expect(linkSeguro("data:text/html,<script>alert(1)</script>")).toBeNull()
+    expect(linkSeguro("vbscript:msgbox(1)")).toBeNull()
+    expect(linkSeguro("ftp://leiloeiro-exemplo.test")).toBeNull()
+    expect(linkSeguro("")).toBeNull()
+    expect(linkSeguro("http://")).toBeNull()
   })
 })

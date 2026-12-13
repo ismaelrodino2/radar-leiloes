@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import type { ApiPagina, Configuracao, ErroCampo, Perfil, Regra, Simulacao } from "../api"
-import { Carregando, errosDoCampo, MensagensDoCampo, mensagemDe, Secao } from "../componentes"
+import { Carregando, errosDoCampo, ErrosGerais, errosSemCampo, MensagensDoCampo, mensagemDe, Secao } from "../componentes"
 import { REGRAS_EM_ORDEM, rotuloRegra } from "../formato"
 import { Erro } from "./Erro"
 
@@ -141,7 +141,7 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
   if (form === null || montada === null) return <Carregando />
 
   const erros = [...errosSalvar, ...errosSimulacao]
-  const geral = erros.filter((e) => !CAMINHOS.some((c) => errosDoCampo([e], c).length > 0))
+  const geral = errosSemCampo(erros, CAMINHOS)
 
   function mudar<S extends Parte>(secao: S, chave: keyof Configuracao[S], valor: unknown) {
     setErrosSalvar([])
@@ -217,15 +217,7 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
         </p>
         <Button onClick={() => void salvar()}>Salvar</Button>
         {aviso && <p className="text-sm">{aviso}</p>}
-        {geral.length > 0 && (
-          <ul className="text-sm text-destructive">
-            {geral.map((e) => (
-              <li key={`${e.campo}-${e.mensagem}`}>
-                {e.campo}: {e.mensagem}
-              </li>
-            ))}
-          </ul>
-        )}
+        <ErrosGerais erros={geral} />
       </div>
       <p className="text-sm text-muted-foreground">
         O contador simula com o que está na tela e não grava nada; só o botão "Salvar" grava. Use ponto para os centavos

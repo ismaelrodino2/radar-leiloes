@@ -1,12 +1,59 @@
-import { render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ErroApi } from "../../src/api"
 import { Configuracoes } from "../../src/radar/telas/Configuracoes"
+import type { Simulacao } from "../../src/radar/api"
 import { apiFalsa } from "./apiFalsa"
 import { CONFIG } from "./dados"
 
+afterEach(() => vi.useRealTimers())
+
+/** Deixa o tempo falso andar e as promessas pendentes resolverem dentro do act. */
+async function andar(ms: number) {
+  await act(() => vi.advanceTimersByTimeAsync(ms))
+}
+
 describe("Configuracoes", () => {
+  it("espera 300 ms sem mudança e simula uma vez só para mudanças seguidas", async () => {
+    vi.useFakeTimers()
+    const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 3, total: 10 } })
+    render(<Configuracoes api={api} />)
+    await andar(0)
+    await andar(300)
+    expect(api.simular).toHaveBeenCalledTimes(1)
+    const campo = screen.getByLabelText("Caixa disponível")
+    fireEvent.change(campo, { target: { value: "30000" } })
+    await andar(100)
+    fireEvent.change(campo, { target: { value: "31000" } })
+    await andar(299)
+    expect(api.simular).toHaveBeenCalledTimes(1)
+    await andar(1)
+    expect(api.simular).toHaveBeenCalledTimes(2)
+    expect(api.simular).toHaveBeenLastCalledWith({
+      ...CONFIG,
+      preferencias: { ...CONFIG.preferencias, caixa_disponivel: "31000" },
+    })
+  })
+
+  it("resposta antiga que chega depois não apaga a nova", async () => {
+    vi.useFakeTimers()
+    const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 3, total: 10 } })
+    const pendentes: ((s: Simulacao) => void)[] = []
+    api.simular.mockImplementation(() => new Promise<Simulacao>((r) => pendentes.push(r)))
+    render(<Configuracoes api={api} />)
+    await andar(0)
+    await andar(300)
+    fireEvent.change(screen.getByLabelText("Caixa disponível"), { target: { value: "30000" } })
+    await andar(300)
+    expect(pendentes).toHaveLength(2)
+    await act(async () => pendentes[1]?.({ passam: 5, total: 10 }))
+    expect(screen.getByText("5 de 10 imóveis passam")).toBeInTheDocument()
+    await act(async () => pendentes[0]?.({ passam: 1, total: 10 }))
+    expect(screen.getByText("5 de 10 imóveis passam")).toBeInTheDocument()
+    expect(screen.queryByText("1 de 10 imóveis passam")).toBeNull()
+  })
+
   it("contador ao vivo simula sem salvar", async () => {
     const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 3, total: 10 } })
     render(<Configuracoes api={api} esperaMs={0} />)

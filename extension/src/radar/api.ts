@@ -80,6 +80,8 @@ export interface Edital {
   /** Como está escrito no edital; pode vir sem esquema ("www..."). */
   site: string | null
   leiloeiro: string | null
+  /** PDF do edital no site da Caixa; `null` sem código. */
+  url_caixa: string | null
 }
 
 export interface Matricula {
@@ -228,8 +230,15 @@ export function criarApiPagina(
     async abrirMatricula(numero) {
       const resposta = await chamar(`/documentos/${encodeURIComponent(numero)}/matricula`)
       const url = ambiente.criarUrl(await resposta.blob())
-      await ambiente.abrirAba(url)
-      setTimeout(() => ambiente.revogarUrl(url), VIDA_URL_MS)
+      let abriu = false
+      try {
+        await ambiente.abrirAba(url)
+        abriu = true
+      } finally {
+        // Sem aba aberta, libera já; com aba, dá tempo de ela carregar o PDF.
+        if (abriu) setTimeout(() => ambiente.revogarUrl(url), VIDA_URL_MS)
+        else ambiente.revogarUrl(url)
+      }
     },
   }
 }
