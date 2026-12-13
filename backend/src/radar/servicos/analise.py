@@ -75,8 +75,10 @@ def _pendentes(fabrica: sessionmaker[Session]) -> list[_Pendente]:
         tentativas = tentativas_de_analise(sessao)
     fila: list[tuple[bool, int, int, DocumentoParaAnalise]] = []
     for doc in documentos:
-        if doc.tipo is TipoDocumento.EDITAL and doc.codigo != vigentes.get(doc.numero):
-            continue
+        if doc.tipo is TipoDocumento.EDITAL and (
+            doc.codigo is None or doc.codigo != vigentes.get(doc.numero)
+        ):
+            continue  # só o edital vigente; sem edital vigente, nenhum
         feitas = tentativas.get(doc.id, [])
         if any(ok or erro == TEXTO_CURTO[doc.tipo] for ok, erro in feitas):
             continue

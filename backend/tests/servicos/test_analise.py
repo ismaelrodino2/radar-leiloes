@@ -35,6 +35,9 @@ from tests.ia_exemplos import (
     EDITAL_OCUPADO,
     EDITAL_OCUPADO_LONGO,
     MATRICULA_COM_PENHORA,
+    MATRICULA_FRACAO_IDEAL,
+    TRECHO_FRACAO,
+    TRECHO_IMOVEL_INTEIRO,
     TRECHO_PENHORA,
 )
 from tests.paginas import LINKS_SFI, PAGINA_SEM_ONUS
@@ -345,3 +348,45 @@ def test_edital_de_venda_direta_nao_entra_na_fila(
     analisador = AnalisadorFalso(_analise(), edital=OCUPADO)
     analisar_pendentes(fabrica, OcrFalso(MATRICULA_COM_PENHORA), analisador, tmp_path, AGORA)
     assert analisador.editais == []
+
+
+def test_edital_sem_codigo_nao_entra_na_fila_sem_edital_vigente(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_OK])
+    _gravar_doc(fabrica, tipo=TipoDocumento.EDITAL, codigo=None, texto=EDITAL_OCUPADO_LONGO)
+    analisador = AnalisadorFalso(_analise(), edital=OCUPADO)
+    r = analisar_pendentes(fabrica, OcrFalso(MATRICULA_COM_PENHORA), analisador, tmp_path, AGORA)
+    assert (r.analisadas, r.pendentes) == (1, 0) and analisador.editais == []
+
+
+def _fracao_lida_do_banco(
+    fabrica: sessionmaker[Session], tmp_path: Path, texto: str, fracao: bool, trecho: str
+) -> ResultadoRegra:
+    _preparar_com_matricula(fabrica, tmp_path, [LINHA_OK])
+    analise = AnaliseMatricula((), fracao, CERTIDAO, "dublê", trecho)
+    analisar_pendentes(fabrica, OcrFalso(texto), AnalisadorFalso(analise), tmp_path, AGORA)
+    [achado] = [
+        a
+        for a in _avaliado(fabrica).achados_por_fonte
+        if a.regra == Regra.FRACAO_IDEAL and a.fonte == Fonte.MATRICULA_IA
+    ]
+    return achado.resultado
+
+
+def test_fracao_ideal_com_trecho_vira_achou_depois_do_banco(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    resultado = _fracao_lida_do_banco(
+        fabrica, tmp_path, MATRICULA_FRACAO_IDEAL, True, TRECHO_FRACAO
+    )
+    assert resultado == ResultadoRegra.ACHOU
+
+
+def test_imovel_inteiro_com_trecho_passa_depois_do_banco(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    resultado = _fracao_lida_do_banco(
+        fabrica, tmp_path, MATRICULA_COM_PENHORA, False, TRECHO_IMOVEL_INTEIRO
+    )
+    assert resultado == ResultadoRegra.PASSOU
