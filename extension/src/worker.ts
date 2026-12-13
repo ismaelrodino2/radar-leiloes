@@ -1,11 +1,14 @@
 import { criarApiRadar } from "./api"
 import { lerConfiguracao } from "./config"
 import { limparRodadaObsoleta } from "./estadoRodada"
-import { criarNavegadorChrome } from "./navegador"
+import { comWorkerAcordado, criarNavegadorChrome, fecharAbasEsquecidas } from "./navegador"
 import { executarRodada } from "./rodada"
 import type { FimRodada, Progresso } from "./tipos"
 
 let emAndamento = false
+// Worker novo nunca tem rodada em andamento: abas da Caixa no grupo "Radar" são restos de um
+// worker encerrado. A rodada espera essa limpeza, para não fechar a própria aba.
+const limpeza = fecharAbasEsquecidas().catch(() => 0)
 
 const gravar = (dados: { progresso?: Progresso | null; fim?: FimRodada | null; rodando?: boolean }) =>
   chrome.storage.session.set({ rodada: dados })
@@ -17,16 +20,19 @@ async function iniciar(): Promise<void> {
   try {
     await chrome.action.setBadgeText({ text: "" })
     await gravar({ progresso: null, fim: null, rodando: true })
+    await limpeza
     const { url, token } = await lerConfiguracao()
-    const fim = await executarRodada({
-      api: criarApiRadar(url, token),
-      navegador: criarNavegadorChrome(),
-      esperar: (ms) => new Promise((r) => setTimeout(r, ms)),
-      aoProgredir: (p) => {
-        ultimo = p
-        void gravar({ progresso: p, fim: null, rodando: true })
-      },
-    })
+    const fim = await comWorkerAcordado(() =>
+      executarRodada({
+        api: criarApiRadar(url, token),
+        navegador: criarNavegadorChrome(),
+        esperar: (ms) => new Promise((r) => setTimeout(r, ms)),
+        aoProgredir: (p) => {
+          ultimo = p
+          void gravar({ progresso: p, fim: null, rodando: true })
+        },
+      }),
+    )
     if (fim.motivo === "desafio") await chrome.action.setBadgeText({ text: "!" })
     await gravar({ progresso: ultimo, fim, rodando: false })
   } catch (e) {

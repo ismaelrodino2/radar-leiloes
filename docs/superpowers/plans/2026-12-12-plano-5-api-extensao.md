@@ -252,8 +252,9 @@ git commit -m "feat: computed verification queue and raw page capture endpoint"
   - `api.ts`: `criarApiRadar(baseUrl: string, token: string, buscar?: typeof fetch): ApiRadar`; `class ErroApi extends Error`
   - Mensagens: fila vazia → `"Nada para verificar."`; concluída → `"5 de 5 verificados."`; desafio → `"O site pediu confirmação humana. Rodada parada em 2 de 5; abra a página no Chrome se quiser conferir."`; API → a mensagem do `ErroApi`
   - `popup/textos.ts`: `textoProgresso(p: Progresso): string` → `"3 de 5 verificados"`
-  - `worker.ts`: ouve `chrome.runtime.onMessage` `{tipo: "iniciar"}`; ignora se já houver rodada; grava `Progresso` e `FimRodada` em `chrome.storage.session` (chave `rodada`); desafio põe `"!"` no badge
+  - `worker.ts`: ouve `chrome.runtime.onMessage` `{tipo: "iniciar"}`; ignora se já houver rodada; grava `Progresso` e `FimRodada` em `chrome.storage.session` (chave `rodada`); desafio põe `"!"` no badge; a rodada roda dentro de `comWorkerAcordado` e só começa depois de `fecharAbasEsquecidas` (chamada quando o worker sobe)
   - `navegador.ts`: cria a aba com `active: false`, põe no grupo "Radar" (cria o grupo se não existir; `collapsed: false`), espera `status === "complete"` ou o tempo esgotar, lê com `chrome.scripting.executeScript` (`document.body.innerText`, `[...document.links]` com texto e `href`, `[...document.images]` com `src`) e fecha a aba num `finally`
+  - `navegador.ts`: `comWorkerAcordado<T>(f: () => Promise<T>, intervaloMs = 20000): Promise<T>` chama `chrome.runtime.getPlatformInfo()` a cada 20 s enquanto `f` roda e para num `finally`. Sem isso, o MV3 encerra o worker ocioso em cerca de 30 s, o mesmo tempo da espera por página, e o `finally` que fecha a aba nunca roda. `fecharAbasEsquecidas(): Promise<number>` fecha as abas do grupo "Radar" cuja URL (ou `pendingUrl`) começa com `https://venda-imoveis.caixa.gov.br/`: restos de um worker encerrado no meio da rodada
 
 - [ ] **Step 1: Pedir ao usuário para instalar o Node.js**
 

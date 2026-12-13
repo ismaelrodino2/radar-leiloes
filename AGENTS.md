@@ -44,4 +44,5 @@ Radar que coleta imóveis de leilão e de venda direta, começando pelo CSV da C
 - Baixar o CSV duas vezes seguidas, em pouco tempo, devolveu um redirecionamento HTTP 302 (provável bloqueio anti-robô). Evite downloads repetidos e, ao testar, use `--arquivo` com o arquivo já salvo.
 - O download da Caixa tem intervalo mínimo de 60 minutos entre tentativas, contando as que falharam. Para testar, use `coletar --arquivo`.
 - As abas que a extensão abre ficam num grupo aberto: abas num grupo recolhido não carregam no Chrome, então nunca recolha o grupo "Radar".
+- O Chrome encerra o service worker da extensão (MV3) depois de uns 30 s sem chamada de API, o mesmo tempo da espera por página. Durante a rodada, `comWorkerAcordado` o mantém acordado; ao subir, o worker fecha as abas da Caixa esquecidas no grupo "Radar".
 - A DLL do psycopg é bloqueada pelo Windows neste PC, por isso o driver do banco é o pg8000.

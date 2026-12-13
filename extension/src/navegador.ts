@@ -3,6 +3,37 @@ import { carregou, leituraSemScript } from "./leitura"
 import { TempoEsgotado, type LeituraAba, type Navegador } from "./tipos"
 
 const NOME_GRUPO = "Radar"
+// MV3: sem nenhuma chamada de API, o Chrome encerra o worker em cerca de 30 s, o mesmo tempo
+// da espera máxima por página. Uma chamada barata a cada 20 s o mantém acordado na rodada.
+const INTERVALO_ACORDADO_MS = 20_000
+
+/** Roda `f` com o worker acordado; o intervalo para no fim, com sucesso ou erro. */
+export async function comWorkerAcordado<T>(f: () => Promise<T>, intervaloMs = INTERVALO_ACORDADO_MS): Promise<T> {
+  const relogio = setInterval(() => {
+    chrome.runtime.getPlatformInfo().catch(() => undefined)
+  }, intervaloMs)
+  try {
+    return await f()
+  } finally {
+    clearInterval(relogio)
+  }
+}
+
+/**
+ * Fecha as abas da Caixa que ficaram no grupo "Radar" quando um worker foi encerrado no meio
+ * da rodada (o `finally` que as fecharia não rodou). Devolve quantas fechou.
+ */
+export async function fecharAbasEsquecidas(): Promise<number> {
+  const ids: number[] = []
+  for (const grupo of await chrome.tabGroups.query({ title: NOME_GRUPO })) {
+    for (const aba of await chrome.tabs.query({ groupId: grupo.id })) {
+      const url = aba.url || aba.pendingUrl || ""
+      if (aba.id !== undefined && urlPermitida(url)) ids.push(aba.id)
+    }
+  }
+  if (ids.length > 0) await chrome.tabs.remove(ids)
+  return ids.length
+}
 
 async function agruparAba(tabId: number): Promise<void> {
   const grupos = await chrome.tabGroups.query({ title: NOME_GRUPO })
