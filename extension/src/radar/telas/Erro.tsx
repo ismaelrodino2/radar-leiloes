@@ -2,6 +2,7 @@ import { abrirOpcoes } from "../../abas"
 import { ErroApi } from "../../api"
 import { Button } from "@/components/ui/button"
 import { mensagemDe, Secao } from "../componentes"
+import { hashDe } from "../rotas"
 
 function oQueFazer(erro: unknown): string {
   if (erro instanceof ErroApi && erro.status === undefined) {
@@ -18,6 +19,21 @@ function oQueFazer(erro: unknown): string {
 
 /** Tela de erro: o que deu errado e o que fazer, em vez de uma página em branco. */
 export function Erro({ erro }: { erro: unknown }) {
+  // 404 aqui é imóvel que o radar não conhece (link velho ou número errado), não API fora do ar.
+  if (erro instanceof ErroApi && erro.status === 404) {
+    return (
+      <div className="p-6">
+        <Secao titulo="Imóvel não encontrado" className="max-w-xl">
+          <p className="mb-4 text-sm text-muted-foreground">
+            O radar não tem nenhum imóvel com esse número. Confira o link ou procure na lista.
+          </p>
+          <a className="text-sm underline" href={hashDe({ tela: "lista" })}>
+            voltar para a lista
+          </a>
+        </Secao>
+      </div>
+    )
+  }
   return (
     <div className="p-6">
       <Secao titulo="Não deu para falar com o radar" className="max-w-xl">

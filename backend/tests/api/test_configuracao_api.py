@@ -251,3 +251,38 @@ def test_json_malformado_aponta_o_corpo(fabrica: FabricaSessao) -> None:
     )
     assert r.status_code == 422
     assert r.json()["detail"] == [{"campo": "corpo", "mensagem": "JSON inválido"}]
+
+
+def test_put_cria_a_configuracao_quando_nao_existe(fabrica: FabricaSessao) -> None:
+    c = _cliente(fabrica)
+    assert c.get("/configuracao", headers=AUTH).status_code == 409
+    corpo = {
+        "preferencias": {
+            "caixa_disponivel": "30000",
+            "cidades": ["PORTO ALEGRE"],
+            "preco_minimo": "0",
+            "preco_maximo": "200000",
+            "desconto_minimo": "10",
+            "financiar": True,
+            "percentual_financiado": "80",
+        },
+        "custos": {
+            "itbi_percentual_padrao": "3",
+            "itbi_por_cidade": {},
+            "registro_percentual": "1.5",
+            "comissao_leiloeiro_percentual": "5",
+            "manutencao_mensal": "400",
+        },
+        "regras": {
+            "perfil": "equilibrado",
+            "ligadas": ["gravame"],
+            "folga_caixa_percentual": "0",
+            "area_minima_m2": "30",
+        },
+    }
+    r = c.put("/configuracao", json=corpo, headers=AUTH)
+    assert r.status_code == 200, r.text
+    lida = _configuracao(c)
+    assert lida == r.json()
+    assert lida["preferencias"]["caixa_disponivel"] == "30000.00"
+    assert lida["regras"]["perfil"] == "equilibrado" and lida["regras"]["ligadas"] == ["gravame"]

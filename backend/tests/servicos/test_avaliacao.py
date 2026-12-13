@@ -388,3 +388,16 @@ def test_red_flags_e_alertas_juntam_etapa_1_visita_e_anotacao_na_ordem_das_regra
         OCUPADO_ANOTADO,
     )
     assert a.alertas(frozenset({Regra.OCUPADO, Regra.FRACAO_IDEAL})) == (Regra.GRAVAME,)
+
+
+def test_desocupado_anotado_nao_tira_a_pendencia_de_ocupacao_se_a_fonte_diz_ocupado(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path)
+    leitura = LeituraPagina((OCUPADO_DA_PAGINA,), None, False, None, ())
+    with fabrica.begin() as s:
+        gravar_visita(s, visita(), AGORA, leitura)
+        criar_anotacao(s, "1000000000001", date(2026, 12, 12), "liguei", Ocupacao.DESOCUPADO, AGORA)
+    d = _detalhar(fabrica)
+    assert d.avaliado.estado is EstadoImovel.RED_FLAG
+    assert "ocupação: confira" in d.pendencias

@@ -28,7 +28,8 @@ def motivos_de_interesse(resultado: ResultadoEtapa1) -> tuple[str, ...]:
     else:
         motivos = [f"cabe no seu caixa com sobra de {formatar_reais(resultado.sobra)}"]
     motivos.append(
-        f"desconto de {formatar_percentual(resultado.imovel.desconto)} sobre a avaliação do banco"
+        f"desconto de {formatar_percentual(resultado.imovel.desconto)} sobre a avaliação do banco;"
+        " confira o valor de mercado"
     )
     if resultado.imovel.aceita_financiamento:
         motivos.append("aceita financiamento")

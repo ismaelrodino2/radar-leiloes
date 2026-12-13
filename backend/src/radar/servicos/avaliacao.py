@@ -29,7 +29,7 @@ from radar.core.configuracao import Configuracao
 from radar.core.documentos import StatusDocumento
 from radar.core.edital import DadosEdital, leilao_encerrado
 from radar.core.estado import EstadoImovel, StatusVisita, Verificacao, decidir_estado
-from radar.core.fila import verificacao_antiga
+from radar.core.fila import pode_entrar_na_fila, verificacao_antiga
 from radar.core.funil import ResultadoEtapa1, aplicar_etapa1
 from radar.core.historico import RegistroHistorico
 from radar.core.imovel import Modalidade
@@ -96,6 +96,15 @@ class ImovelAvaliado:
         """Etapa 1, visita e anotações, combinados: por regra, o achado mais grave."""
         return combinar(
             (*self.resultado.achados, *self.achados_da_visita, *self.achados_do_usuario)
+        )
+
+    @property
+    def pode_verificar(self) -> bool:
+        """O pedido de "verificar de novo" só vale para quem a fila visita (mesma regra)."""
+        return pode_entrar_na_fila(
+            passou=self.resultado.passou,
+            ativo=self.estado is not EstadoImovel.SAIU_DA_LISTA,
+            link=self.resultado.imovel.link,
         )
 
     def _acharam(self) -> list[Achado]:
@@ -249,7 +258,8 @@ def detalhar_imovel(
         avaliado=avaliado,
         historico=historico_do_imovel(sessao, numero),
         anotacoes=anotacoes_do_imovel(sessao, numero),
-        pendencias=pendencias(avaliado.achado_ocupacao, avaliado.valor_mercado),
+        # A ocupação combinada: "desocupado" anotado não tira a pendência se uma fonte diz ocupado.
+        pendencias=pendencias(avaliado.achados.get(Regra.OCUPADO), avaliado.valor_mercado),
         motivos_de_interesse=motivos_de_interesse(resultado) if interessa else (),
         achados=avaliado.achados,
         fotos=fotos_da_ultima_visita(sessao, numero),

@@ -238,8 +238,18 @@ describe("Detalhe", () => {
     expect(api.gravarValorMercado).not.toHaveBeenCalled()
   })
 
-  it("imóvel desconhecido mostra a mensagem do servidor", async () => {
+  it("imóvel desconhecido diz que não achou e leva de volta para a lista", async () => {
     render(<Detalhe numero="9" api={apiFalsa({ falha: new ErroApi("imóvel desconhecido", 404) })} />)
-    expect(await screen.findByText(/imóvel desconhecido/)).toBeInTheDocument()
+    expect(await screen.findByRole("region", { name: "Imóvel não encontrado" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "voltar para a lista" })).toHaveAttribute("href", "#/")
+    expect(screen.queryByText(/Não deu para falar com o radar/)).toBeNull()
+    expect(screen.queryByText(/confira a URL e o token/)).toBeNull()
+  })
+
+  it("sem como entrar na fila, não oferece verificar de novo", async () => {
+    const detalhe = { ...DETALHE, estado: "fora_do_funil" as const, pode_verificar: false }
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
+    await screen.findByRole("button", { name: "acompanhar" })
+    expect(screen.queryByRole("button", { name: "verificar de novo" })).toBeNull()
   })
 })

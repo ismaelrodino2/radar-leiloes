@@ -9,10 +9,9 @@ from radar.adapters.banco.repositorio import (
     ultimas_visitas,
 )
 from radar.core.configuracao import Configuracao
-from radar.core.fila import precisa_verificar
+from radar.core.fila import pode_entrar_na_fila, precisa_verificar
 from radar.servicos.avaliacao import avaliar_ativos
 
-PREFIXO_LINK = "https://venda-imoveis.caixa.gov.br/"
 _NUNCA = datetime.min.replace(tzinfo=UTC)
 
 
@@ -33,8 +32,8 @@ def montar_fila(sessao: Session, configuracao: Configuracao, limite: int = 10) -
     candidatos = [
         r
         for r in avaliacao.resultados
-        if r.passou
-        and r.imovel.link.startswith(PREFIXO_LINK)
+        # `avaliar_ativos` só traz quem está na lista.
+        if pode_entrar_na_fila(passou=r.passou, ativo=True, link=r.imovel.link)
         and precisa_verificar(
             visitas.get(r.imovel.numero),
             mudancas.get(r.imovel.numero, _NUNCA),

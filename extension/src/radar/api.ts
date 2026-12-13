@@ -63,7 +63,7 @@ export interface ItemImovel {
 export interface Parcela {
   parcela: string
   valor: string
-  /** "dado do imóvel" | "parâmetro seu" | "regra conservadora" */
+  /** "CSV + preferência" | "parâmetro seu" | "regra conservadora" */
   origem: string
 }
 
@@ -119,6 +119,8 @@ export interface DetalheImovel extends ItemImovel {
   matricula: Matricula
   anotacoes: Anotacao[]
   valor_mercado: string | null
+  /** A fila visitaria o imóvel com "verificar de novo" (ativo, passa na etapa 1, página na Caixa). */
+  pode_verificar: boolean
 }
 
 export interface Configuracao {
