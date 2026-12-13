@@ -128,3 +128,45 @@ def test_baixar_com_erro_sai_com_um(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     r = runner.invoke(app, ["mapas", "baixar", "--dados-dir", str(tmp_path)], env=ENV)
     assert r.exit_code == 1
     assert "setores: erro (o servidor respondeu 404)" in r.output
+
+
+def test_carregar_mostra_as_linhas(
+    monkeypatch: pytest.MonkeyPatch, url_teste: str, tmp_path: Path
+) -> None:
+    chamadas: list[dict[str, object]] = []
+
+    def falso(engine: object, pasta: Path, agora: object, **opcoes: object) -> dict[str, int]:
+        chamadas.append({"pasta": pasta, **opcoes})
+        return {"setores": 12345, "comercio": 7}
+
+    monkeypatch.setattr("radar.cli.mapas.carregar_mapas", falso)
+    r = _invocar_banco(
+        url_teste,
+        "mapas",
+        "carregar",
+        "--so",
+        "setores",
+        "--so",
+        "comercio",
+        "--dados-dir",
+        tmp_path,
+    )
+    assert r.exit_code == 0, r.output
+    assert "setores: 12.345 linhas" in r.output
+    assert "comercio: 7 linhas" in r.output
+    assert "radar localizar" in r.output
+    assert chamadas[0]["pasta"] == tmp_path / "mapas"
+    assert chamadas[0]["so"] == ["setores", "comercio"]
+    assert "docker run" in str(chamadas[0]["comando"])
+
+
+def test_carregar_sem_arquivos(mapas_vazios: Engine, url_teste: str, tmp_path: Path) -> None:
+    r = _invocar_banco(url_teste, "mapas", "carregar", "--so", "enderecos", "--dados-dir", tmp_path)
+    assert r.exit_code == 1
+    assert "rode `radar mapas baixar`" in r.output
+
+
+def test_carregar_fonte_desconhecida(url_teste: str, tmp_path: Path) -> None:
+    r = _invocar_banco(url_teste, "mapas", "carregar", "--so", "praias", "--dados-dir", tmp_path)
+    assert r.exit_code == 1
+    assert "praias" in r.output

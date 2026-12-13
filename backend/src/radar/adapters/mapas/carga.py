@@ -113,8 +113,13 @@ def _csv_do_zip(caminho: Path, encoding: str, separador: str) -> Iterator[dict[s
             )
 
 
+# Renda do responsável, agregados do Censo 2022 (dicionário
+# `dicionario_de_dados_renda_responsavel_20260508.xlsx`), conferidos no arquivo real.
 ENCODING_RENDA = "utf-8"
 SEPARADOR_RENDA = ";"
+COLUNA_CODIGO_SETOR = "CD_SETOR"
+COLUNA_CODIGO_MUNICIPIO = "CD_MUN"
+COLUNA_RENDA_MEDIA = "V06004"
 
 
 def ler_renda(

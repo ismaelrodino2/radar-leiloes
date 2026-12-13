@@ -11,7 +11,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
+from radar.adapters.mapas.carga import NOMES_FONTES
 from radar.adapters.mapas.consultas import versao_mapas
+from radar.adapters.mapas.conversao import ConversaoFalhou
 from radar.adapters.mapas.download import (
     FONTES,
     StatusDownloadMapa,
@@ -30,6 +32,7 @@ from radar.core.localizacao import (
 )
 from radar.core.resumo import AVISO_TRIAGEM
 from radar.servicos.localizacao import ResumoLocalizacao, localizar, medir_endereco
+from radar.servicos.mapas import ArquivoDeMapaAusente, carregar_mapas
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[3]
 DADOS_PADRAO = RAIZ_BACKEND.parent / "dados"
@@ -49,7 +52,7 @@ def _falhar(mensagem: str) -> typer.Exit:
 def _erros() -> Iterator[None]:
     try:
         yield
-    except (AmbienteInvalido, ReferenciasInvalidas) as erro:
+    except (AmbienteInvalido, ReferenciasInvalidas, ConversaoFalhou, ArquivoDeMapaAusente) as erro:
         raise _falhar(str(erro)) from erro
     except SQLAlchemyError as erro:
         raise _falhar(MENSAGEM_BANCO) from erro
@@ -173,3 +176,35 @@ def baixar(
         typer.echo(f"{fonte.nome}: {status.value} ({detalhe})")
     if any(status is StatusDownloadMapa.ERRO for _, status, _ in resultado):
         raise typer.Exit(code=1)
+
+
+@mapas_app.command("carregar")
+def carregar(
+    so: Annotated[
+        list[str] | None,
+        typer.Option(help=f"Só esta fonte (pode repetir): {', '.join(NOMES_FONTES)}."),
+    ] = None,
+    dados_dir: Annotated[Path, typer.Option(help="Pasta dos dados coletados.")] = DADOS_PADRAO,
+) -> None:
+    """Converte os mapas baixados (no container do GDAL) e grava no banco (schema mapas)."""
+    desconhecidas = [f for f in so or [] if f not in NOMES_FONTES]
+    if desconhecidas:
+        raise _falhar(
+            f"fonte desconhecida: {', '.join(desconhecidas)}. Use {', '.join(NOMES_FONTES)}."
+        )
+    with _erros():
+        ambiente = carregar_ambiente()
+        engine = criar_engine(ambiente.database_url)
+        try:
+            linhas = carregar_mapas(
+                engine,
+                dados_dir / "mapas",
+                datetime.now(UTC),
+                comando=ambiente.gdal_comando,
+                so=so or [],
+            )
+        finally:
+            engine.dispose()
+    for fonte, quantas in linhas.items():
+        typer.echo(f"{fonte}: {_quantos(quantas, 'linha', 'linhas')}")
+    typer.echo("Mapas carregados. Rode `radar localizar` para medir os imóveis com os mapas novos.")
