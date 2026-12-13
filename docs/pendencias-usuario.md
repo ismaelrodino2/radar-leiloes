@@ -8,7 +8,7 @@ cd C:\Users\User\radar-leiloes\.claude\worktrees\feat-plan-2-database-history-a3
 
 ## Plano 5 (API e extensão)
 
-- [ ] **Recarregar a extensão no Chrome** (mudou nesta noite). Primeiro gere o build:
+- [x] **Recarregar a extensão no Chrome** (mudou nesta noite). Primeiro gere o build: *(Feito em 13/12/2026.)*
   ```powershell
   cd extension; npm run build; cd ..
   ```
@@ -29,12 +29,12 @@ cd C:\Users\User\radar-leiloes\.claude\worktrees\feat-plan-2-database-history-a3
   cd backend; uv run python -m radar documentos NUMERO_DO_IMOVEL
   ```
   Esperado: datas do 1º e 2º leilão, site e leiloeiro (ou "não encontrado no edital").
-- [ ] **Conferir um PDF de matrícula real:** com o seu caixa de R$ 20.000, nenhum imóvel passa na etapa 1, então nenhuma matrícula foi baixada. Quando algum passar, rode `uv run python -m radar matriculas` e abra um PDF em `dados\caixa\matriculas\`.
+- [x] **Conferir um PDF de matrícula real:** com o seu caixa de R$ 20.000, nenhum imóvel passa na etapa 1, então nenhuma matrícula foi baixada. Quando algum passar, rode `uv run python -m radar matriculas` e abra um PDF em `dados\caixa\matriculas\`. *(13/12/2026: 1 matrícula baixada com o caixa subido por um tempo; o caixa voltou para R$ 20.000. Falta só abrir o PDF em `dados\caixa\matriculas\`.)*
 - [ ] **Decidir sobre números reais no repositório:** o documento `docs/produto/recon-caixa-2026-12-12.md` (já enviado ao GitHub) cita dois números reais de imóvel. Se quiser apagar, é preciso editar esse arquivo e, para sumir do histórico, reescrever commits. Eu não mexi.
 
 ## Plano 7 (página do Radar)
 
-- [ ] **Usar a página do Radar no Chrome.** Antes: reinicie o `radar api` (item do plano 6) e gere o build da extensão (`cd extension; npm run build`). Recarregue a extensão em `chrome://extensions` e clique em "abrir o Radar" no popup. Roteiro:
+- [x] **Usar a página do Radar no Chrome.** Antes: reinicie o `radar api` (item do plano 6) e gere o build da extensão (`cd extension; npm run build`). Recarregue a extensão em `chrome://extensions` e clique em "abrir o Radar" no popup. Roteiro: *(Feito em 13/12/2026: a lista abre pelo link do e-mail.)*
   1. A lista mostra os mesmos imóveis do `radar funil`.
   2. Abra o detalhe de um imóvel: confira o caixa decomposto e as pendências. Se tiver matrícula baixada, clique para abrir o PDF.
   3. Anote "desocupado" com a data de hoje: a pendência de ocupação some.
@@ -46,7 +46,7 @@ cd C:\Users\User\radar-leiloes\.claude\worktrees\feat-plan-2-database-history-a3
 
 Eu não pude testar estas três coisas à noite (não tenho navegador de verdade, e-mail de verdade nem o Agendador). Faça na ordem.
 
-- [ ] **a) Testar o link `radar.localhost`.**
+- [x] **a) Testar o link `radar.localhost`.**
   1. Gere o build e recarregue a extensão:
      ```powershell
      cd extension; npm run build; cd ..
@@ -58,7 +58,7 @@ Eu não pude testar estas três coisas à noite (não tenho navegador de verdade
   - Esperado: abre a página do Radar numa aba do Chrome.
   - Feito em 13/12/2026: no primeiro teste o Chrome bloqueou a página (`ERR_BLOCKED_BY_CLIENT`), porque o clique vinha do webmail. Agora quem abre o Radar é a extensão (veja `extension/README.md`). Falta só repetir o clique.
   - Se não abrir: me avise que falhou, que eu faço a troca. A troca é tirar a regra (`extension/public/regras.json`) e a permissão do manifesto, e deixar `RADAR_LINK_RADAR=` vazio no `.env`. Daí o e-mail só diz "clique no ícone do Radar no Chrome".
-- [ ] **b) Configurar o e-mail de verdade (SMTP) e mandar um teste.**
+- [x] **b) Configurar o e-mail de verdade (SMTP) e mandar um teste.** *(Feito em 13/12/2026: Gmail como remetente, Hotmail como destinatário.)*
   1. Crie uma "senha de app". É uma senha só para o radar, diferente da sua senha normal. No Gmail: entre na sua conta Google, ligue a "verificação em duas etapas" e procure "Senhas de app"; crie uma chamada "radar" e copie as 16 letras. No Outlook: em "Segurança" da conta Microsoft, ligue a verificação em duas etapas e crie uma "senha de app".
   2. No `.env` (copie as linhas de `.env.example`), preencha, por exemplo para o Gmail:
      ```
@@ -77,7 +77,7 @@ Eu não pude testar estas três coisas à noite (não tenho navegador de verdade
      ```
   - Esperado: chega o e-mail "Radar: teste de envio" na caixa de entrada, e também no celular. Ele é só um teste do envio, sem imóveis nem links; o resumo com os links da Caixa é o do passo a.3.
   - Se falhar: o comando diz o erro (sem mostrar a senha). O `email teste` não entra em `radar envios`; só o diário e o botão entram. Erro de senha quase sempre é senha de app errada ou a verificação em duas etapas desligada.
-- [ ] **c) Agendar o envio das 07:00.** Na raiz da worktree:
+- [x] **c) Agendar o envio das 07:00.** Na raiz da worktree: *(Feito em 13/12/2026 e testado com a tarefa rodando sozinha. ATENÇÃO: a tarefa aponta para a worktree; depois do merge, rode o script de novo na pasta principal.)*
   ```powershell
   powershell -ExecutionPolicy Bypass -File backend\scripts\agendar-email.ps1
   ```
@@ -101,7 +101,7 @@ Eu não pude rodar a IA de verdade à noite: o Tesseract e o Ollama não estão 
   ```
   - Esperado: termina sem erro (se já estava feito, não imprime nenhum "Running upgrade").
   - Depois feche a janela do `radar api` e abra de novo (`uv run python -m radar api`), gere o build da extensão (`cd ..\extension; npm run build`) e recarregue-a em `chrome://extensions`.
-- [ ] **a) Preparar o OCR (escolha um dos dois).**
+- [x] **a) Preparar o OCR (escolha um dos dois).** *(Feito em 13/12/2026: container `radar-ocr` no `.env`.)*
   - **Opção 1, Tesseract no Windows:**
     ```powershell
     winget install UB-Mannheim.TesseractOCR
@@ -121,7 +121,7 @@ Eu não pude rodar a IA de verdade à noite: o Tesseract e o Ollama não estão 
     RADAR_OCR_COMANDO=docker run --rm -i radar-ocr tesseract
     ```
     - Esperado: o build termina sem erro (se a imagem já existe, ele termina rápido).
-- [ ] **b) Instalar o Ollama e baixar o modelo.**
+- [x] **b) Instalar o Ollama e baixar o modelo.** *(Feito: qwen3:8b.)*
   ```powershell
   winget install Ollama.Ollama
   ```
@@ -132,7 +132,7 @@ Eu não pude rodar a IA de verdade à noite: o Tesseract e o Ollama não estão 
   - Esperado: o download do modelo (uns 5 GB) termina com "success".
   - Para usar outro modelo, troque `RADAR_MODELO_IA` no `.env` (por exemplo `RADAR_MODELO_IA=ollama:outro-modelo`) e rode `ollama pull` dele.
   - Se o `ia analisar` disser "Ollama fora do ar": abra o Ollama pelo menu Iniciar ou rode `ollama serve` numa janela separada.
-- [ ] **c) Ler uma matrícula e conferir no PDF.**
+- [x] **c) Ler uma matrícula e conferir no PDF.** *(13/12/2026: leitura feita, levou 55 min e teve confiança 0,00; o qwen3:8b citou trechos que não existem e não informou o ato dos ônus, e a conferência marcou tudo como não verificado. Falta conferir no PDF e decidir o modelo forte, item a do plano 10.)*
   ```powershell
   cd backend; uv run python -m radar ia analisar --limite 1
   ```
