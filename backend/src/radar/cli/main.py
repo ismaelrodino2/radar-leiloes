@@ -51,6 +51,7 @@ from radar.core.textos import (
     MENSAGEM_BANCO,
     NAO_VERIFICADO,
     ROTULO_ANTIGA_TABELA,
+    ROTULO_DADOS_MUDARAM,
     ROTULO_ESTADO_TABELA,
 )
 from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado
@@ -93,6 +94,8 @@ def _texto_estado(avaliado: ImovelAvaliado) -> str:
     texto = ROTULO_ESTADO_TABELA[avaliado.estado]
     if avaliado.verificacao_antiga:
         texto += f" ({ROTULO_ANTIGA_TABELA})"
+    if avaliado.dados_mudaram:
+        texto += f" ({ROTULO_DADOS_MUDARAM})"
     return texto
 
 

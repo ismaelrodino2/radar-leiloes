@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -15,7 +15,7 @@ from radar.core.achados import Achado, Fonte, ResultadoRegra
 from radar.core.estado import EstadoImovel, StatusVisita
 from radar.core.pagina import LeituraPagina
 from radar.core.regras import Regra
-from radar.servicos.avaliacao import avaliar_com_estado
+from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado
 from radar.servicos.fila import montar_fila
 from radar.servicos.verificacao import (
     ImovelDesconhecido,
@@ -221,3 +221,40 @@ def test_pagina_que_nao_e_de_detalhe_nao_apaga_a_leitura_anterior(
     registrar_visita(fabrica, visita(texto=PAGINA_GRAVAME_COMPRADOR, links=LINKS_SFI), AGORA)
     r = registrar_visita(fabrica, visita(texto=PAGINA_INDISPONIVEL), AGORA + HORA)
     assert r.estado == EstadoImovel.RED_FLAG  # vale a última leitura ok
+
+
+def _avaliado(fabrica: sessionmaker[Session], agora: datetime) -> ImovelAvaliado:
+    with fabrica() as s:
+        configuracao = ler_configuracao(s)
+        assert configuracao is not None
+        [av] = avaliar_com_estado(s, configuracao, agora, {"1000000000001"})
+    return av
+
+
+def test_csv_que_mudou_depois_da_visita_marca_dados_mudaram(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    """O imóvel voltou para a fila: o estado ainda é o da página velha e precisa dizer isso."""
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    registrar_visita(fabrica, visita(texto=PAGINA_GRAVAME_COMPRADOR, links=LINKS_SFI), AGORA + HORA)
+    assert not _avaliado(fabrica, AGORA + HORA).dados_mudaram
+    mudou = LINHA_OK.replace("150.000,00", "149.000,00")
+    _coletar_arquivo(fabrica, tmp_path, [mudou], AGORA + 2 * HORA)
+    av = _avaliado(fabrica, AGORA + 2 * HORA)
+    assert av.estado == EstadoImovel.RED_FLAG and av.dados_mudaram
+
+
+def test_csv_igual_ou_visita_que_falhou_nao_marca_dados_mudaram(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    registrar_visita(fabrica, visita(status=StatusVisita.ERRO, texto="", erro="x"), AGORA + HORA)
+    _coletar_arquivo(
+        fabrica, tmp_path, [LINHA_OK.replace("150.000,00", "149.000,00")], AGORA + 2 * HORA
+    )
+    assert not _avaliado(fabrica, AGORA + 2 * HORA).dados_mudaram  # sem leitura ok, nada a dizer
+    registrar_visita(fabrica, visita(), AGORA + 3 * HORA)
+    _coletar_arquivo(
+        fabrica, tmp_path, [LINHA_OK.replace("150.000,00", "149.000,00")], AGORA + 4 * HORA
+    )
+    assert not _avaliado(fabrica, AGORA + 4 * HORA).dados_mudaram

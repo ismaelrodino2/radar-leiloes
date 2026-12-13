@@ -145,6 +145,7 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
                 "informativos": [i.value for i in r.informativos],
                 "estado": ROTULO_ESTADO[av.estado],
                 "verificacao_antiga": av.verificacao_antiga,
+                "dados_mudaram": av.dados_mudaram,
                 "achados_da_visita": _achados_da_visita(av),
                 "observacao": (
                     OBSERVACAO_SFI if r.imovel.modalidade == Modalidade.LEILAO_SFI else None
