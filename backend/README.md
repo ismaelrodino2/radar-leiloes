@@ -98,9 +98,9 @@ O log fica em `dados/logs/coleta.log`.
 
 ## Leitura por IA (matrícula e edital)
 
-Para quem passa na etapa 1 e já tem a matrícula baixada, o radar faz o OCR do PDF (Tesseract em português) e um modelo de linguagem lê o texto: ônus (penhora, indisponibilidade, arrolamento, ação judicial, hipoteca, usufruto, alienação fiduciária) e se foram cancelados, fração ideal e data da certidão. O edital baixado também é lido, atrás de menção a ocupação. Esses achados entram nas mesmas regras da etapa 2, com a fonte "matrícula, lida por IA" ou "edital, lido por IA", ao lado da fonte da página: quando discordam, vale o mais grave.
+Para quem passa na etapa 1 e já tem a matrícula baixada, o radar faz o OCR do PDF (Tesseract em português) e um modelo de linguagem lê o texto: ônus (penhora, indisponibilidade, arrolamento, ação judicial, hipoteca, usufruto, alienação fiduciária) e se foram cancelados, fração ideal e data da certidão. O edital vigente (o mesmo que dá as datas do leilão) também é lido, atrás de menção a ocupação do lote desse imóvel. Esses achados entram nas mesmas regras da etapa 2, com a fonte "matrícula, lida por IA" ou "edital, lido por IA", ao lado da fonte da página: quando discordam, vale o mais grave.
 
-Cada ônus vem com o trecho copiado do texto, e o radar confere, sem IA, se o trecho existe no OCR: trecho que não existe (ou cancelamento sem trecho que fale em cancelamento) vira "não verificado", nunca red flag nem "passou". A alienação fiduciária é comum em imóvel retomado pela Caixa: aparece como informativo, não como red flag.
+Cada ônus vem com o trecho copiado do texto, e o radar confere, sem IA, se o trecho existe no OCR: trecho que não existe (ou cancelamento sem trecho que fale em cancelamento) vira "não verificado", nunca red flag nem "passou". A alienação fiduciária é comum em imóvel retomado pela Caixa: aparece como informativo, não como red flag. A fração ideal também precisa de trecho que confere. Um edital pode ter vários lotes: a ocupação só conta se o número do imóvel aparece a até 2000 caracteres do trecho citado; senão fica "não verificado" ("não deu para ligar o trecho a este imóvel"). Quando sai uma matrícula nova (download novo), a leitura da antiga deixa de valer.
 
 **A leitura por IA é triagem e pode errar: confira sempre no PDF da matrícula.** É estudo e triagem, não assessoria jurídica nem financeira.
 
@@ -114,17 +114,18 @@ Variáveis do `.env` (modelo em `.env.example`):
 - `RADAR_OCR_COMANDO`: o comando do Tesseract (padrão `tesseract`).
 - `RADAR_MODELO_IA`: `provedor:modelo` (padrão `ollama:qwen3:8b`).
 - `RADAR_OLLAMA_URL`: endereço do Ollama (padrão `http://127.0.0.1:11434`).
+- `RADAR_OLLAMA_NUM_CTX`: janela de contexto do Ollama em tokens (padrão 16384; o padrão do próprio Ollama, 2048, cortaria a matrícula em silêncio).
 - `RADAR_IA_PERMITE_EXTERNO`: `false` (padrão). Privacidade: só o Ollama desta máquina recebe o texto completo. Um modelo de outro provedor, ou um Ollama em outra máquina, só é aceito com isto ligado, e aí o texto sai anonimizado (CPF, CNPJ, RG e nomes trocados por rótulos). Com `false`, essa configuração é recusada antes de ler qualquer documento.
 - `LANGSMITH_TRACING` ligado faz o `ia analisar` parar com erro: o texto completo da matrícula sairia da máquina.
 
 Comandos (em `backend/`):
 
 ```powershell
-uv run python -m radar ia analisar --limite 1   # lê até N documentos (padrão 5); diz o número de cada imóvel lido
+uv run python -m radar ia analisar --limite 1   # até N documentos (padrão 5; matrícula e edital contam um cada)
 uv run python -m radar ia ver NUMERO            # ônus, cancelamentos, fração ideal, data da certidão e modelo, com os trechos
 ```
 
-O texto do OCR fica guardado (não é refeito). Um erro do OCR ou do modelo (por exemplo "Ollama fora do ar: rode `ollama serve`") fica registrado e o documento volta na próxima execução; os outros imóveis da leva seguem. Texto com menos de 500 caracteres (página em branco, PDF ruim) é registrado como "OCR sem texto suficiente", sem chamar o modelo, e sai da fila. A página do Radar mostra, no detalhe, cada achado com a sua fonte, a data da certidão e o modelo que leu.
+O texto do OCR fica guardado (não é refeito). Um erro do OCR ou do modelo (por exemplo "Ollama fora do ar: rode `ollama serve`") fica registrado e o documento volta na próxima execução (os "pendentes" do resumo já o contam); os outros imóveis da leva seguem. Texto com menos de 500 caracteres (página em branco, PDF ruim) é registrado como "OCR sem texto suficiente", sem chamar o modelo, e sai da fila. A página do Radar mostra, no detalhe, cada achado com a sua fonte, a data da certidão e o modelo que leu.
 
 ## E-mail diário
 

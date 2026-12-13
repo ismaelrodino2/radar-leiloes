@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -21,7 +21,13 @@ from tests.ia_exemplos import EDITAL_OCUPADO, MATRICULA_COM_PENHORA, TRECHO_PENH
 NUMERO = imovel().numero
 
 
-def _documento(s: Session, tipo: TipoDocumento, texto: str | None = None) -> int:
+def _documento(
+    s: Session,
+    tipo: TipoDocumento,
+    texto: str | None = None,
+    quando: datetime = T1,
+    codigo: str | None = None,
+) -> int:
     return gravar_documento(
         s,
         RegistroDocumento(
@@ -29,8 +35,9 @@ def _documento(s: Session, tipo: TipoDocumento, texto: str | None = None) -> int
             tipo=tipo,
             url="https://exemplo.test/d.pdf",
             status=StatusDocumento.BAIXADO,
-            tentado_em=T1,
+            tentado_em=quando,
             texto=texto,
+            codigo=codigo,
         ),
     )
 
@@ -98,3 +105,33 @@ def test_analises_voltam_do_banco_com_o_texto_do_documento(
         (TipoDocumento.EDITAL, True, None),
         (TipoDocumento.MATRICULA, True, None),
     ]
+
+
+def test_analise_de_matricula_antiga_nao_vale_depois_de_um_download_novo(
+    fabrica: sessionmaker[Session],
+) -> None:
+    _gravar(fabrica, "a", T1, [imovel()])
+    analise = AnaliseMatricula((), False, None, "ollama:qwen3:8b")
+    with fabrica.begin() as s:
+        velho = _documento(s, TipoDocumento.MATRICULA, MATRICULA_COM_PENHORA)
+        gravar_analise(s, _registro(velho, TipoDocumento.MATRICULA, analise=analise))
+    with fabrica() as s:
+        assert TipoDocumento.MATRICULA in ultimas_analises(s)[NUMERO]
+    with fabrica.begin() as s:
+        _documento(s, TipoDocumento.MATRICULA, None, quando=T1 + timedelta(days=1))
+    with fabrica() as s:
+        assert ultimas_analises(s) == {}
+
+
+def test_ultimas_analises_filtra_por_numero_e_traz_o_codigo_do_edital(
+    fabrica: sessionmaker[Session],
+) -> None:
+    _gravar(fabrica, "a", T1, [imovel()])
+    edital = AnaliseEdital(Ocupacao.OCUPADO, EDITAL_OCUPADO[:60], "ollama:qwen3:8b")
+    with fabrica.begin() as s:
+        doc = _documento(s, TipoDocumento.EDITAL, EDITAL_OCUPADO, codigo="EL00000000CPAEX")
+        gravar_analise(s, _registro(doc, TipoDocumento.EDITAL, analise=edital))
+    with fabrica() as s:
+        assert ultimas_analises(s, ["9999999999999"]) == {}
+        registro = ultimas_analises(s, [NUMERO])[NUMERO][TipoDocumento.EDITAL]
+    assert registro.codigo == "EL00000000CPAEX"

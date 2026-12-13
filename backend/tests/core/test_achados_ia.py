@@ -4,15 +4,29 @@ from radar.core.analise import AnaliseEdital, AnaliseMatricula, Onus, TipoOnus
 from radar.core.anotacoes import Ocupacao
 from radar.core.regras import Regra
 from tests.ia_exemplos import (
+    EDITAL_DOIS_LOTES,
     EDITAL_OCUPADO,
+    EDITAL_OCUPADO_LONGO,
     MATRICULA_COM_PENHORA,
+    MATRICULA_FRACAO_IDEAL,
     MATRICULA_PENHORA_CANCELADA,
+    TRECHO_FRACAO,
+    TRECHO_IMOVEL_INTEIRO,
     TRECHO_PENHORA,
 )
 
+NUMERO = "1000000000001"
 
-def _analise(*onus: Onus, fracao: bool | None = None) -> AnaliseMatricula:
-    return AnaliseMatricula(tuple(onus), fracao, None, "dublê")
+
+def _analise(
+    *onus: Onus, fracao: bool | None = None, trecho_fracao: str | None = None
+) -> AnaliseMatricula:
+    return AnaliseMatricula(tuple(onus), fracao, None, "dublê", trecho_fracao)
+
+
+def _fracao(analise: AnaliseMatricula, texto: str) -> list[Achado]:
+    achados, _ = achados_da_matricula(analise, texto)
+    return [a for a in achados if a.regra == Regra.FRACAO_IDEAL]
 
 
 def test_penhora_ativa_com_trecho_e_red_flag() -> None:
@@ -115,16 +129,25 @@ def test_sem_onus_passa_e_outro_nao_e_red_flag() -> None:
     assert achados[0].resultado == ResultadoRegra.PASSOU
 
 
-def test_fracao_ideal() -> None:
-    achados, _ = achados_da_matricula(_analise(fracao=True), MATRICULA_COM_PENHORA)
-    fracao = [a for a in achados if a.regra == Regra.FRACAO_IDEAL]
-    assert fracao[0].resultado == ResultadoRegra.ACHOU
-    achados, _ = achados_da_matricula(_analise(fracao=False), MATRICULA_COM_PENHORA)
-    assert [a.resultado for a in achados if a.regra == Regra.FRACAO_IDEAL] == [
-        ResultadoRegra.PASSOU
-    ]
-    achados, _ = achados_da_matricula(_analise(fracao=None), MATRICULA_COM_PENHORA)
-    assert not [a for a in achados if a.regra == Regra.FRACAO_IDEAL]
+def test_fracao_ideal_so_conta_com_trecho_que_confere() -> None:
+    [fracao] = _fracao(_analise(fracao=True, trecho_fracao=TRECHO_FRACAO), MATRICULA_FRACAO_IDEAL)
+    assert fracao.resultado == ResultadoRegra.ACHOU and fracao.fonte == Fonte.MATRICULA_IA
+    [inteiro] = _fracao(
+        _analise(fracao=False, trecho_fracao=TRECHO_IMOVEL_INTEIRO), MATRICULA_COM_PENHORA
+    )
+    assert inteiro.resultado == ResultadoRegra.PASSOU
+    assert _fracao(_analise(fracao=None), MATRICULA_COM_PENHORA) == []
+
+
+def test_fracao_ideal_sem_trecho_ou_com_trecho_inventado_nao_e_verificada() -> None:
+    nota = "trecho não encontrado no texto da matrícula"
+    for analise in (
+        _analise(fracao=True),
+        _analise(fracao=False),
+        _analise(fracao=True, trecho_fracao="o imóvel é fração ideal de um terço"),
+    ):
+        [fracao] = _fracao(analise, MATRICULA_COM_PENHORA)
+        assert (fracao.resultado, fracao.nota) == (ResultadoRegra.NAO_VERIFICADO, nota)
 
 
 def test_trecho_confere_ignora_acento_caixa_e_espacos() -> None:
@@ -135,18 +158,51 @@ def test_trecho_confere_ignora_acento_caixa_e_espacos() -> None:
 
 def test_edital_ocupado_desocupado_e_inventado() -> None:
     trecho = "encontra-se ocupado por terceiros"
-    ocupado = achados_do_edital(AnaliseEdital(Ocupacao.OCUPADO, trecho, "dublê"), EDITAL_OCUPADO)
+    texto = EDITAL_OCUPADO_LONGO
+    ocupado = achados_do_edital(AnaliseEdital(Ocupacao.OCUPADO, trecho, "dublê"), texto, NUMERO)
     assert ocupado == (
         Achado(Regra.OCUPADO, ResultadoRegra.ACHOU, Fonte.EDITAL_IA, "confira no edital"),
     )
-    livre = achados_do_edital(AnaliseEdital(Ocupacao.DESOCUPADO, trecho, "dublê"), EDITAL_OCUPADO)
+    livre = achados_do_edital(AnaliseEdital(Ocupacao.DESOCUPADO, trecho, "dublê"), texto, NUMERO)
     assert livre[0].resultado == ResultadoRegra.PASSOU
     falso = achados_do_edital(
         AnaliseEdital(Ocupacao.DESOCUPADO, "imóvel totalmente desocupado e livre", "dublê"),
-        EDITAL_OCUPADO,
+        texto,
+        NUMERO,
     )
     assert falso[0].resultado == ResultadoRegra.NAO_VERIFICADO
-    assert achados_do_edital(AnaliseEdital(None, None, "dublê"), EDITAL_OCUPADO) == ()
+    assert achados_do_edital(AnaliseEdital(None, None, "dublê"), texto, NUMERO) == ()
+
+
+NOTA_SEM_LIGACAO = "não deu para ligar o trecho a este imóvel"
+
+
+def test_edital_sem_o_numero_do_imovel_nao_liga_o_trecho() -> None:
+    analise = AnaliseEdital(Ocupacao.OCUPADO, "encontra-se ocupado por terceiros", "dublê")
+    [achado] = achados_do_edital(analise, EDITAL_OCUPADO, NUMERO)
+    assert (achado.resultado, achado.nota) == (ResultadoRegra.NAO_VERIFICADO, NOTA_SEM_LIGACAO)
+
+
+def test_edital_de_varios_lotes_so_vale_o_trecho_perto_do_numero() -> None:
+    ocupado = AnaliseEdital(Ocupacao.OCUPADO, "encontra-se ocupado por terceiros", "dublê")
+    # O trecho do lote 2 está longe do número do lote 1: não vale para o imóvel ...001.
+    [achado] = achados_do_edital(ocupado, EDITAL_DOIS_LOTES, NUMERO)
+    assert (achado.resultado, achado.nota) == (ResultadoRegra.NAO_VERIFICADO, NOTA_SEM_LIGACAO)
+    [achado] = achados_do_edital(ocupado, EDITAL_DOIS_LOTES, "1000000000002")
+    assert achado.resultado == ResultadoRegra.ACHOU
+    livre = AnaliseEdital(Ocupacao.DESOCUPADO, "lote 1 encontra-se desocupado e livre", "dublê")
+    [achado] = achados_do_edital(livre, EDITAL_DOIS_LOTES, NUMERO)
+    assert achado.resultado == ResultadoRegra.PASSOU
+
+
+def test_numero_do_imovel_ignora_pontuacao_e_zeros_a_esquerda() -> None:
+    analise = AnaliseEdital(Ocupacao.OCUPADO, "encontra-se ocupado por terceiros", "dublê")
+    for numero in ("1000000000001", "01000000000001", "1.000.0000000-01"):
+        [achado] = achados_do_edital(analise, EDITAL_OCUPADO_LONGO, numero)
+        assert achado.resultado == ResultadoRegra.ACHOU, numero
+    # Outro número, que só tem os mesmos dígitos no meio, não serve.
+    [achado] = achados_do_edital(analise, EDITAL_OCUPADO_LONGO, "100000000000")
+    assert achado.resultado == ResultadoRegra.NAO_VERIFICADO
 
 
 def test_trecho_confere_une_hifenizacao_do_ocr() -> None:

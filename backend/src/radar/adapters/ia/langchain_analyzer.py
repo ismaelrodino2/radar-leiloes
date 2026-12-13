@@ -20,6 +20,8 @@ from radar.core.anonimizar import anonimizar
 from radar.core.anotacoes import Ocupacao
 
 OLLAMA_URL_PADRAO = "http://127.0.0.1:11434"
+# O padrão do Ollama (2048 tokens) cortaria em silêncio o texto de uma matrícula longa.
+OLLAMA_NUM_CTX_PADRAO = 16384
 
 
 class _EsquemaOnus(BaseModel):
@@ -33,6 +35,7 @@ class _EsquemaOnus(BaseModel):
 class _EsquemaMatricula(BaseModel):
     onus: list[_EsquemaOnus]
     fracao_ideal: bool | None = None
+    trecho_fracao: str | None = None
     data_certidao: date | None = None
 
 
@@ -65,7 +68,7 @@ def _resumo_do_erro(erro: Exception) -> str:
     return f"{type(erro).__name__}: {primeira}" if primeira else type(erro).__name__
 
 
-def _criar_modelo_padrao(ollama_url: str) -> Callable[[str, str], Any]:
+def _criar_modelo_padrao(ollama_url: str, num_ctx: int) -> Callable[[str, str], Any]:
     def criar(provedor: str, nome: str) -> Any:
         if provedor == "ollama":
             # base_url sempre explícito (OLLAMA_HOST é ignorado) e sem proxy do ambiente.
@@ -73,6 +76,7 @@ def _criar_modelo_padrao(ollama_url: str) -> Callable[[str, str], Any]:
                 nome,
                 model_provider=provedor,
                 base_url=ollama_url,
+                num_ctx=num_ctx,
                 client_kwargs={"trust_env": False},
             )
         return init_chat_model(nome, model_provider=provedor)
@@ -87,11 +91,12 @@ class LangChainAnalyzer:
         permite_externo: bool,
         criar_modelo: Callable[[str, str], Any] | None = None,
         ollama_url: str = OLLAMA_URL_PADRAO,
+        ollama_num_ctx: int = OLLAMA_NUM_CTX_PADRAO,
     ) -> None:
         self._modelo = modelo
         self._permite_externo = permite_externo
         self._ollama_url = ollama_url
-        self._criar_modelo = criar_modelo or _criar_modelo_padrao(ollama_url)
+        self._criar_modelo = criar_modelo or _criar_modelo_padrao(ollama_url, ollama_num_ctx)
 
     def analisar_matricula(self, texto: str) -> AnaliseMatricula:
         resposta = self._invocar(PROMPT_MATRICULA, texto, _EsquemaMatricula)
@@ -103,10 +108,12 @@ class LangChainAnalyzer:
             fracao_ideal=resposta.fracao_ideal,
             data_certidao=resposta.data_certidao,
             modelo=self._modelo,
+            trecho_fracao=resposta.trecho_fracao,
         )
 
-    def analisar_edital(self, texto: str) -> AnaliseEdital:
-        resposta = self._invocar(PROMPT_EDITAL, texto, _EsquemaEdital)
+    def analisar_edital(self, texto: str, numero: str, endereco: str) -> AnaliseEdital:
+        prompt = PROMPT_EDITAL.format(numero=numero, endereco=endereco)
+        resposta = self._invocar(prompt, texto, _EsquemaEdital)
         return AnaliseEdital(resposta.ocupacao, resposta.trecho, self._modelo)
 
     @property

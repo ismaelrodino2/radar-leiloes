@@ -33,14 +33,36 @@ EDITAL_OCUPADO = (
     "e a desocupação ficará por conta do comprador."
 )
 
-# Um edital mais longo (o radar só lê texto com pelo menos 500 caracteres).
+MATRICULA_FRACAO_IDEAL = (
+    MATRICULA_COM_PENHORA
+    + """
+AV-6 Fica constando que o adquirente detém a fração ideal de 50% do imóvel.
+Data: 06/06/2015.
+"""
+)
+TRECHO_FRACAO = "detém a fração ideal de 50% do imóvel"
+TRECHO_IMOVEL_INTEIRO = "IMÓVEL: apartamento 101, bloco A, na RUA EXEMPLO"
+
+_CLAUSULAS = (
+    " As condições de pagamento, as despesas e os prazos seguem as cláusulas deste edital, "
+    "que o interessado deve ler por inteiro antes de dar qualquer lance."
+)
+
+# Um edital mais longo (o radar só lê texto com pelo menos 500 caracteres), com o número do imóvel
+# (fictício, com pontuação e zero à esquerda) perto da frase da ocupação.
 EDITAL_OCUPADO_LONGO = (
     "EDITAL DE LEILÃO PÚBLICO Nº 0000/0000. LEILOEIRO EXEMPLO torna público o leilão "
-    "do imóvel descrito abaixo, situado na RUA EXEMPLO, nº 0, numa cidade fictícia. "
+    "do imóvel nº 0.1000.0000000-01, situado na RUA EXEMPLO, nº 0, numa cidade fictícia. "
     + EDITAL_OCUPADO
-    + (
-        " As condições de pagamento, as despesas e os prazos seguem as cláusulas deste edital, "
-        "que o interessado deve ler por inteiro antes de dar qualquer lance."
-    )
-    * 4
+    + _CLAUSULAS * 4
+)
+
+# Edital de dois lotes: o lote 1 (imóvel ...001) está desocupado; o lote 2 (imóvel ...002), longe
+# no texto, está ocupado.
+EDITAL_DOIS_LOTES = (
+    "EDITAL DE LEILÃO PÚBLICO Nº 0000/0000. LOTE 1: imóvel nº 1000000000001, na RUA EXEMPLO, "
+    "nº 10. O imóvel do lote 1 encontra-se desocupado e livre de pessoas."
+    + _CLAUSULAS * 25
+    + " LOTE 2: imóvel nº 1000000000002, na RUA EXEMPLO, nº 20. "
+    + EDITAL_OCUPADO
 )

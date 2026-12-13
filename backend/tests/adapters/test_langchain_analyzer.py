@@ -12,6 +12,9 @@ from radar.core.analise import AnaliseFalhou, AnaliseMatricula, Onus, TipoOnus
 from radar.core.anotacoes import Ocupacao
 from tests.ia_exemplos import EDITAL_OCUPADO, MATRICULA_COM_PENHORA
 
+NUMERO = "1000000000001"
+ENDERECO = "RUA EXEMPLO, N. 10"
+
 
 class ModeloFalso:
     def __init__(self, resposta: Any = None, erro: Exception | None = None) -> None:
@@ -107,14 +110,16 @@ def test_outro_erro_do_modelo_vira_falha_com_mensagem() -> None:
 
 def test_edital_converte_para_o_core() -> None:
     falso = ModeloFalso({"ocupacao": "ocupado", "trecho": "ocupado por terceiros"})
-    a = _analisador(falso).analisar_edital(EDITAL_OCUPADO)
+    a = _analisador(falso).analisar_edital(EDITAL_OCUPADO, NUMERO, ENDERECO)
     assert a.ocupacao is Ocupacao.OCUPADO
     assert a.trecho == "ocupado por terceiros"
     assert a.modelo == "ollama:qwen3:8b"
 
 
 def test_edital_sem_mencao() -> None:
-    a = _analisador(ModeloFalso({"ocupacao": None, "trecho": None})).analisar_edital("x")
+    a = _analisador(ModeloFalso({"ocupacao": None, "trecho": None})).analisar_edital(
+        "x", NUMERO, ENDERECO
+    )
     assert a.ocupacao is None and a.trecho is None
 
 
@@ -199,13 +204,29 @@ def test_fabrica_padrao_passa_base_url_so_para_ollama(monkeypatch: pytest.Monkey
     LangChainAnalyzer("anthropic:claude-haiku-5-5", True).analisar_matricula("x")
     assert chamadas[0][1]["base_url"] == "http://127.0.0.1:1"
     assert chamadas[0][1]["model_provider"] == "ollama"
-    assert "base_url" not in chamadas[1][1]
+    # Contexto grande: o texto longo do OCR não é cortado em silêncio.
+    assert chamadas[0][1]["num_ctx"] == 16384
+    assert "base_url" not in chamadas[1][1] and "num_ctx" not in chamadas[1][1]
+
+
+def test_num_ctx_configuravel(monkeypatch: pytest.MonkeyPatch) -> None:
+    chamadas: list[dict[str, Any]] = []
+
+    def falso_init(nome: str, **kwargs: Any) -> ModeloFalso:
+        chamadas.append(kwargs)
+        return ModeloFalso(RESPOSTA)
+
+    monkeypatch.setattr(langchain_analyzer, "init_chat_model", falso_init)
+    LangChainAnalyzer("ollama:qwen3:8b", False, ollama_num_ctx=32768).analisar_matricula("x")
+    assert chamadas[0]["num_ctx"] == 32768
+    amb = Ambiente(database_url="x", _env_file=None)
+    assert amb.ollama_num_ctx == 16384
 
 
 def test_edital_externo_recebe_texto_anonimizado() -> None:
     falso = ModeloFalso({"ocupacao": None, "trecho": None})
     _analisador(falso, "anthropic:claude-haiku-5-5", True).analisar_edital(
-        "Proprietário: FULANO DE TAL, CPF 000.000.000-00"
+        "Proprietário: FULANO DE TAL, CPF 000.000.000-00", NUMERO, ENDERECO
     )
     enviado = str(falso.recebido[0])
     assert "000.000.000-00" not in enviado and "FULANO" not in enviado
@@ -265,3 +286,16 @@ def test_conferir_aceita_ollama_local_e_externo_liberado() -> None:
     LangChainAnalyzer("ollama:qwen3:8b", False, criar_modelo=lambda p, n: falso).conferir()
     LangChainAnalyzer("anthropic:x", True, criar_modelo=lambda p, n: falso).conferir()
     assert falso.recebido == []
+
+
+def test_edital_pergunta_pelo_lote_do_imovel() -> None:
+    falso = ModeloFalso({"ocupacao": None, "trecho": None})
+    _analisador(falso).analisar_edital(EDITAL_OCUPADO, NUMERO, ENDERECO)
+    enviado = str(falso.recebido[0])
+    assert NUMERO in enviado and ENDERECO in enviado and EDITAL_OCUPADO in enviado
+
+
+def test_trecho_da_fracao_e_convertido() -> None:
+    resposta = {**RESPOSTA, "fracao_ideal": True, "trecho_fracao": "fração ideal de 50%"}
+    a = _analisador(ModeloFalso(resposta)).analisar_matricula(MATRICULA_COM_PENHORA)
+    assert a.fracao_ideal is True and a.trecho_fracao == "fração ideal de 50%"

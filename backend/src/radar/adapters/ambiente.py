@@ -35,6 +35,8 @@ class Ambiente(BaseSettings):
     # Com false, configurar um modelo de outro provedor é erro; ligado, o texto sai anonimizado.
     ia_permite_externo: bool = False
     ollama_url: str = "http://127.0.0.1:11434"
+    # Janela de contexto do Ollama (tokens): o padrão dele, 2048, cortaria a matrícula em silêncio.
+    ollama_num_ctx: int = Field(default=16384, ge=2048)
 
     @field_validator(
         "dados_dir",

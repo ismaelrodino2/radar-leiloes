@@ -94,12 +94,12 @@ Eu não pude rodar a IA de verdade à noite: o Tesseract e o Ollama não estão 
 
 **Antes de tudo:** hoje, com o seu caixa de R$ 20.000, nenhum imóvel passa na etapa 1. Então nenhuma matrícula foi baixada e o `ia analisar` não tem nada para ler. Ajuste o caixa ou o perfil (página do Radar, em Configurações) e rode `uv run python -m radar matriculas` antes do passo c.
 
-- [ ] **0) Atualizar o banco e reiniciar a API (obrigatório).** O banco ganhou a tabela das análises. Sem isso, a lista e o detalhe do Radar dão erro de banco.
+- [x] **0) Atualizar o banco (obrigatório; já feito pelo Claude em 13/12/2026).** O banco ganhou a tabela das análises. Sem a migração, tudo que avalia os imóveis falha com erro de banco: o `radar api` (lista e detalhe da página do Radar), as visitas da extensão (`POST /visitas`), o `radar funil`, o e-mail das 07:00 e o servidor MCP. Rode de novo só se aparecer um erro de tabela `analises`:
   ```powershell
   cd backend; uv run python -m alembic upgrade head
   ```
-  - Esperado: a última linha diz `Running upgrade 0008 -> 0009`.
-  - Depois feche a janela do `radar api` e abra de novo (`uv run python -m radar api`), e gere o build da extensão (`cd ..\extension; npm run build`) e recarregue-a em `chrome://extensions`.
+  - Esperado: termina sem erro (se já estava feito, não imprime nenhum "Running upgrade").
+  - Depois feche a janela do `radar api` e abra de novo (`uv run python -m radar api`), gere o build da extensão (`cd ..\extension; npm run build`) e recarregue-a em `chrome://extensions`.
 - [ ] **a) Preparar o OCR (escolha um dos dois).**
   - **Opção 1, Tesseract no Windows:**
     ```powershell
@@ -135,7 +135,7 @@ Eu não pude rodar a IA de verdade à noite: o Tesseract e o Ollama não estão 
   ```powershell
   cd backend; uv run python -m radar ia analisar --limite 1
   ```
-  - Esperado: uma linha com o número do imóvel e "lida em N s" (pode levar alguns minutos), e no fim "IA: 1 analisada, 0 com erro; ...".
+  - Esperado: uma linha com o número do imóvel e "lida em N s" (pode levar alguns minutos), e no fim "IA: 1 analisada, 0 com erro; ...". O `--limite` conta documentos: a matrícula e o edital de um imóvel são dois.
   - Se der erro: a linha mostra o motivo (OCR não achado, Ollama fora do ar). Corrija e rode de novo; o OCR já feito não é refeito.
 
   Depois, com o número que apareceu:
