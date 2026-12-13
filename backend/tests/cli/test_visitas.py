@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from radar.adapters.banco.modelos import VisitaModelo
 from radar.cli.main import app
 from radar.core.estado import StatusVisita
+from radar.core.textos import FICA_COM_VOCE
 from radar.servicos.verificacao import registrar_visita
 from tests.cli import _env, runner
 from tests.fabricas import AGORA, LINHA_OK, _preparar, visita
@@ -105,7 +106,7 @@ def test_funil_mostra_o_estado_de_quem_foi_visitado(
     visitado = next(x for x in r.output.splitlines() if "1000000000001" in x)
     nao_visitado = next(x for x in r.output.splitlines() if "1000000000002" in x)
     assert "red flag" in visitado
-    assert "aguarda verificação" in nao_visitado
+    assert "a verificar" in nao_visitado
 
 
 def test_funil_rotula_verificacao_antiga(
@@ -116,4 +117,14 @@ def test_funil_rotula_verificacao_antiga(
     registrar_visita(fabrica, visita(texto=PAGINA_SEM_ONUS, links=LINKS_SFI), velha)
     r = runner.invoke(app, ["funil"], env=_env(url_teste))
     linha = " ".join(r.output.split())
-    assert "verificado" in linha and "verificação antiga" in linha
+    assert "verificado*" in linha and "(antiga)" in linha
+    assert "verificado* = verificado pelo radar" in linha
+
+
+def test_funil_diz_o_que_continua_com_o_usuario(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = runner.invoke(app, ["funil"], env=_env(url_teste))
+    assert " ".join(FICA_COM_VOCE.split()) in " ".join(r.output.split())
+    assert "perfeito" not in r.output

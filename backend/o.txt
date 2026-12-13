@@ -1,0 +1,8 @@
+                                      Imóveis que cabem no caixa (lista gerada em x)                                    
+Nº            Local        Venda                Preço  Desc.        Caixa        Sobra Estado         Alertas      Info 
+1000000000001 PORTO ALEGRE Venda Direta R$ 150.000,00 20,00% R$ 60.300,00 -R$ 2.300,00 verificado*                 vaga?
+              SÃO JOÃO     Online                                             (cabe só (antiga)                         
+                                                                           pela folga)                                  
+1000000000005 PORTO ALEGRE Leilão SFI   R$ 150.000,00 20,00% R$ 67.800,00 -R$ 9.800,00 verificado*                 vaga?
+              SÃO JOÃO                         (lance                                  (antiga)                         
+                                              mínimo)                                                                   

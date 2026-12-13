@@ -46,10 +46,12 @@ from radar.core.imovel import Modalidade
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra, aplicar_perfil
 from radar.core.textos import (
+    FICA_COM_VOCE,
+    LEGENDA_VERIFICADO,
     MENSAGEM_BANCO,
     NAO_VERIFICADO,
-    ROTULO_ESTADO,
-    ROTULO_VERIFICACAO_ANTIGA,
+    ROTULO_ANTIGA_TABELA,
+    ROTULO_ESTADO_TABELA,
 )
 from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado
 from radar.servicos.coleta import ColetaAdiada, executar_coleta
@@ -88,9 +90,9 @@ def _rotulo_informativo(informativo: Informativo, area_minima_m2: Decimal) -> st
 
 
 def _texto_estado(avaliado: ImovelAvaliado) -> str:
-    texto = ROTULO_ESTADO[avaliado.estado]
+    texto = ROTULO_ESTADO_TABELA[avaliado.estado]
     if avaliado.verificacao_antiga:
-        texto += f" ({ROTULO_VERIFICACAO_ANTIGA})"
+        texto += f" ({ROTULO_ANTIGA_TABELA})"
     return texto
 
 
@@ -101,17 +103,26 @@ def _montar_tabela(
     avaliados: dict[str, ImovelAvaliado] | None = None,
 ) -> Table:
     ligadas = regras.ligadas
-    tabela = Table(title=f"Imóveis que cabem no caixa (lista gerada em {data_geracao})")
+    # A 120 colunas o Rich zera as últimas colunas se nada o impede: o Estado tem largura fixa e
+    # as demais dobram o texto (`fold`) em vez de cortar com reticências.
+    tabela = Table(
+        title=f"Imóveis que cabem no caixa (lista gerada em {data_geracao})",
+        box=None,
+        pad_edge=False,
+        padding=(0, 1, 0, 0),
+        header_style="bold",
+    )
     tabela.add_column("Nº", no_wrap=True, min_width=13)
-    tabela.add_column("Cidade")
-    tabela.add_column("Bairro")
-    tabela.add_column("Modalidade")
-    for titulo in ("Preço", "Desconto", "Caixa necessário", "Sobra"):
-        tabela.add_column(titulo, justify="right", no_wrap=True)
+    tabela.add_column("Local", min_width=12, overflow="fold")
+    tabela.add_column("Venda", min_width=6, overflow="fold")
+    tabela.add_column("Preço", justify="right", min_width=13, overflow="fold")
+    tabela.add_column("Desc.", justify="right", no_wrap=True)
+    tabela.add_column("Caixa", justify="right", min_width=12, overflow="fold")
+    tabela.add_column("Sobra", justify="right", min_width=12, overflow="fold")
     if avaliados is not None:
-        tabela.add_column("Estado")
-    tabela.add_column("Alertas")
-    tabela.add_column("Informativos")
+        tabela.add_column("Estado", width=14, overflow="fold")
+    tabela.add_column("Alertas", width=12, overflow="fold")
+    tabela.add_column("Info", min_width=8, overflow="fold")
     for r in sorted(aprovados, key=lambda r: r.caixa.total):
         im = r.imovel
         preco = formatar_reais(im.preco)
@@ -123,8 +134,7 @@ def _montar_tabela(
         texto_alertas = ", ".join(a.value for a in alertas(r, ligadas))
         tabela.add_row(
             f"[link={im.link}]{escape(im.numero)}[/link]",
-            escape(im.cidade),
-            escape(im.bairro),
+            f"{escape(im.cidade)}\n{escape(im.bairro)}",
             escape(im.modalidade.value),
             preco,
             formatar_percentual(im.desconto),
@@ -401,7 +411,12 @@ def _imprimir_funil(
         f"{m.value} {contagem[m]}" for m in (*MotivoReprovacao, *Regra) if contagem[m] > 0
     )
     console.print(f"Reprovados por motivo: {partes or 'nenhum'}")
+    if avaliados is not None and any(
+        a.estado is EstadoImovel.VERIFICADO for a in avaliados.values()
+    ):
+        console.print(LEGENDA_VERIFICADO)
     console.print(NAO_VERIFICADO)
+    console.print(FICA_COM_VOCE)
 
     if any(r.imovel.modalidade == Modalidade.LEILAO_SFI for r in aprovados):
         console.print(
