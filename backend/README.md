@@ -94,3 +94,35 @@ Para remover: `Unregister-ScheduledTask -TaskName 'radar-leiloes coletar'`
 O que precisa estar ligado: o Docker Desktop (configure para iniciar com o Windows) e você logado, porque a tarefa só roda com o usuário logado. Se o PC estava desligado num horário, a tarefa roda quando ele ligar. Ela também roda com o notebook na bateria, e é encerrada se passar de 30 minutos.
 
 O log fica em `dados/logs/coleta.log`.
+
+## E-mail diário
+
+O radar manda por e-mail o que mudou desde o último envio que deu certo (sem nenhum, as últimas 24 horas): imóveis novos que cabem no caixa, quedas de preço, red flags novas, imóveis que saíram da lista e os acompanhados em destaque, cada um com o link da página da Caixa. Todo e-mail termina com a saúde da coleta e o aviso de que é estudo e triagem, não assessoria jurídica nem financeira.
+
+Variáveis do `.env` (modelo em `.env.example`):
+
+- `RADAR_NOTIFICADOR`: `arquivo` (padrão) grava o e-mail como `.eml` em `dados/emails/` e não manda nada (abre no Outlook ou no navegador); `smtp` manda de verdade.
+- `RADAR_SMTP_HOST`, `RADAR_SMTP_PORTA` (587 usa STARTTLS; 465 usa SSL direto), `RADAR_SMTP_USUARIO`, `RADAR_SMTP_SENHA`, `RADAR_EMAIL_REMETENTE` e `RADAR_EMAIL_DESTINATARIO`.
+- `RADAR_LINK_RADAR`: o link "Abrir o Radar" (padrão `http://radar.localhost/`; vazio = sem link).
+
+No Gmail e no Outlook, a senha do SMTP é uma "senha de app", criada na sua conta (exige verificação em duas etapas); nunca use a senha normal. A senha nunca aparece em saída de comando, log nem registro de envio.
+
+Comandos (em `backend/`):
+
+```powershell
+uv run python -m radar email diario   # resumo desde o último envio; código 1 se falhar
+uv run python -m radar email teste    # resultado da última verificação (a última rodada do play)
+uv run python -m radar envios         # lista os envios, com ok ou erro
+```
+
+Um envio que falhou fica registrado e não avança o marco: o próximo resumo cobre o mesmo período.
+
+### Agendar o envio
+
+Para mandar todo dia às 07:00, na raiz do repositório:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File backend\scripts\agendar-email.ps1
+```
+
+Use `-Horario` para outro horário. Para remover, use `Unregister-ScheduledTask` com o nome da tarefa que o script imprime.
