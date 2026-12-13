@@ -22,6 +22,7 @@ VARS = (
     "RADAR_OCR_COMANDO",
     "RADAR_IA_TIMEOUT_S",
     "ANTHROPIC_API_KEY",
+    "LANGSMITH_API_KEY",
 )
 URL = "postgresql+pg8000://u:s@127.0.0.1:5432/radar"
 
@@ -126,3 +127,14 @@ def test_sem_chave_da_anthropic_e_tempo_padrao(tmp_path: Path) -> None:
     env.write_text(f"RADAR_DATABASE_URL={URL}\nANTHROPIC_API_KEY=\n", encoding="utf-8")
     amb = carregar_ambiente(env)
     assert amb.anthropic_api_key is None and amb.ia_timeout_s == 600
+
+
+def test_chave_do_langsmith_e_segredo_e_pode_faltar(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text(f"RADAR_DATABASE_URL={URL}\nLANGSMITH_API_KEY=chave-ls\n", encoding="utf-8")
+    amb = carregar_ambiente(env)
+    assert amb.langsmith_api_key is not None
+    assert amb.langsmith_api_key.get_secret_value() == "chave-ls"
+    assert "chave-ls" not in repr(amb)
+    env.write_text(f"RADAR_DATABASE_URL={URL}\nLANGSMITH_API_KEY=\n", encoding="utf-8")
+    assert carregar_ambiente(env).langsmith_api_key is None

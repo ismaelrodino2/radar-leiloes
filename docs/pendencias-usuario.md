@@ -179,6 +179,36 @@ O Radar agora dá uma nota de confiança (0 a 1) a cada leitura de matrícula. Q
   cd backend; uv run python -m alembic upgrade head
   ```
 - [ ] **d) (Opcional) Mudar o limiar.** `RADAR_IA_CONFIANCA_MINIMA` no `.env` (padrão 0,7). Mais alto escala mais; mais baixo escala menos.
+- [ ] **e) Avaliar os modelos com matrículas suas (opcional, mas é assim que se escolhe o limiar e o modelo).**
+  1. Escolha de 5 a 10 matrículas já baixadas e copie os PDFs para `dados/avaliacao/matriculas/` (a pasta `dados/` o git ignora).
+  2. Crie `dados/avaliacao/rotulos.json`. Abra cada PDF, leia, e anote o que há de verdade. Exemplo com dados inventados:
+     ```json
+     [
+       {
+         "arquivo": "matriculas/exemplo-1.pdf",
+         "onus": [
+           {"tipo": "penhora", "cancelado": false},
+           {"tipo": "alienacao_fiduciaria", "cancelado": true}
+         ],
+         "fracao_ideal": false,
+         "data_certidao": "2026-08-28"
+       }
+     ]
+     ```
+     - Tipos de ônus: `penhora`, `indisponibilidade`, `arrolamento`, `acao_judicial`, `hipoteca`, `usufruto`, `alienacao_fiduciaria`, `outro`. `cancelado` é `true` se o ônus já foi cancelado na própria matrícula.
+     - Se não souber `fracao_ideal` ou `data_certidao`, escreva `null`: aquele campo não conta na nota daquele documento.
+  3. Rode com o modelo local:
+     ```powershell
+     cd backend; uv run python -m radar ia avaliar --modelos "ollama:qwen3:8b"
+     ```
+     - Esperado: uma tabela (acerto, tempo, custo) e um arquivo em `dados/avaliacao/relatorios/`. Demora (o modelo local é lento).
+  4. Para comparar com um modelo de API (opcional): ligue `RADAR_IA_PERMITE_EXTERNO=true` e ponha `ANTHROPIC_API_KEY` no `.env`; confira os preços do dia na página do provedor e ajuste `backend/precos_modelos.toml`; rode com os dois modelos:
+     ```powershell
+     uv run python -m radar ia avaliar --modelos "ollama:qwen3:8b,anthropic:claude-haiku-5-5"
+     ```
+     - Com modelo de API, todos os modelos leem o texto anonimizado, para a comparação ser justa. Um documento que ainda tenha CPF ou CNPJ depois disso sai da avaliação, com aviso.
+     - Para ver no LangSmith, ponha `LANGSMITH_API_KEY` no `.env` e acrescente `--langsmith`. Sobe só o texto anonimizado e o rótulo, mais as métricas. Sem a chave, aparece "LangSmith indisponível; resultados só locais" e o relatório sai igual.
+  5. Com a tabela na mão, escolham juntos `RADAR_IA_CONFIANCA_MINIMA` e o modelo padrão, e anotem a escolha no README.
 
 ## Planos anteriores (ainda abertas)
 
