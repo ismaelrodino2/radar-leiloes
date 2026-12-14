@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.mapas.download import CopiaMapa, FonteMapa, criar_cliente_mapas
 from radar.cli.main import app
+from radar.servicos.mapas import FonteCarregada
 from tests.cli import AVISO, ENV, _arquivos, _invocar_banco, runner
 from tests.fabricas import LINHA_OK, montar_csv
 from tests.mapas_exemplo import CIDADE, carregar_exemplo
@@ -164,9 +165,14 @@ def test_carregar_mostra_as_linhas(
 ) -> None:
     chamadas: list[dict[str, object]] = []
 
-    def falso(engine: object, pasta: Path, agora: object, **opcoes: object) -> dict[str, int]:
+    def falso(
+        engine: object, pasta: Path, agora: object, **opcoes: object
+    ) -> dict[str, FonteCarregada]:
         chamadas.append({"pasta": pasta, **opcoes})
-        return {"setores": 12345, "comercio": 7}
+        return {
+            "setores": FonteCarregada(12345, "IPEA: 43census_tract_2022.gpkg"),
+            "comercio": FonteCarregada(7, "sul-latest.osm.pbf"),
+        }
 
     monkeypatch.setattr("radar.cli.mapas.carregar_mapas", falso)
     r = _invocar_banco(
@@ -181,8 +187,9 @@ def test_carregar_mostra_as_linhas(
         tmp_path,
     )
     assert r.exit_code == 0, r.output
-    assert "setores: 12.345 linhas" in r.output
-    assert "comercio: 7 linhas" in r.output
+    assert "setores: 12.345 linhas (IPEA: 43census_tract_2022.gpkg)" in r.output
+    assert "comercio: 7 linhas (sul-latest.osm.pbf)" in r.output
+    assert "cópia do IPEA" in r.output
     assert "radar localizar" in r.output
     assert chamadas[0]["pasta"] == tmp_path / "mapas"
     assert chamadas[0]["so"] == ["setores", "comercio"]

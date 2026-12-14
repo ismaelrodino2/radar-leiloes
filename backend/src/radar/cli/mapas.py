@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
-from radar.adapters.mapas.carga import NOMES_FONTES
+from radar.adapters.mapas.carga import NOMES_FONTES, PREFIXO_IPEA
 from radar.adapters.mapas.consultas import versao_mapas
 from radar.adapters.mapas.conversao import ConversaoFalhou
 from radar.adapters.mapas.download import (
@@ -223,6 +223,13 @@ def carregar(
             )
         finally:
             engine.dispose()
-    for fonte, quantas in linhas.items():
-        typer.echo(f"{fonte}: {_quantos(quantas, 'linha', 'linhas')}")
+    for fonte, carregada in linhas.items():
+        typer.echo(
+            f"{fonte}: {_quantos(carregada.linhas, 'linha', 'linhas')} ({carregada.arquivo})"
+        )
+    if any(PREFIXO_IPEA in c.arquivo for c in linhas.values()):
+        typer.echo(
+            "Algumas fontes vieram da cópia do IPEA (o IBGE não respondeu). Os endereços da cópia "
+            "têm precisão reduzida, e a nota avisa disso."
+        )
     typer.echo("Mapas carregados. Rode `radar localizar` para medir os imóveis com os mapas novos.")

@@ -21,6 +21,8 @@ from sqlalchemy import Connection, text
 
 from radar.core.geocodificacao import chave_cidade, chave_logradouro
 
+# Arquivo em `mapas.fontes` de uma fonte que veio da cópia do IPEA, não do IBGE.
+PREFIXO_IPEA = "IPEA: "
 NOMES_FONTES = ("enderecos", "municipios", "setores", "renda", "favelas", "enchente", "comercio")
 
 # Polígono do mapa pode vir inválido (auto-interseção): ST_MakeValid conserta.
