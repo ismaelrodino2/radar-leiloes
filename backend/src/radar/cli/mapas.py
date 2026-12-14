@@ -19,6 +19,7 @@ from radar.adapters.mapas.download import (
     StatusDownloadMapa,
     baixar_fontes,
     criar_cliente_mapas,
+    falhou,
 )
 from radar.adapters.mapas.referencias import ReferenciasInvalidas, ler_referencias
 from radar.core.localizacao import (
@@ -168,11 +169,14 @@ def localizar_comando(
     typer.echo(texto_resumo_localizacao(resumo))
 
 
+_COM_COPIA = (StatusDownloadMapa.COPIA, StatusDownloadMapa.CONTINUA_COPIA)
+
+
 @mapas_app.command("baixar")
 def baixar(
     dados_dir: Annotated[Path, typer.Option(help="Pasta dos dados coletados.")] = DADOS_PADRAO,
 ) -> None:
-    """Baixa os mapas públicos (IBGE, UFRGS, OpenStreetMap) para dados/mapas/."""
+    """Baixa os mapas públicos (IBGE, UFRGS, OpenStreetMap; IPEA se o IBGE não responde)."""
     pasta = dados_dir / "mapas"
     typer.echo(
         f"Vou baixar cerca de 1 GB de mapas públicos para {pasta}, um arquivo por vez "
@@ -180,10 +184,15 @@ def baixar(
     )
     with criar_cliente_mapas() as cliente:
         resultado = baixar_fontes(cliente, pasta, datetime.now(UTC), FONTES)
-    for fonte, status, erro in resultado:
-        detalhe = erro if status is StatusDownloadMapa.ERRO else fonte.arquivo
-        typer.echo(f"{fonte.nome}: {status.value} ({detalhe})")
-    if any(status is StatusDownloadMapa.ERRO for _, status, _ in resultado):
+    for fonte, status, mensagem in resultado:
+        typer.echo(f"{fonte.nome}: {status.value} ({mensagem or fonte.arquivo})")
+    if any(s in _COM_COPIA for _, s, _ in resultado):
+        typer.echo(
+            "Usei cópias do IPEA porque o IBGE não respondeu. Quando o IBGE volta, "
+            "`radar mapas baixar` troca as cópias pelos originais (rode `radar mapas carregar` "
+            "depois)."
+        )
+    if falhou(resultado):
         raise typer.Exit(code=1)
 
 

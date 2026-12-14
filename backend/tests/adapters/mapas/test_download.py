@@ -8,10 +8,12 @@ import httpx
 from radar.adapters.download_caixa import USER_AGENT
 from radar.adapters.mapas.download import (
     FONTES,
+    CopiaMapa,
     FonteMapa,
     StatusDownloadMapa,
     baixar_fontes,
     criar_cliente_mapas,
+    falhou,
 )
 
 AGORA = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
@@ -106,3 +108,162 @@ def test_fontes_tem_nomes_e_arquivos_unicos() -> None:
     assert len({f.arquivo for f in FONTES}) == len(FONTES)
     assert all(f.url.startswith("https://") for f in FONTES)
     assert not any("caixa.gov.br" in f.url for f in FONTES)
+
+
+COPIA = CopiaMapa("https://copia.test/cnefe.parquet", "cnefe_ipea.parquet")
+CNEFE = FonteMapa("cnefe", "https://ibge.test/43_RS.zip", "43_RS.zip", None, COPIA)
+SETORES = FonteMapa(
+    "setores",
+    "https://ibge.test/setores.gpkg",
+    "setores.gpkg",
+    None,
+    CopiaMapa("https://copia.test/setores.gpkg", "setores_ipea.gpkg"),
+)
+FAVELAS_COPIA = CopiaMapa("https://copia.test/favelas.parquet", "favelas_ipea.parquet")
+FAVELAS = FonteMapa("favelas", "https://ibge.test/f.zip", "f.zip", None, FAVELAS_COPIA)
+NAO_SETORIZADAS = FonteMapa(
+    "favelas_nao_setorizadas", "https://ibge.test/n.zip", "n.zip", None, FAVELAS_COPIA
+)
+RENDA_CIDADES = FonteMapa(
+    "renda_municipios",
+    "https://ibge.test/municipios.zip",
+    "municipios.zip",
+    None,
+    sem_copia="a carga calcula pelos setores",
+)
+
+
+def ibge_fora(pedidos: list[httpx.Request], status_ibge: int | None = None) -> httpx.MockTransport:
+    """O IBGE não conecta (ou responde `status_ibge`); a cópia responde."""
+
+    def responder(pedido: httpx.Request) -> httpx.Response:
+        pedidos.append(pedido)
+        if pedido.url.host == "ibge.test":
+            if status_ibge is None:
+                raise httpx.ConnectTimeout("sem resposta", request=pedido)
+            return httpx.Response(status_ibge)
+        return httpx.Response(200, content=b"copia")
+
+    return httpx.MockTransport(responder)
+
+
+def resumo(
+    resultado: list[tuple[FonteMapa, StatusDownloadMapa, str | None]],
+) -> list[tuple[str, StatusDownloadMapa]]:
+    return [(f.nome, s) for f, s, _ in resultado]
+
+
+def test_ibge_fora_baixa_a_copia_e_nao_insiste_no_mesmo_servidor(tmp_path: Path) -> None:
+    pedidos: list[httpx.Request] = []
+    resultado = baixar_fontes(
+        cliente(ibge_fora(pedidos)), tmp_path, AGORA, [CNEFE, SETORES], 5, Pausas()
+    )
+    assert resumo(resultado) == [
+        ("cnefe", StatusDownloadMapa.COPIA),
+        ("setores", StatusDownloadMapa.COPIA),
+    ]
+    assert (tmp_path / "cnefe_ipea.parquet").read_bytes() == b"copia"
+    assert (tmp_path / "setores_ipea.gpkg").exists()
+    assert not (tmp_path / "43_RS.zip").exists()
+    assert [str(p.url) for p in pedidos] == [
+        "https://ibge.test/43_RS.zip",
+        "https://copia.test/cnefe.parquet",
+        "https://copia.test/setores.gpkg",
+    ]
+    assert "IBGE" in (resultado[1][2] or "")
+    assert not falhou(resultado)
+
+
+def test_erro_http_do_ibge_nao_derruba_o_servidor(tmp_path: Path) -> None:
+    pedidos: list[httpx.Request] = []
+    resultado = baixar_fontes(
+        cliente(ibge_fora(pedidos, 404)), tmp_path, AGORA, [CNEFE, SETORES], 5, Pausas()
+    )
+    assert resumo(resultado) == [
+        ("cnefe", StatusDownloadMapa.COPIA),
+        ("setores", StatusDownloadMapa.COPIA),
+    ]
+    assert "https://ibge.test/setores.gpkg" in [str(p.url) for p in pedidos]
+
+
+def test_com_a_copia_na_pasta_tenta_o_ibge_de_novo(tmp_path: Path) -> None:
+    (tmp_path / "cnefe_ipea.parquet").write_bytes(b"copia antiga")
+    pedidos: list[httpx.Request] = []
+    resultado = baixar_fontes(cliente(ibge_fora(pedidos)), tmp_path, AGORA, [CNEFE], 5, Pausas())
+    assert resumo(resultado) == [("cnefe", StatusDownloadMapa.CONTINUA_COPIA)]
+    assert [str(p.url) for p in pedidos] == ["https://ibge.test/43_RS.zip"]
+    assert (tmp_path / "cnefe_ipea.parquet").read_bytes() == b"copia antiga"
+
+
+def test_ibge_de_volta_troca_a_copia_pelo_original(tmp_path: Path) -> None:
+    (tmp_path / "cnefe_ipea.parquet").write_bytes(b"copia")
+    resultado = baixar_fontes(cliente(ok()), tmp_path, AGORA, [CNEFE], 5, Pausas())
+    assert resumo(resultado) == [("cnefe", StatusDownloadMapa.BAIXADO)]
+    assert (tmp_path / "43_RS.zip").read_bytes() == b"conteudo novo"
+    assert not (tmp_path / "cnefe_ipea.parquet").exists()
+
+
+def test_copia_dividida_so_some_quando_todos_os_originais_voltam(tmp_path: Path) -> None:
+    (tmp_path / "favelas_ipea.parquet").write_bytes(b"copia")
+
+    def so_favelas(pedido: httpx.Request) -> httpx.Response:
+        if pedido.url.path == "/f.zip":
+            return httpx.Response(200, content=b"original")
+        raise httpx.ConnectError("sem resposta", request=pedido)
+
+    fontes = [FAVELAS, NAO_SETORIZADAS]
+    resultado = baixar_fontes(
+        cliente(httpx.MockTransport(so_favelas)), tmp_path, AGORA, fontes, 5, Pausas()
+    )
+    assert resumo(resultado) == [
+        ("favelas", StatusDownloadMapa.BAIXADO),
+        ("favelas_nao_setorizadas", StatusDownloadMapa.CONTINUA_COPIA),
+    ]
+    assert (tmp_path / "favelas_ipea.parquet").exists()
+    resultado = baixar_fontes(cliente(ok()), tmp_path, AGORA, fontes, 5, Pausas())
+    assert resumo(resultado) == [
+        ("favelas", StatusDownloadMapa.JA_TINHA),
+        ("favelas_nao_setorizadas", StatusDownloadMapa.BAIXADO),
+    ]
+    assert not (tmp_path / "favelas_ipea.parquet").exists()
+
+
+def test_original_ja_baixado_apaga_a_copia_que_sobrou(tmp_path: Path) -> None:
+    (tmp_path / "43_RS.zip").write_bytes(b"original")
+    (tmp_path / "cnefe_ipea.parquet").write_bytes(b"copia")
+    resultado = baixar_fontes(cliente(ok()), tmp_path, AGORA, [CNEFE], 5, Pausas())
+    assert resumo(resultado) == [("cnefe", StatusDownloadMapa.JA_TINHA)]
+    assert not (tmp_path / "cnefe_ipea.parquet").exists()
+
+
+def test_sem_copia_avisa_e_nao_conta_como_falha(tmp_path: Path) -> None:
+    pedidos: list[httpx.Request] = []
+    resultado = baixar_fontes(
+        cliente(ibge_fora(pedidos)), tmp_path, AGORA, [RENDA_CIDADES], 5, Pausas()
+    )
+    assert resumo(resultado) == [("renda_municipios", StatusDownloadMapa.SEM_COPIA)]
+    assert resultado[0][2] == "a carga calcula pelos setores"
+    assert not falhou(resultado)
+
+
+def test_copia_que_tambem_falha_e_erro(tmp_path: Path) -> None:
+    tudo_fora = httpx.MockTransport(lambda r: httpx.Response(503))
+    resultado = baixar_fontes(cliente(tudo_fora), tmp_path, AGORA, [CNEFE], 5, Pausas())
+    assert resumo(resultado) == [("cnefe", StatusDownloadMapa.ERRO)]
+    assert "503" in (resultado[0][2] or "")
+    assert falhou(resultado)
+
+
+def test_fontes_do_ibge_tem_copia_ou_dizem_o_que_acontece_sem_ela() -> None:
+    do_ibge = [f for f in FONTES if "ftp.ibge.gov.br" in f.url]
+    assert {f.nome for f in do_ibge} == {
+        "cnefe",
+        "renda_setores",
+        "renda_municipios",
+        "dicionario_renda",
+        "setores",
+        "favelas",
+        "favelas_nao_setorizadas",
+    }
+    assert all((f.reserva is None) != (f.sem_copia is None) for f in do_ibge)
+    assert all(f.reserva.url.startswith("https://github.com/") for f in do_ibge if f.reserva)

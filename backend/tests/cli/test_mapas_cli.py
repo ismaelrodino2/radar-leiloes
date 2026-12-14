@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from radar.adapters.mapas.download import FonteMapa, criar_cliente_mapas
+from radar.adapters.mapas.download import CopiaMapa, FonteMapa, criar_cliente_mapas
 from radar.cli.main import app
 from tests.cli import AVISO, ENV, _arquivos, _invocar_banco, runner
 from tests.fabricas import LINHA_OK, montar_csv
@@ -128,6 +128,35 @@ def test_baixar_com_erro_sai_com_um(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     r = runner.invoke(app, ["mapas", "baixar", "--dados-dir", str(tmp_path)], env=ENV)
     assert r.exit_code == 1
     assert "setores: erro (o servidor respondeu 404)" in r.output
+
+
+def test_baixar_com_o_ibge_fora_usa_a_copia(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    copia = CopiaMapa("https://copia.test/s.gpkg", "s_ipea.gpkg")
+    fontes = (
+        FonteMapa("setores", "https://ibge.test/s.gpkg", "s.gpkg", None, copia),
+        FonteMapa(
+            "dicionario", "https://ibge.test/d.xlsx", "d.xlsx", None, sem_copia="não faz falta"
+        ),
+    )
+
+    def responder(pedido: httpx.Request) -> httpx.Response:
+        if pedido.url.host == "ibge.test":
+            raise httpx.ConnectTimeout("sem resposta", request=pedido)
+        return httpx.Response(200, content=b"copia")
+
+    monkeypatch.setattr("radar.cli.mapas.FONTES", fontes)
+    monkeypatch.setattr("radar.adapters.mapas.download.time.sleep", lambda s: None)
+    monkeypatch.setattr(
+        "radar.cli.mapas.criar_cliente_mapas",
+        lambda: criar_cliente_mapas(transport=httpx.MockTransport(responder)),
+    )
+    r = runner.invoke(app, ["mapas", "baixar", "--dados-dir", str(tmp_path)], env=ENV)
+    assert r.exit_code == 0, r.output
+    assert "setores: baixado da cópia do IPEA (IBGE: sem resposta. Cópia: s_ipea.gpkg)" in r.output
+    assert "dicionario: sem cópia (não faz falta)" in r.output
+    assert "IBGE volta" in r.output
 
 
 def test_carregar_mostra_as_linhas(
