@@ -9,6 +9,7 @@ Nada aqui é dado real: os municípios, as ruas e as geometrias são inventados.
 """
 
 import json
+import struct
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -122,3 +123,10 @@ def carregar_exemplo(engine: Engine, pasta: Path, sem: Sequence[str] = ()) -> No
         for nome in NOMES_FONTES:
             if nome not in sem:
                 registrar_fonte(c, nome, f"{nome}.csv", 1, CARREGADO_EM)
+
+
+def wkb_quadrado(x: float, y: float) -> bytes:
+    """Polígono de 0,01 grau em WKB (little endian), como o geobr grava."""
+    pontos = [(x, y), (x, y + 0.01), (x + 0.01, y + 0.01), (x + 0.01, y), (x, y)]
+    corpo = b"".join(struct.pack("<dd", *p) for p in pontos)
+    return struct.pack("<BIII", 1, 3, 1, len(pontos)) + corpo
