@@ -102,14 +102,16 @@ class ConfiguracaoModelo(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     caixa_disponivel: Mapped[Decimal] = mapped_column(Numeric)
-    cidades: Mapped[list[str]] = mapped_column(JSON)
+    # {"RS": [{"codigo": "4314902", "nome": "Porto Alegre"}]}; lista vazia = todas.
+    estados: Mapped[dict[str, Any]] = mapped_column(JSON)
     preco_minimo: Mapped[Decimal] = mapped_column(Numeric)
     preco_maximo: Mapped[Decimal] = mapped_column(Numeric)
     desconto_minimo: Mapped[Decimal] = mapped_column(Numeric)
     financiar: Mapped[bool] = mapped_column(Boolean)
     percentual_financiado: Mapped[Decimal] = mapped_column(Numeric)
     itbi_percentual_padrao: Mapped[Decimal] = mapped_column(Numeric)
-    itbi_por_cidade: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # [{"codigo", "nome", "uf", "percentual"}]
+    itbi_por_municipio: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
     registro_percentual: Mapped[Decimal] = mapped_column(Numeric)
     comissao_leiloeiro_percentual: Mapped[Decimal] = mapped_column(Numeric)
     manutencao_mensal: Mapped[Decimal] = mapped_column(Numeric)

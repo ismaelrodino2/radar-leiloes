@@ -21,13 +21,28 @@ from radar.core.localizacao import (
     SinaisCidade,
     SinaisLocalizacao,
 )
+from radar.core.municipios import Municipio, Municipios
 from radar.core.pagina import Link
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, aplicar_perfil
 from radar.servicos.coleta import executar_coleta
 from radar.servicos.localizacao import hash_endereco
 from radar.servicos.verificacao import VisitaRecebida
+from tests.municipios_exemplo import MUNICIPIOS_EXEMPLO
 from tests.paginas import PAGINA_SEM_ONUS
+
+PORTO_ALEGRE = Municipio("4314902", "Porto Alegre", "RS")
+CANOAS = Municipio("4304606", "Canoas", "RS")
+SAO_LEOPOLDO = Municipio("4318705", "São Leopoldo", "RS")
+# A lista inventada dos testes, mais as cidades que os testes antigos já usavam.
+MUNICIPIOS_TESTE = Municipios(
+    [
+        *(m for uf in ("RS", "SP", "MG") for m in MUNICIPIOS_EXEMPLO.do_estado(uf)),
+        PORTO_ALEGRE,
+        CANOAS,
+        SAO_LEOPOLDO,
+    ]
+)
 
 _IMOVEL_PADRAO = Imovel(
     numero="1000000000001",
@@ -49,7 +64,7 @@ _IMOVEL_PADRAO = Imovel(
 
 _PREFERENCIAS_PADRAO = Preferencias(
     caixa_disponivel=Decimal("61000"),
-    cidades=frozenset({"Porto Alegre"}),
+    estados={"RS": frozenset({PORTO_ALEGRE})},
     preco_minimo=Decimal("100000"),
     preco_maximo=Decimal("200000"),
     desconto_minimo=Decimal("10"),
@@ -59,7 +74,7 @@ _PREFERENCIAS_PADRAO = Preferencias(
 
 _CUSTOS_PADRAO = ParametrosCusto(
     itbi_percentual_padrao=Decimal("2"),
-    itbi_por_cidade={"Porto Alegre": Decimal("3")},
+    itbi_por_municipio={PORTO_ALEGRE: Decimal("3")},
     registro_percentual=Decimal("1.5"),
     comissao_leiloeiro_percentual=Decimal("5"),
     manutencao_mensal=Decimal("400"),
@@ -122,12 +137,14 @@ def montar_csv(*linhas: str) -> bytes:
 TOML_VALIDO = """\
 [preferencias]
 caixa_disponivel = 61000
-cidades = ["Porto Alegre"]
 preco_minimo = 100000
 preco_maximo = 200000
 desconto_minimo = 10
 financiar = true
 percentual_financiado = 80
+
+[preferencias.estados]
+RS = ["Porto Alegre"]
 
 [custos]
 itbi_percentual_padrao = 2
@@ -136,7 +153,7 @@ comissao_leiloeiro_percentual = 5
 manutencao_mensal = 400
 
 [custos.itbi_por_cidade]
-"Porto Alegre" = 3
+"Porto Alegre - RS" = 3
 """
 
 

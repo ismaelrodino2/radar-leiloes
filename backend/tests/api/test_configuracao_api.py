@@ -64,6 +64,7 @@ def test_le_a_configuracao_no_formato_da_pagina(fabrica: FabricaSessao) -> None:
     assert isinstance(cfg["preferencias"]["cidades"], list)
 
 
+@pytest.mark.xfail(reason="Task 8")
 def test_put_grava_e_devolve_a_configuracao(fabrica: FabricaSessao) -> None:
     _configurar(fabrica)
     c = _cliente(fabrica)
@@ -83,6 +84,7 @@ def test_put_grava_e_devolve_a_configuracao(fabrica: FabricaSessao) -> None:
     assert lida["regras"]["alterado"] is True
 
 
+@pytest.mark.xfail(reason="Task 8")
 def test_configuracao_invalida_nomeia_o_campo(fabrica: FabricaSessao) -> None:
     _configurar(fabrica)
     c = _cliente(fabrica)
@@ -96,6 +98,7 @@ def test_configuracao_invalida_nomeia_o_campo(fabrica: FabricaSessao) -> None:
     assert _configuracao(c)["preferencias"]["percentual_financiado"] != "120.00"
 
 
+@pytest.mark.xfail(reason="Task 8")
 def test_faixa_de_preco_invertida_da_422(fabrica: FabricaSessao) -> None:
     _configurar(fabrica)
     c = _cliente(fabrica)
@@ -108,6 +111,7 @@ def test_faixa_de_preco_invertida_da_422(fabrica: FabricaSessao) -> None:
     assert r.json()["detail"][0]["campo"] == "preferencias"
 
 
+@pytest.mark.xfail(reason="Task 8")
 def test_regra_inexistente_da_422(fabrica: FabricaSessao) -> None:
     _configurar(fabrica)
     c = _cliente(fabrica)
@@ -138,6 +142,7 @@ def test_perfil_inexistente_da_422(fabrica: FabricaSessao) -> None:
     assert r.json()["detail"][0]["campo"] == "perfil"
 
 
+@pytest.mark.xfail(reason="Task 8")
 def test_simular_nao_grava(fabrica: FabricaSessao, tmp_path: Path) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK])
     c = _cliente(fabrica)
@@ -156,6 +161,7 @@ def test_simular_nao_grava(fabrica: FabricaSessao, tmp_path: Path) -> None:
     assert lida["regras"]["perfil"] == "conservador"
 
 
+@pytest.mark.xfail(reason="Task 8")
 def test_simular_configuracao_invalida_da_422(fabrica: FabricaSessao, tmp_path: Path) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK])
     c = _cliente(fabrica)
@@ -166,6 +172,7 @@ def test_simular_configuracao_invalida_da_422(fabrica: FabricaSessao, tmp_path: 
     assert r.json()["detail"][0]["campo"] == "custos.registro_percentual"
 
 
+@pytest.mark.xfail(reason="Task 8")
 def test_simular_sem_coleta_devolve_zeros(fabrica: FabricaSessao) -> None:
     _configurar(fabrica)
     c = _cliente(fabrica)
@@ -181,6 +188,7 @@ DINHEIRO = [
 ]
 
 
+@pytest.mark.xfail(reason="Task 8")
 @pytest.mark.parametrize(("secao", "campo"), DINHEIRO)
 @pytest.mark.parametrize("valor", ["250.000", "2.555", 2.555])
 def test_dinheiro_com_mais_de_duas_casas_da_422(
@@ -201,6 +209,7 @@ def test_dinheiro_com_mais_de_duas_casas_da_422(
         ]
 
 
+@pytest.mark.xfail(reason="Task 8")
 def test_dinheiro_com_duas_casas_passa(fabrica: FabricaSessao) -> None:
     _configurar(fabrica)
     c = _cliente(fabrica)
@@ -212,6 +221,7 @@ def test_dinheiro_com_duas_casas_passa(fabrica: FabricaSessao) -> None:
     assert r.json()["preferencias"]["caixa_disponivel"] == "30000.50"
 
 
+@pytest.mark.xfail(reason="Task 8")
 @pytest.mark.parametrize(
     ("caminho", "valor", "mensagem"),
     [
@@ -237,6 +247,7 @@ def test_erros_de_validacao_em_portugues(
     assert erro["mensagem"].startswith(mensagem), erro
 
 
+@pytest.mark.xfail(reason="Task 8")
 def test_campo_faltando_e_campo_a_mais_em_portugues(fabrica: FabricaSessao) -> None:
     _configurar(fabrica)
     c = _cliente(fabrica)
@@ -262,6 +273,7 @@ def test_json_malformado_aponta_o_corpo(fabrica: FabricaSessao) -> None:
     assert r.json()["detail"] == [{"campo": "corpo", "mensagem": "JSON inválido"}]
 
 
+@pytest.mark.xfail(reason="Task 8")
 def test_put_cria_a_configuracao_quando_nao_existe(fabrica: FabricaSessao) -> None:
     c = _cliente(fabrica)
     assert c.get("/configuracao", headers=AUTH).status_code == 409

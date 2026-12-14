@@ -259,7 +259,7 @@ def montar_configuracao(configuracao: Configuracao) -> ConfiguracaoSaida:
     return ConfiguracaoSaida(
         preferencias=PreferenciasSaida(
             caixa_disponivel=texto_decimal(pref.caixa_disponivel),
-            cidades=sorted(pref.cidades),
+            cidades=sorted({m.nome for escolhidas in pref.estados.values() for m in escolhidas}),
             preco_minimo=texto_decimal(pref.preco_minimo),
             preco_maximo=texto_decimal(pref.preco_maximo),
             desconto_minimo=texto_decimal(pref.desconto_minimo),
@@ -268,7 +268,9 @@ def montar_configuracao(configuracao: Configuracao) -> ConfiguracaoSaida:
         ),
         custos=CustosSaida(
             itbi_percentual_padrao=texto_decimal(custos.itbi_percentual_padrao),
-            itbi_por_cidade={c: texto_decimal(v) for c, v in custos.itbi_por_cidade.items()},
+            itbi_por_cidade={
+                m.nome: texto_decimal(v) for m, v in custos.itbi_por_municipio.items()
+            },
             registro_percentual=texto_decimal(custos.registro_percentual),
             comissao_leiloeiro_percentual=texto_decimal(custos.comissao_leiloeiro_percentual),
             manutencao_mensal=texto_decimal(custos.manutencao_mensal),
@@ -294,7 +296,7 @@ def configuracao_de(entrada: ConfiguracaoEntrada, atual: ParametrosLocalizacao) 
     return Configuracao(
         preferencias=Preferencias(
             caixa_disponivel=pref.caixa_disponivel,
-            cidades=frozenset(pref.cidades),
+            estados={},  # provisório: a Task 8 troca as cidades por estados na API
             preco_minimo=pref.preco_minimo,
             preco_maximo=pref.preco_maximo,
             desconto_minimo=pref.desconto_minimo,
@@ -303,7 +305,7 @@ def configuracao_de(entrada: ConfiguracaoEntrada, atual: ParametrosLocalizacao) 
         ),
         custos=ParametrosCusto(
             itbi_percentual_padrao=custos.itbi_percentual_padrao,
-            itbi_por_cidade=dict(custos.itbi_por_cidade),
+            itbi_por_municipio={},
             registro_percentual=custos.registro_percentual,
             comissao_leiloeiro_percentual=custos.comissao_leiloeiro_percentual,
             manutencao_mensal=custos.manutencao_mensal,

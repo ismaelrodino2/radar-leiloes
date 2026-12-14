@@ -194,7 +194,7 @@ def test_lista_poe_o_red_flag_depois_do_cabe(fabrica: FabricaSessao, tmp_path: P
 
 def test_filtros_de_cidade_e_acompanhados(fabrica: FabricaSessao, tmp_path: Path) -> None:
     canoas = LINHA_OUTRO.replace("PORTO ALEGRE", "CANOAS")
-    _preparar(fabrica, tmp_path, [LINHA_OK, canoas], cidades=frozenset())
+    _preparar(fabrica, tmp_path, [LINHA_OK, canoas], estados={"RS": frozenset()})
     with fabrica.begin() as s:
         marcar_acompanhado(s, OUTRO, True)
     c = _cliente(fabrica)

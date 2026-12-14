@@ -41,6 +41,7 @@ from radar.adapters.configuracao import (
 )
 from radar.adapters.csv_caixa import CsvInvalido, ler_csv_caixa
 from radar.adapters.download_caixa import baixar_csv_caixa, criar_cliente
+from radar.adapters.municipios import MunicipiosAusentes, carregar_municipios
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.adapters.ocr import OcrFalhou, OcrTesseract, dividir_comando
 from radar.adapters.rotulos import RotulosInvalidos, carregar_precos, carregar_rotulos
@@ -76,6 +77,7 @@ from radar.core.estado import EstadoImovel
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
 from radar.core.imovel import Modalidade
 from radar.core.localizacao import PONTOS_PADRAO, ParametrosLocalizacao
+from radar.core.municipios import Municipios
 from radar.core.notificacao import ErroEnvio, Mensagem, Notificador
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra, aplicar_perfil
@@ -647,9 +649,16 @@ def _imprimir_funil(
     console.print(AVISO_ESTUDO)
 
 
+def _carregar_lista_municipios() -> Municipios:
+    try:
+        return carregar_municipios()
+    except MunicipiosAusentes as erro:
+        raise _falhar(str(erro)) from erro
+
+
 def _carregar_toml(caminho: Path) -> tuple[Preferencias, ParametrosCusto]:
     try:
-        return carregar_configuracao(caminho)
+        return carregar_configuracao(caminho, _carregar_lista_municipios())
     except ConfiguracaoInvalida as erro:
         raise _falhar(str(erro)) from erro
 
@@ -827,7 +836,9 @@ def configuracao() -> None:
     console = Console(soft_wrap=True)
     console.print("Preferências")
     console.print(f"  caixa disponível: {formatar_reais(p.caixa_disponivel)}")
-    console.print(f"  cidades: {escape(', '.join(sorted(p.cidades)) or 'todas')}")
+    for uf, escolhidas in sorted(p.estados.items()):
+        cidades = ", ".join(sorted(m.nome for m in escolhidas)) or "todas"
+        console.print(f"  {uf}: {escape(cidades)}")
     console.print(f"  preço: {formatar_reais(p.preco_minimo)} a {formatar_reais(p.preco_maximo)}")
     console.print(f"  desconto mínimo: {formatar_percentual(p.desconto_minimo)}")
     console.print(
@@ -836,8 +847,8 @@ def configuracao() -> None:
     )
     console.print("Custos (parâmetro seu)")
     console.print(f"  ITBI padrão: {_numero(c.itbi_percentual_padrao)}%")
-    for cidade, valor in sorted(c.itbi_por_cidade.items()):
-        console.print(f"  ITBI em {escape(cidade)}: {_numero(valor)}%")
+    for municipio, valor in sorted(c.itbi_por_municipio.items()):
+        console.print(f"  ITBI em {escape(str(municipio))}: {_numero(valor)}%")
     console.print(f"  registro: {_numero(c.registro_percentual)}%")
     console.print(f"  comissão do leiloeiro: {_numero(c.comissao_leiloeiro_percentual)}%")
     console.print(f"  manutenção mensal: {formatar_reais(c.manutencao_mensal)}")

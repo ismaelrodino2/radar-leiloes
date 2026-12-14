@@ -54,7 +54,7 @@ def calcular_caixa_necessario(
     )
     return CaixaNecessario(
         entrada=entrada,
-        itbi=_percentual(imovel.preco, custos.itbi_percentual(imovel.cidade)),
+        itbi=_percentual(imovel.preco, custos.itbi_percentual(imovel.uf, imovel.cidade)),
         registro=_percentual(imovel.preco, custos.registro_percentual),
         comissao=comissao,
         reserva_dividas=_percentual(imovel.avaliacao, RESERVA_DIVIDAS_PERCENTUAL),

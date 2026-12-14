@@ -51,6 +51,7 @@ from radar.core.localizacao import (
     SinaisCidade,
     SinaisLocalizacao,
 )
+from radar.core.municipios import Municipio
 from radar.core.notificacao import RegistroEnvio
 from radar.core.pagina import LeituraPagina, Link
 from radar.core.preferencias import ParametrosCusto, Preferencias
@@ -275,7 +276,10 @@ def ler_configuracao(sessao: Session) -> Configuracao | None:
     return Configuracao(
         preferencias=Preferencias(
             caixa_disponivel=m.caixa_disponivel,
-            cidades=frozenset(m.cidades),
+            estados={
+                uf: frozenset(Municipio(i["codigo"], i["nome"], uf) for i in itens)
+                for uf, itens in m.estados.items()
+            },
             preco_minimo=m.preco_minimo,
             preco_maximo=m.preco_maximo,
             desconto_minimo=m.desconto_minimo,
@@ -284,7 +288,10 @@ def ler_configuracao(sessao: Session) -> Configuracao | None:
         ),
         custos=ParametrosCusto(
             itbi_percentual_padrao=m.itbi_percentual_padrao,
-            itbi_por_cidade={c: Decimal(v) for c, v in m.itbi_por_cidade.items()},
+            itbi_por_municipio={
+                Municipio(i["codigo"], i["nome"], i["uf"]): Decimal(i["percentual"])
+                for i in m.itbi_por_municipio
+            },
             registro_percentual=m.registro_percentual,
             comissao_leiloeiro_percentual=m.comissao_leiloeiro_percentual,
             manutencao_mensal=m.manutencao_mensal,
@@ -319,14 +326,20 @@ def gravar_configuracao(sessao: Session, configuracao: Configuracao, agora: date
         modelo = ConfiguracaoModelo(id=1)
         sessao.add(modelo)
     modelo.caixa_disponivel = pref.caixa_disponivel
-    modelo.cidades = sorted(pref.cidades)
+    modelo.estados = {
+        uf: [{"codigo": m.codigo, "nome": m.nome} for m in sorted(escolhidos)]
+        for uf, escolhidos in sorted(pref.estados.items())
+    }
     modelo.preco_minimo = pref.preco_minimo
     modelo.preco_maximo = pref.preco_maximo
     modelo.desconto_minimo = pref.desconto_minimo
     modelo.financiar = pref.financiar
     modelo.percentual_financiado = pref.percentual_financiado
     modelo.itbi_percentual_padrao = custos.itbi_percentual_padrao
-    modelo.itbi_por_cidade = {c: str(v) for c, v in custos.itbi_por_cidade.items()}
+    modelo.itbi_por_municipio = [
+        {"codigo": m.codigo, "nome": m.nome, "uf": m.uf, "percentual": str(v)}
+        for m, v in sorted(custos.itbi_por_municipio.items())
+    ]
     modelo.registro_percentual = custos.registro_percentual
     modelo.comissao_leiloeiro_percentual = custos.comissao_leiloeiro_percentual
     modelo.manutencao_mensal = custos.manutencao_mensal
