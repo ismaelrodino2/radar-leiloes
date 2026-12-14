@@ -269,5 +269,7 @@ class MedicaoLocalizacaoModelo(Base):
     cidade_crescimento_pp: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
     cidade_uso_ocasional_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     cidade_renda_relativa: Mapped[Decimal | None] = mapped_column(Numeric(6, 3))
+    # O endereço foi achado na cópia do IPEA (precisão reduzida), não no CNEFE do IBGE.
+    enderecos_reserva: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     versao_mapas: Mapped[str] = mapped_column(String(40))
     medido_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))

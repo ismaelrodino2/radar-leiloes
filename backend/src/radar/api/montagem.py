@@ -44,10 +44,10 @@ from radar.core.localizacao import (
     ROTULO_FAIXA,
     ROTULO_SINAL,
     SINAL_DA_FAIXA,
-    TEXTO_PRECISAO,
     Faixa,
     ParametrosLocalizacao,
     aviso_calibracao,
+    texto_precisao,
 )
 from radar.core.municipios import UFS, Municipios
 from radar.core.preferencias import ParametrosCusto, Preferencias
@@ -135,7 +135,7 @@ def _localizacao(item: ImovelAvaliado) -> LocalizacaoSaida:
         fraca=avaliacao.fraca if avaliacao else False,
         parcial=avaliacao.parcial if avaliacao else False,
         precisao=avaliacao.precisao.value if avaliacao else None,
-        texto_precisao=TEXTO_PRECISAO[avaliacao.precisao] if avaliacao else TEXTO_NAO_MEDIDO,
+        texto_precisao=texto_precisao(avaliacao) if avaliacao else TEXTO_NAO_MEDIDO,
         parcelas=[
             ParcelaLocalizacaoSaida(
                 sinal=p.sinal.value,

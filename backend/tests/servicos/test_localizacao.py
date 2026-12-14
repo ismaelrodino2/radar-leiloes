@@ -5,7 +5,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import ler_medicao
-from radar.adapters.mapas.carga import registrar_fonte
+from radar.adapters.mapas.carga import PREFIXO_IPEA, registrar_fonte
 from radar.core.localizacao import Medicao, Ponto, PrecisaoEndereco
 from radar.servicos.localizacao import ResumoLocalizacao, localizar, medir_endereco
 from tests.fabricas import LINHA_OK, _coletar_arquivo
@@ -128,3 +128,34 @@ def test_sem_mapas_nao_mede(
     assert resumo.medidos == 0
     with fabrica() as s:
         assert ler_medicao(s, "1000000000001") is None
+
+
+def _enderecos_da_copia(engine: Engine) -> None:
+    with engine.begin() as c:
+        registrar_fonte(c, "enderecos", f"{PREFIXO_IPEA}cnefe.parquet", 1, AGORA)
+
+
+def test_endereco_achado_na_copia_do_ipea_fica_marcado(
+    mapas_vazios: Engine, tmp_path: Path
+) -> None:
+    carregar_exemplo(mapas_vazios, tmp_path)
+    with mapas_vazios.connect() as c:
+        assert not medir_endereco(c, CIDADE, "CENTRO", "R. DAS FLORES, N. 10").enderecos_reserva
+    _enderecos_da_copia(mapas_vazios)
+    with mapas_vazios.connect() as c:
+        assert medir_endereco(c, CIDADE, "CENTRO", "R. DAS FLORES, N. 10").enderecos_reserva
+        dado = medir_endereco(c, CIDADE, "CENTRO", "", Ponto(-51.2, -29.999))
+    assert not dado.enderecos_reserva
+
+
+def test_marca_da_copia_e_gravada_na_medicao(
+    fabrica: sessionmaker[Session], mapas_vazios: Engine, tmp_path: Path
+) -> None:
+    carregar_exemplo(mapas_vazios, tmp_path)
+    _enderecos_da_copia(mapas_vazios)
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_FLORES], AGORA)
+    localizar(fabrica, AGORA)
+    with fabrica() as s:
+        medicao = ler_medicao(s, "1000000000001")
+    assert medicao is not None
+    assert medicao.enderecos_reserva
