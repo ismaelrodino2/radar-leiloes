@@ -6,6 +6,7 @@ Dinheiro e percentual saem como texto com 2 casas ("18750.00"); a página só fo
 from decimal import Decimal
 from pathlib import Path
 
+from radar.adapters.configuracao import resolver_estados, resolver_itbi
 from radar.api.esquemas import (
     AchadoDetalheSaida,
     AnotacaoSaida,
@@ -17,9 +18,11 @@ from radar.api.esquemas import (
     FaixaSaida,
     HistoricoSaida,
     ImovelSaida,
+    ItbiMunicipioSaida,
     LocalizacaoConfigSaida,
     LocalizacaoSaida,
     MatriculaSaida,
+    MunicipioSaida,
     ParcelaLocalizacaoSaida,
     ParcelaSaida,
     PreferenciasSaida,
@@ -32,6 +35,7 @@ from radar.core.caixa import CaixaNecessario
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import url_edital, url_matricula
 from radar.core.estado import EstadoImovel
+from radar.core.geocodificacao import chave_cidade
 from radar.core.historico import RegistroHistorico
 from radar.core.imovel import Modalidade
 from radar.core.localizacao import (
@@ -45,6 +49,7 @@ from radar.core.localizacao import (
     ParametrosLocalizacao,
     aviso_calibracao,
 )
+from radar.core.municipios import UFS, Municipios
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Regra
 from radar.core.regras_localizacao import TEXTO_NAO_MEDIDO, link_google_maps
@@ -97,6 +102,7 @@ def montar_item(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> ImovelSaida
     return ImovelSaida(
         numero=imovel.numero,
         cidade=imovel.cidade,
+        uf=imovel.uf,
         bairro=imovel.bairro,
         modalidade=imovel.modalidade.value,
         preco=texto_decimal(imovel.preco),
@@ -259,7 +265,14 @@ def montar_configuracao(configuracao: Configuracao) -> ConfiguracaoSaida:
     return ConfiguracaoSaida(
         preferencias=PreferenciasSaida(
             caixa_disponivel=texto_decimal(pref.caixa_disponivel),
-            cidades=sorted({m.nome for escolhidas in pref.estados.values() for m in escolhidas}),
+            estados={
+                uf: [
+                    MunicipioSaida(codigo=m.codigo, nome=m.nome)
+                    for m in sorted(escolhidas, key=lambda m: (chave_cidade(m.nome), m.codigo))
+                ]
+                for uf, escolhidas in sorted(pref.estados.items())
+            },
+            ufs_disponiveis=list(UFS),
             preco_minimo=texto_decimal(pref.preco_minimo),
             preco_maximo=texto_decimal(pref.preco_maximo),
             desconto_minimo=texto_decimal(pref.desconto_minimo),
@@ -268,9 +281,15 @@ def montar_configuracao(configuracao: Configuracao) -> ConfiguracaoSaida:
         ),
         custos=CustosSaida(
             itbi_percentual_padrao=texto_decimal(custos.itbi_percentual_padrao),
-            itbi_por_cidade={
-                m.nome: texto_decimal(v) for m, v in custos.itbi_por_municipio.items()
-            },
+            itbi_por_municipio=[
+                ItbiMunicipioSaida(
+                    codigo=m.codigo, nome=m.nome, uf=m.uf, percentual=texto_decimal(v)
+                )
+                for m, v in sorted(
+                    custos.itbi_por_municipio.items(),
+                    key=lambda item: (item[0].uf, chave_cidade(item[0].nome), item[0].codigo),
+                )
+            ],
             registro_percentual=texto_decimal(custos.registro_percentual),
             comissao_leiloeiro_percentual=texto_decimal(custos.comissao_leiloeiro_percentual),
             manutencao_mensal=texto_decimal(custos.manutencao_mensal),
@@ -290,13 +309,20 @@ def montar_configuracao(configuracao: Configuracao) -> ConfiguracaoSaida:
     )
 
 
-def configuracao_de(entrada: ConfiguracaoEntrada, atual: ParametrosLocalizacao) -> Configuracao:
-    """A configuração enviada; sem `localizacao` no corpo, vale `atual` (a gravada)."""
+def configuracao_de(
+    entrada: ConfiguracaoEntrada, atual: ParametrosLocalizacao, municipios: Municipios
+) -> Configuracao:
+    """A configuração enviada; sem `localizacao` no corpo, vale `atual` (a gravada).
+
+    Os códigos do IBGE viram municípios; o que a lista não conhece levanta `ItemInvalido`.
+    """
     pref, custos, regras = entrada.preferencias, entrada.custos, entrada.regras
+    estados = resolver_estados(pref.estados, municipios)
+    itbi = resolver_itbi(custos.itbi_por_municipio, municipios)
     return Configuracao(
         preferencias=Preferencias(
             caixa_disponivel=pref.caixa_disponivel,
-            estados={},  # provisório: a Task 8 troca as cidades por estados na API
+            estados=estados,
             preco_minimo=pref.preco_minimo,
             preco_maximo=pref.preco_maximo,
             desconto_minimo=pref.desconto_minimo,
@@ -305,7 +331,7 @@ def configuracao_de(entrada: ConfiguracaoEntrada, atual: ParametrosLocalizacao) 
         ),
         custos=ParametrosCusto(
             itbi_percentual_padrao=custos.itbi_percentual_padrao,
-            itbi_por_municipio={},
+            itbi_por_municipio=itbi,
             registro_percentual=custos.registro_percentual,
             comissao_leiloeiro_percentual=custos.comissao_leiloeiro_percentual,
             manutencao_mensal=custos.manutencao_mensal,

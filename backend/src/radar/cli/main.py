@@ -554,7 +554,7 @@ def coletas(
             downloads, bloqueados = contar_downloads(sessao, datetime.now(UTC) - timedelta(days=7))
 
     tabela = Table(title="Últimas coletas")
-    for titulo in ("Horário", "Origem", "Resultado"):
+    for titulo in ("Horário", "UF", "Origem", "Resultado"):
         tabela.add_column(titulo)
     for titulo in ("HTTP", "Entraram", "Saíram", "Mudaram"):
         tabela.add_column(titulo, justify="right")
@@ -562,6 +562,7 @@ def coletas(
     for r in registros:
         tabela.add_row(
             formatar_horario(r.iniciada_em),
+            _ou_traco(r.uf),
             r.origem.value,
             ROTULO_RESULTADO[r.resultado],
             _ou_traco(r.status_http),
@@ -994,6 +995,7 @@ def api(
         raise _falhar(str(erro)) from erro
     if not ambiente.api_token:
         raise _falhar("Defina RADAR_API_TOKEN no .env (gere com `radar token`).")
+    municipios = _carregar_lista_municipios()
     fabrica = criar_fabrica(criar_engine(ambiente.database_url))
     dados_dir = ambiente.dados_dir or DADOS_PADRAO
     try:
@@ -1007,6 +1009,7 @@ def api(
             dados_dir,
             notificador,
             ambiente.link_radar or None,
+            municipios=municipios,
             confianca_minima=ambiente.ia_confianca_minima,
         ),
         host=host,

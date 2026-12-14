@@ -34,6 +34,16 @@ from tests.paginas import PAGINA_SEM_ONUS
 PORTO_ALEGRE = Municipio("4314902", "Porto Alegre", "RS")
 CANOAS = Municipio("4304606", "Canoas", "RS")
 SAO_LEOPOLDO = Municipio("4318705", "São Leopoldo", "RS")
+
+# A lista inventada mais as cidades que a configuração padrão dos testes usa.
+MUNICIPIOS_API = Municipios(
+    [
+        *(m for uf in ("MG", "RS", "SP") for m in MUNICIPIOS_EXEMPLO.do_estado(uf)),
+        PORTO_ALEGRE,
+        CANOAS,
+        SAO_LEOPOLDO,
+    ]
+)
 # A lista inventada dos testes, mais as cidades que os testes antigos já usavam.
 MUNICIPIOS_TESTE = Municipios(
     [

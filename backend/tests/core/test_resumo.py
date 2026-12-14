@@ -34,18 +34,18 @@ T1 = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
 DESDE = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)  # 07:00 em Brasília
 LIGADAS = frozenset(Regra)
 GRAVAME = Achado(Regra.GRAVAME, ResultadoRegra.ACHOU, Fonte.PAGINA)
-SEM_COLETA = saude_do_radar(None, None, T1)
+SEM_COLETA = saude_do_radar({}, T1)
 FALHA_302 = RegistroColeta(T1, OrigemColeta.DOWNLOAD, ResultadoColeta.FALHA, status_http=302)
 
 
 def test_nada_mudou_vira_uma_linha_com_saude() -> None:
-    saude = saude_do_radar(FALHA_302, None, T1)
+    saude = saude_do_radar({"RS": (FALHA_302, None)}, T1)
     m = renderizar_resumo(
         montar_resumo([], set(), [], [], set(), saude, DESDE, ligadas=LIGADAS), None
     )
     assert m.assunto == "Radar: nada mudou"
     assert "Nada mudou desde 11/12/2026 07:00." in m.texto
-    assert "Atenção: a última coleta falhou (status 302)" in m.texto
+    assert "Atenção: RS: a última coleta falhou (status 302)" in m.texto
     assert "Estudo e triagem, não assessoria jurídica nem financeira." in m.texto
     assert "Desconto sobre a avaliação do banco; confira o valor de mercado." in m.texto
 
@@ -56,9 +56,9 @@ def test_saude_da_coleta_sem_mudanca() -> None:
         OrigemColeta.DOWNLOAD,
         ResultadoColeta.SEM_MUDANCA,
     )
-    saude = saude_do_radar(coleta, coleta, T1)
+    saude = saude_do_radar({"RS": (coleta, coleta)}, T1)
     r = montar_resumo([], set(), [], [], set(), saude, DESDE, ligadas=LIGADAS)
-    assert "Última coleta: 12/12/2026 06:00, sem mudança." in renderizar_resumo(r, None).texto
+    assert "Última coleta: RS 12/12/2026 06:00, sem mudança." in renderizar_resumo(r, None).texto
 
 
 def test_novos_e_quedas_com_contagem_no_assunto() -> None:
@@ -224,12 +224,12 @@ def test_todo_regra_tem_rotulo() -> None:
 
 
 def test_coleta_que_falhou_aparece_no_topo_em_destaque() -> None:
-    saude = saude_do_radar(FALHA_302, None, T1)
+    saude = saude_do_radar({"RS": (FALHA_302, None)}, T1)
     novo = avaliado(numero="1")
     for entraram, avaliados in (({"1"}, [novo]), (set(), [])):
         r = montar_resumo(avaliados, entraram, [], [], set(), saude, DESDE, ligadas=LIGADAS)
         m = renderizar_resumo(r, None)
-        falha = "Atenção: a última coleta falhou (status 302); nenhuma coleta deu certo ainda."
+        falha = "Atenção: RS: a última coleta falhou (status 302); nenhuma coleta deu certo ainda."
         assert m.texto.startswith(falha)
         assert m.texto.count(falha) == 1
         topo = m.html.index(f'<strong style="color:#b91c1c">{falha}</strong>')
@@ -274,7 +274,7 @@ def test_html_escapa_aspas_cidade_e_link() -> None:
     m = renderizar_resumo(r, None)
     assert "PORTO &quot;X&quot; &lt;ALEGRE&gt;" in m.html and "VILA &quot;A&quot;" in m.html
     assert 'href="https://exemplo.test/a?x=1&amp;y=&quot;2&quot;"' in m.html
-    assert 'PORTO "X" <ALEGRE>, VILA "A"' in m.texto
+    assert 'PORTO "X" <ALEGRE> – RS, VILA "A"' in m.texto
 
 
 def _queda(a: ImovelAvaliado, antes: str, quando: datetime = T1) -> QuedaPreco:
@@ -352,22 +352,24 @@ OK_ANTIGA = RegistroColeta(
 
 
 def test_saude_com_falha_diz_a_ultima_que_deu_certo() -> None:
-    saude = saude_do_radar(FALHA_302, OK_ANTIGA, T1)
+    saude = saude_do_radar({"RS": (FALHA_302, OK_ANTIGA)}, T1)
     assert saude.alerta
     assert saude.texto == (
-        "Atenção: a última coleta falhou (status 302); "
+        "Atenção: RS: a última coleta falhou (status 302); "
         "última coleta que deu certo: 11/12/2026 06:00."
     )
-    assert saude_do_radar(FALHA_302, None, T1).texto == (
-        "Atenção: a última coleta falhou (status 302); nenhuma coleta deu certo ainda."
+    assert saude_do_radar({"RS": (FALHA_302, None)}, T1).texto == (
+        "Atenção: RS: a última coleta falhou (status 302); nenhuma coleta deu certo ainda."
     )
 
 
 def test_saude_com_coleta_certa_ha_mais_de_26_horas_fica_em_destaque() -> None:
-    saude = saude_do_radar(OK_ANTIGA, OK_ANTIGA, OK_ANTIGA.iniciada_em + timedelta(hours=27))
+    saude = saude_do_radar(
+        {"RS": (OK_ANTIGA, OK_ANTIGA)}, OK_ANTIGA.iniciada_em + timedelta(hours=27)
+    )
     assert saude.alerta
     assert saude.texto == (
-        "Atenção: a última coleta que deu certo foi em 11/12/2026 06:00, há mais de 26 horas."
+        "Atenção: RS: a última coleta que deu certo foi em 11/12/2026 06:00, há mais de 26 horas."
     )
     r = montar_resumo([], set(), [], [], set(), saude, DESDE, ligadas=LIGADAS)
     m = renderizar_resumo(r, None)
@@ -376,15 +378,17 @@ def test_saude_com_coleta_certa_ha_mais_de_26_horas_fica_em_destaque() -> None:
 
 
 def test_saude_com_coleta_certa_recente_nao_e_alerta() -> None:
-    saude = saude_do_radar(OK_ANTIGA, OK_ANTIGA, OK_ANTIGA.iniciada_em + timedelta(hours=25))
+    saude = saude_do_radar(
+        {"RS": (OK_ANTIGA, OK_ANTIGA)}, OK_ANTIGA.iniciada_em + timedelta(hours=25)
+    )
     assert not saude.alerta
-    assert saude.texto == "Última coleta: 11/12/2026 06:00, sem mudança."
-    sem = saude_do_radar(None, None, T1)
+    assert saude.texto == "Última coleta: RS 11/12/2026 06:00, sem mudança."
+    sem = saude_do_radar({}, T1)
     assert not sem.alerta and sem.texto == "Ainda não houve nenhuma coleta."
 
 
 def test_verificacao_mostra_a_saude_em_destaque() -> None:
-    saude = saude_do_radar(FALHA_302, OK_ANTIGA, T1)
+    saude = saude_do_radar({"RS": (FALHA_302, OK_ANTIGA)}, T1)
     m = renderizar_verificacao([avaliado(numero="1")], None, ligadas=LIGADAS, saude=saude)
     assert m.texto.startswith(saude.texto)
 
@@ -447,3 +451,52 @@ def test_verificacao_mostra_a_nota() -> None:
     medido = _medido(avaliado(numero="1"), FRACA)
     m = renderizar_verificacao([medido], None, ligadas=LIGADAS, saude=SEM_COLETA)
     assert linha_localizacao(FRACA) in m.texto and ATRIBUICAO_MAPAS in m.texto
+
+
+SP_OK = RegistroColeta(
+    datetime(2026, 12, 12, 9, 2, tzinfo=UTC), OrigemColeta.DOWNLOAD, ResultadoColeta.NOVA_VERSAO
+)
+RS_OK = RegistroColeta(
+    datetime(2026, 12, 12, 9, 0, tzinfo=UTC), OrigemColeta.DOWNLOAD, ResultadoColeta.SEM_MUDANCA
+)
+
+
+def test_saude_um_estado_falhou() -> None:
+    saude = saude_do_radar({"RS": (RS_OK, RS_OK), "SP": (FALHA_302, RS_OK)}, T1)
+    assert saude.alerta
+    assert saude.texto.startswith("Atenção")
+    assert "SP: a última coleta falhou (status 302)" in saude.texto
+    assert "RS:" not in saude.texto
+
+
+def test_saude_junta_os_estados_com_problema() -> None:
+    saude = saude_do_radar(
+        {"RS": (FALHA_302, None), "SC": (RS_OK, RS_OK), "SP": (FALHA_302, None)}, T1
+    )
+    assert saude.texto == (
+        "Atenção: RS: a última coleta falhou (status 302); nenhuma coleta deu certo ainda. "
+        "SP: a última coleta falhou (status 302); nenhuma coleta deu certo ainda."
+    )
+
+
+def test_saude_sem_problema_lista_cada_estado() -> None:
+    saude = saude_do_radar({"RS": (RS_OK, RS_OK), "SP": (SP_OK, SP_OK)}, T1)
+    assert not saude.alerta
+    assert saude.texto == (
+        "Última coleta: RS 12/12/2026 06:00, sem mudança; SP 12/12/2026 06:02, com mudança."
+    )
+
+
+def test_estado_sem_coleta_nao_entra_na_saude() -> None:
+    saude = saude_do_radar({"RS": (RS_OK, RS_OK), "SP": (None, None)}, T1)
+    assert saude.texto == "Última coleta: RS 12/12/2026 06:00, sem mudança."
+
+
+def test_item_do_email_com_uf() -> None:
+    base = avaliado(numero="1")
+    imovel = replace(base.resultado.imovel, cidade="Vila Aurora", uf="SP")
+    item = replace(base, resultado=replace(base.resultado, imovel=imovel))
+    r = montar_resumo([item], {"1"}, [], [], set(), SEM_COLETA, DESDE, ligadas=LIGADAS)
+    m = renderizar_resumo(r, None)
+    assert "1 · Vila Aurora – SP, " in m.texto
+    assert "Vila Aurora – SP, " in m.html

@@ -1,5 +1,6 @@
 """API da localização (plano 12): lugares evitados, a nota no detalhe e os parâmetros da nota."""
 
+import copy
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from tests.fabricas import (
     HASH_LINHA_OK,
     LINHA_OK,
     MEDICAO_FRACA,
+    MUNICIPIOS_API,
     _configurar,
     _preparar,
 )
@@ -38,6 +40,7 @@ def _cliente(fabrica: FabricaSessao) -> TestClient:
             Path("dados-nao-usado"),
             NotificadorArquivo(Path("dados-nao-usado")),
             None,
+            MUNICIPIOS_API,
         )
     )
 
@@ -46,6 +49,17 @@ def _configuracao(c: TestClient) -> dict[str, Any]:
     r = c.get("/configuracao", headers=AUTH)
     assert r.status_code == 200, r.text
     corpo: dict[str, Any] = r.json()
+    return corpo
+
+
+def _envio(cfg: dict[str, Any]) -> dict[str, Any]:
+    """O corpo do PUT a partir do que o GET devolveu: a página troca nomes por códigos."""
+    corpo = copy.deepcopy(cfg)
+    pref, custos = corpo["preferencias"], corpo["custos"]
+    pref["estados"] = {uf: [m["codigo"] for m in cs] for uf, cs in pref["estados"].items()}
+    custos["itbi_por_municipio"] = {
+        m["codigo"]: m["percentual"] for m in custos["itbi_por_municipio"]
+    }
     return corpo
 
 
@@ -224,56 +238,51 @@ def test_configuracao_traz_a_localizacao(fabrica: FabricaSessao) -> None:
     }
 
 
-@pytest.mark.xfail(reason="Task 8")
 def test_put_com_o_corpo_do_get_mantem_a_nota(fabrica: FabricaSessao) -> None:
     _configurar(fabrica)
     c = _cliente(fabrica)
     cfg = _configuracao(c)
     # A página manda de volta o que recebeu, com as faixas (derivadas: ignoradas).
-    r = c.put("/configuracao", json=cfg, headers=AUTH)
+    r = c.put("/configuracao", json=_envio(cfg), headers=AUTH)
     assert r.status_code == 200, r.text
     assert r.json()["localizacao"] == cfg["localizacao"]
 
 
-@pytest.mark.xfail(reason="Task 8")
 def test_ponto_fora_do_intervalo_aponta_a_faixa(fabrica: FabricaSessao) -> None:
     _configurar(fabrica)
     c = _cliente(fabrica)
     cfg = _configuracao(c)
     cfg["localizacao"]["pontos"]["vila_dentro"] = 9
-    r = c.post("/configuracao/simular", json=cfg, headers=AUTH)
+    r = c.post("/configuracao/simular", json=_envio(cfg), headers=AUTH)
     assert r.status_code == 422
     assert [e["campo"] for e in r.json()["detail"]] == ["localizacao.pontos.vila_dentro"]
 
 
-@pytest.mark.xfail(reason="Task 8")
 def test_put_sem_localizacao_mantem_a_gravada(fabrica: FabricaSessao) -> None:
     _configurar(fabrica)
     c = _cliente(fabrica)
     cfg = _configuracao(c)
     cfg["localizacao"] = {"limite": -3, "pontos": {"enchente_dentro": 0}}
-    r = c.put("/configuracao", json=cfg, headers=AUTH)
+    r = c.put("/configuracao", json=_envio(cfg), headers=AUTH)
     assert r.status_code == 200, r.text
     assert r.json()["localizacao"]["pontos"]["enchente_dentro"] == 0
     # A extensão de hoje manda só preferências, custos e regras.
     sem = {k: v for k, v in _configuracao(c).items() if k != "localizacao"}
-    assert c.put("/configuracao", json=sem, headers=AUTH).status_code == 200
+    assert c.put("/configuracao", json=_envio(sem), headers=AUTH).status_code == 200
     loc = _configuracao(c)["localizacao"]
     assert loc["limite"] == -3 and loc["pontos"]["enchente_dentro"] == 0
 
 
-@pytest.mark.xfail(reason="Task 8")
 def test_pontos_com_faixa_desconhecida_da_422(fabrica: FabricaSessao) -> None:
     _configurar(fabrica)
     c = _cliente(fabrica)
     cfg = _configuracao(c)
     cfg["localizacao"] = {"limite": -2, "pontos": {"faixa_inventada": 1}}
-    r = c.put("/configuracao", json=cfg, headers=AUTH)
+    r = c.put("/configuracao", json=_envio(cfg), headers=AUTH)
     assert r.status_code == 422
     assert r.json()["detail"][0]["campo"].startswith("localizacao.pontos")
 
 
-@pytest.mark.xfail(reason="Task 8")
 def test_simular_usa_a_localizacao_enviada(fabrica: FabricaSessao, tmp_path: Path) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK])
     with fabrica.begin() as s:
@@ -281,6 +290,6 @@ def test_simular_usa_a_localizacao_enviada(fabrica: FabricaSessao, tmp_path: Pat
     c = _cliente(fabrica)
     cfg = _configuracao(c)
     cfg["regras"]["ligadas"] = [*cfg["regras"]["ligadas"], "localizacao_fraca"]
-    assert c.post("/configuracao/simular", json=cfg, headers=AUTH).json()["passam"] == 0
+    assert c.post("/configuracao/simular", json=_envio(cfg), headers=AUTH).json()["passam"] == 0
     cfg["localizacao"] = {"limite": -4, "pontos": {}}
-    assert c.post("/configuracao/simular", json=cfg, headers=AUTH).json()["passam"] == 1
+    assert c.post("/configuracao/simular", json=_envio(cfg), headers=AUTH).json()["passam"] == 1
