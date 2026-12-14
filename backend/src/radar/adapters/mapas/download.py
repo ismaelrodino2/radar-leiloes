@@ -191,6 +191,11 @@ class _Falha:
     servidor_fora: bool
 
 
+def _mensagem(erro: Exception) -> str:
+    # O Windows quebra a mensagem do erro de conexão em várias linhas: vira uma só.
+    return " ".join(str(erro).split()) or erro.__class__.__name__
+
+
 def _baixar(cliente: httpx.Client, url: str, destino: Path) -> _Falha | None:
     """Baixa para `.tmp` e troca no fim; devolve a falha, ou `None`."""
     temporario = destino.with_name(destino.name + ".tmp")
@@ -205,9 +210,9 @@ def _baixar(cliente: httpx.Client, url: str, destino: Path) -> _Falha | None:
         temporario.replace(destino)
         return None
     except (httpx.ConnectError, httpx.TimeoutException) as erro:
-        return _Falha(str(erro) or erro.__class__.__name__, True)
+        return _Falha(_mensagem(erro), True)
     except (httpx.HTTPError, OSError) as erro:
-        return _Falha(str(erro) or erro.__class__.__name__, False)
+        return _Falha(_mensagem(erro), False)
     finally:
         temporario.unlink(missing_ok=True)
 

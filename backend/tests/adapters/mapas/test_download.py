@@ -267,3 +267,14 @@ def test_fontes_do_ibge_tem_copia_ou_dizem_o_que_acontece_sem_ela() -> None:
     }
     assert all((f.reserva is None) != (f.sem_copia is None) for f in do_ibge)
     assert all(f.reserva.url.startswith("https://github.com/") for f in do_ibge if f.reserva)
+
+
+def test_erro_de_conexao_em_varias_linhas_vira_uma(tmp_path: Path) -> None:
+    def responder(pedido: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(
+            "uma tentativa falhou\nporque o host\n não respondeu", request=pedido
+        )
+
+    falha = httpx.MockTransport(responder)
+    resultado = baixar_fontes(cliente(falha), tmp_path, AGORA, [FIXA], 5, Pausas())
+    assert resultado[0][2] == "uma tentativa falhou porque o host não respondeu"
