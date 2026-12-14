@@ -45,7 +45,7 @@ describe("criarApiPagina", () => {
       ["POST", "http://x/configuracao/simular"],
       ["POST", "http://x/configuracao/perfil"],
     ])
-    expect(corpo(chamadas[1]?.[1])).toEqual(CONFIG)
+    expect(corpo(chamadas[1]?.[1])).toMatchObject({ regras: CONFIG.regras, localizacao: CONFIG.localizacao })
     expect(corpo(chamadas[3]?.[1])).toEqual({ perfil: "agressivo" })
     expect(new Headers(chamadas[1]?.[1]?.headers).get("Content-Type")).toBe("application/json")
   })
@@ -68,14 +68,37 @@ describe("criarApiPagina", () => {
   })
 
   it("lista, evita e remove lugares", async () => {
-    const lugar = { id: 7, cidade: "Cidade X", bairro: null, criado_em: "2026-12-13T15:00:00+00:00", novo: true }
+    const lugar = { id: 7, uf: "SP", cidade: "Cidade X", bairro: null, criado_em: "2026-12-13T15:00:00+00:00", novo: true }
     const { chamadas, buscar } = falso(json(lugar))
     const api = criarApiPagina("http://x", "t", buscar)
-    expect(await api.evitarLugar("Cidade X", null)).toEqual(lugar)
+    expect(await api.evitarLugar("SP", "Cidade X", null)).toEqual(lugar)
     await api.listarLugaresEvitados()
     expect(chamadas.map(([u, i]) => [i?.method ?? "GET", u, i?.body ? corpo(i) : null])).toEqual([
-      ["POST", "http://x/lugares-evitados", { cidade: "Cidade X", bairro: null }],
+      ["POST", "http://x/lugares-evitados", { uf: "SP", cidade: "Cidade X", bairro: null }],
       ["GET", "http://x/lugares-evitados", null],
+    ])
+  })
+
+  it("lê os municípios de uma UF", async () => {
+    const lista = [{ codigo: "3599002", nome: "Serra Inventada" }]
+    const { chamadas, buscar } = falso(json(lista))
+    expect(await criarApiPagina("http://x", "t", buscar).listarMunicipios("SP")).toEqual(lista)
+    expect(chamadas[0]?.[0]).toBe("http://x/municipios/SP")
+  })
+
+  it("salva e simula mandando códigos: estados por UF e ITBI por código", async () => {
+    const { chamadas, buscar } = falso(json(CONFIG))
+    const api = criarApiPagina("http://x", "t", buscar)
+    await api.salvarConfiguracao(CONFIG)
+    await api.simular(CONFIG)
+    const esperado = {
+      ...CONFIG,
+      preferencias: { ...CONFIG.preferencias, estados: { RS: ["4399001"], SP: [] } },
+      custos: { ...CONFIG.custos, itbi_por_municipio: { "4399001": "2.50" } },
+    }
+    expect(chamadas.map(([u, i]) => [i?.method, u, corpo(i)])).toEqual([
+      ["PUT", "http://x/configuracao", esperado],
+      ["POST", "http://x/configuracao/simular", esperado],
     ])
   })
 

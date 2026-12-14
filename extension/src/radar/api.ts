@@ -39,6 +39,8 @@ export interface RedFlag {
 export interface ItemImovel {
   numero: string
   cidade: string
+  /** Sigla do estado ("RS"); a cidade só existe dentro dele. */
+  uf: string
   bairro: string
   modalidade: string
   preco: string
@@ -95,6 +97,7 @@ export interface LocalizacaoDetalhe {
 /** Cidade (bairro `null`) ou bairro que você marcou "nunca mais". */
 export interface LugarEvitado {
   id: number
+  uf: string
   cidade: string
   bairro: string | null
   criado_em: string
@@ -188,10 +191,25 @@ export interface DetalheImovel extends ItemImovel {
   localizacao: LocalizacaoDetalhe
 }
 
+/** Município da lista oficial do IBGE (código de 7 dígitos). */
+export interface Municipio {
+  codigo: string
+  nome: string
+}
+
+/** ITBI de um município: o percentual vem como texto. */
+export interface ItbiMunicipio extends Municipio {
+  uf: string
+  percentual: string
+}
+
 export interface Configuracao {
   preferencias: {
     caixa_disponivel: string
-    cidades: string[]
+    /** Por UF, as cidades escolhidas; lista vazia = todas as cidades do estado. */
+    estados: Record<string, Municipio[]>
+    /** As 27 UFs; derivado: o servidor ignora quando a página manda de volta. */
+    ufs_disponiveis: string[]
     preco_minimo: string
     preco_maximo: string
     desconto_minimo: string
@@ -200,7 +218,7 @@ export interface Configuracao {
   }
   custos: {
     itbi_percentual_padrao: string
-    itbi_por_cidade: Record<string, string>
+    itbi_por_municipio: ItbiMunicipio[]
     registro_percentual: string
     comissao_leiloeiro_percentual: string
     manutencao_mensal: string
@@ -246,6 +264,23 @@ export interface NovaAnotacao {
   ocupacao: Ocupacao | null
 }
 
+/** A configuração como a API recebe: municípios por código, sem os campos derivados da leitura. */
+function paraEnviar(c: Configuracao) {
+  return {
+    ...c,
+    preferencias: {
+      ...c.preferencias,
+      estados: Object.fromEntries(
+        Object.entries(c.preferencias.estados).map(([uf, cidades]) => [uf, cidades.map((m) => m.codigo)]),
+      ),
+    },
+    custos: {
+      ...c.custos,
+      itbi_por_municipio: Object.fromEntries(c.custos.itbi_por_municipio.map((m) => [m.codigo, m.percentual])),
+    },
+  }
+}
+
 export interface ApiPagina {
   listarImoveis(filtro?: FiltroImoveis): Promise<ItemImovel[]>
   detalhar(numero: string): Promise<DetalheImovel>
@@ -262,8 +297,10 @@ export interface ApiPagina {
   /** Busca o PDF guardado com o token e abre numa aba nova por uma URL de objeto. */
   abrirMatricula(numero: string): Promise<void>
   listarLugaresEvitados(): Promise<LugarEvitado[]>
+  /** Os municípios do IBGE de uma UF, por nome. */
+  listarMunicipios(uf: string): Promise<Municipio[]>
   /** "nunca mais": `bairro` nulo é a cidade inteira. O mesmo lugar devolve o que já existe. */
-  evitarLugar(cidade: string, bairro: string | null): Promise<LugarEvitado>
+  evitarLugar(uf: string, cidade: string, bairro: string | null): Promise<LugarEvitado>
   removerLugarEvitado(id: number): Promise<void>
 }
 
@@ -317,16 +354,17 @@ export function criarApiPagina(
     },
     detalhar: (numero) => ler(imovel(numero)),
     lerConfiguracao: () => ler("/configuracao"),
-    salvarConfiguracao: (c) => enviar("PUT", "/configuracao", c),
+    salvarConfiguracao: (c) => enviar("PUT", "/configuracao", paraEnviar(c)),
     aplicarPerfil: (perfil) => enviar("POST", "/configuracao/perfil", { perfil }),
-    simular: (c) => enviar("POST", "/configuracao/simular", c),
+    simular: (c) => enviar("POST", "/configuracao/simular", paraEnviar(c)),
     acompanhar: (numero, acompanhado) => enviar("POST", `${imovel(numero)}/acompanhar`, { acompanhado }),
     gravarValorMercado: (numero, valor) => enviar("PUT", `${imovel(numero)}/valor-mercado`, { valor }),
     anotar: (numero, anotacao) => enviar("POST", `${imovel(numero)}/anotacoes`, anotacao),
     reverificar: (numero) => enviar("POST", `${imovel(numero)}/reverificar`),
     enviarEmailDaVerificacao: () => enviar("POST", "/email/verificacao"),
     listarLugaresEvitados: () => ler("/lugares-evitados"),
-    evitarLugar: (cidade, bairro) => enviar("POST", "/lugares-evitados", { cidade, bairro }),
+    listarMunicipios: (uf) => ler(`/municipios/${encodeURIComponent(uf)}`),
+    evitarLugar: (uf, cidade, bairro) => enviar("POST", "/lugares-evitados", { uf, cidade, bairro }),
     async removerLugarEvitado(id) {
       // 204, sem corpo.
       await chamar(`/lugares-evitados/${id}`, { method: "DELETE" })

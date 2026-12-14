@@ -10,7 +10,8 @@ import type {
 
 export const ITEM: ItemImovel = {
   numero: "1000000000001",
-  cidade: "PORTO ALEGRE",
+  cidade: "Vila Aurora",
+  uf: "SP",
   bairro: "CENTRO",
   modalidade: "Venda Direta Online",
   preco: "150000.00",
@@ -163,7 +164,11 @@ export const DETALHE_COM_IA: DetalheImovel = {
 export const CONFIG: Configuracao = {
   preferencias: {
     caixa_disponivel: "61000.00",
-    cidades: ["CANOAS", "PORTO ALEGRE"],
+    estados: {
+      RS: [{ codigo: "4399001", nome: "Vila Aurora" }],
+      SP: [],
+    },
+    ufs_disponiveis: ["MG", "RS", "SP"],
     preco_minimo: "50000.00",
     preco_maximo: "300000.00",
     desconto_minimo: "10.00",
@@ -172,7 +177,7 @@ export const CONFIG: Configuracao = {
   },
   custos: {
     itbi_percentual_padrao: "3.00",
-    itbi_por_cidade: { CANOAS: "2.50" },
+    itbi_por_municipio: [{ codigo: "4399001", nome: "Vila Aurora", uf: "RS", percentual: "2.50" }],
     registro_percentual: "1.00",
     comissao_leiloeiro_percentual: "5.00",
     manutencao_mensal: "775.00",

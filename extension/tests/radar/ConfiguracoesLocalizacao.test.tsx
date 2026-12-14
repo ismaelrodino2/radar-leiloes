@@ -8,8 +8,8 @@ import { apiFalsa } from "./apiFalsa"
 import { CONFIG } from "./dados"
 
 const LUGARES: LugarEvitado[] = [
-  { id: 1, cidade: "Cidade Inventada", bairro: null, criado_em: "2026-12-01T15:00:00+00:00", novo: false },
-  { id: 2, cidade: "Cidade Inventada B", bairro: "Vila Tal", criado_em: "2026-12-13T15:00:00+00:00", novo: false },
+  { id: 1, cidade: "Cidade Inventada", uf: "SP", bairro: null, criado_em: "2026-12-01T15:00:00+00:00", novo: false },
+  { id: 2, cidade: "Cidade Inventada B", uf: "MG", bairro: "Vila Tal", criado_em: "2026-12-13T15:00:00+00:00", novo: false },
 ]
 
 function ultimaSimulacao(api: ReturnType<typeof apiFalsa>): Configuracao {
@@ -28,13 +28,13 @@ describe("Configurações da localização", () => {
     const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 1, total: 2 }, lugares: LUGARES })
     render(<Configuracoes api={api} esperaMs={0} />)
     const secao = within(await screen.findByRole("region", { name: "Lugares que você evita" }))
-    expect(await secao.findByText("Cidade Inventada (cidade inteira)")).toBeInTheDocument()
-    expect(secao.getByText("Cidade Inventada B, bairro Vila Tal")).toBeInTheDocument()
+    expect(await secao.findByText("Cidade Inventada – SP (cidade inteira)")).toBeInTheDocument()
+    expect(secao.getByText("Cidade Inventada B – MG, bairro Vila Tal")).toBeInTheDocument()
     expect(secao.getByText("desde 01/12/2026")).toBeInTheDocument()
     await userEvent.click(secao.getAllByRole("button", { name: "remover" })[0]!)
     expect(api.removerLugarEvitado).toHaveBeenCalledWith(1)
-    expect(secao.queryByText("Cidade Inventada (cidade inteira)")).toBeNull()
-    expect(secao.getByText("Cidade Inventada B, bairro Vila Tal")).toBeInTheDocument()
+    expect(secao.queryByText("Cidade Inventada – SP (cidade inteira)")).toBeNull()
+    expect(secao.getByText("Cidade Inventada B – MG, bairro Vila Tal")).toBeInTheDocument()
   })
 
   it("lista vazia explica como marcar", async () => {
@@ -88,7 +88,7 @@ describe("Configurações da localização", () => {
     render(<Configuracoes api={api} esperaMs={0} />)
     const secao = within(await screen.findByRole("region", { name: "Lugares que você evita" }))
     await userEvent.click((await secao.findAllByRole("button", { name: "remover" }))[0]!)
-    expect(secao.queryByText("Cidade Inventada (cidade inteira)")).toBeNull()
+    expect(secao.queryByText("Cidade Inventada – SP (cidade inteira)")).toBeNull()
   })
 
   it("erro da nota sem faixa (cidade procurada negativa) aparece na seção da nota", async () => {

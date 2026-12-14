@@ -10,7 +10,8 @@ import { DETALHE, LOCALIZACAO_FRACA } from "./dados"
 const NUMERO = "1000000000001"
 const BAIRRO: LugarEvitado = {
   id: 7,
-  cidade: "PORTO ALEGRE",
+  cidade: "Vila Aurora",
+  uf: "SP",
   bairro: "CENTRO",
   criado_em: "2026-12-13T15:00:00+00:00",
   novo: true,
@@ -54,9 +55,9 @@ describe("Localização no detalhe", () => {
     const api = apiFalsa({ detalhe: DETALHE, lugarEvitado: BAIRRO })
     render(<Detalhe numero={NUMERO} api={api} duracaoToastMs={60_000} />)
     await userEvent.click((await bloco()).getByRole("button", { name: "nunca mais este bairro" }))
-    expect(api.evitarLugar).toHaveBeenCalledWith("PORTO ALEGRE", "CENTRO")
+    expect(api.evitarLugar).toHaveBeenCalledWith("SP", "Vila Aurora", "CENTRO")
     const toast = await screen.findByRole("status")
-    expect(toast).toHaveTextContent('Bairro CENTRO de PORTO ALEGRE na lista "nunca mais".')
+    expect(toast).toHaveTextContent('Bairro CENTRO de Vila Aurora – SP na lista "nunca mais".')
     expect(api.detalhar).toHaveBeenCalledTimes(2)
     await userEvent.click(within(toast).getByRole("button", { name: "desfazer" }))
     expect(api.removerLugarEvitado).toHaveBeenCalledWith(7)
@@ -68,8 +69,8 @@ describe("Localização no detalhe", () => {
     const api = apiFalsa({ detalhe: DETALHE, lugarEvitado: { ...BAIRRO, bairro: null } })
     render(<Detalhe numero={NUMERO} api={api} duracaoToastMs={60_000} />)
     await userEvent.click((await bloco()).getByRole("button", { name: "nunca mais esta cidade" }))
-    expect(api.evitarLugar).toHaveBeenCalledWith("PORTO ALEGRE", null)
-    expect(await screen.findByRole("status")).toHaveTextContent('Cidade PORTO ALEGRE inteira na lista "nunca mais".')
+    expect(api.evitarLugar).toHaveBeenCalledWith("SP", "Vila Aurora", null)
+    expect(await screen.findByRole("status")).toHaveTextContent('Cidade Vila Aurora – SP inteira na lista "nunca mais".')
   })
 
   it("lugar que já estava na lista: sem desfazer", async () => {
@@ -78,7 +79,7 @@ describe("Localização no detalhe", () => {
     render(<Detalhe numero={NUMERO} api={api} duracaoToastMs={60_000} />)
     await userEvent.click((await bloco()).getByRole("button", { name: "nunca mais este bairro" }))
     const toast = await screen.findByRole("status")
-    expect(toast).toHaveTextContent("Bairro CENTRO de PORTO ALEGRE já estava na lista desde 01/12/2026.")
+    expect(toast).toHaveTextContent("Bairro CENTRO de Vila Aurora – SP já estava na lista desde 01/12/2026.")
     expect(within(toast).queryByRole("button", { name: "desfazer" })).toBeNull()
   })
 

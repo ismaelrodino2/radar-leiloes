@@ -26,6 +26,7 @@ import {
 } from "../componentes"
 import {
   avisoDaFonte,
+  formatarCidade,
   formatarData,
   formatarDia,
   formatarPercentual,
@@ -59,7 +60,8 @@ interface AvisoToast {
 }
 
 function nomeDoLugar(lugar: LugarEvitado): string {
-  return lugar.bairro === null ? `Cidade ${lugar.cidade} inteira` : `Bairro ${lugar.bairro} de ${lugar.cidade}`
+  const cidade = formatarCidade(lugar.cidade, lugar.uf)
+  return lugar.bairro === null ? `Cidade ${cidade} inteira` : `Bairro ${lugar.bairro} de ${cidade}`
 }
 
 const STATUS_MATRICULA: Record<string, string> = {
@@ -305,11 +307,11 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
   }
 
   /** "nunca mais": grava, avisa no toast e lê o detalhe de novo. */
-  function evitar(cidade: string, bairro: string | null) {
+  function evitar(uf: string, cidade: string, bairro: string | null) {
     return umaPorVez(async () => {
       let lugar: LugarEvitado
       try {
-        lugar = await api.evitarLugar(cidade, bairro)
+        lugar = await api.evitarLugar(uf, cidade, bairro)
       } catch (e) {
         mostrar(mensagemDe(e))
         return
@@ -356,7 +358,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-xl font-semibold">
-            {d.cidade} · {d.bairro}
+            {formatarCidade(d.cidade, d.uf)} · {d.bairro}
           </h1>
           <p className="text-sm text-muted-foreground">
             {d.modalidade} · imóvel {d.numero}
@@ -432,7 +434,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
           localizacao={d.localizacao}
           bairro={d.bairro}
           ocupado={lugarOcupado}
-          aoEvitar={(b) => void evitar(d.cidade, b)}
+          aoEvitar={(b) => void evitar(d.uf, d.cidade, b)}
         />
         {d.motivos.length > 0 && (
           <Secao titulo="Por que não passou no funil">

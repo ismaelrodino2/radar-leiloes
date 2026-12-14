@@ -18,6 +18,11 @@ describe("Detalhe", () => {
     expect(screen.queryByText(/perfeito/i)).toBeNull()
   })
 
+  it("mostra a cidade com a UF no título", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Vila Aurora – SP · CENTRO")
+  })
+
   it("mostra motivos de interesse, estado e desconto com o aviso", async () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
     expect(await screen.findByText("cabe no seu caixa com sobra de R$ 700,00")).toBeInTheDocument()

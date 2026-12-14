@@ -8,6 +8,7 @@ import type {
   ErroCampo,
   ItemImovel,
   LugarEvitado,
+  Municipio,
   Simulacao,
 } from "../../src/radar/api"
 
@@ -22,10 +23,23 @@ interface Opcoes {
   /** `salvarConfiguracao` responde 422 com este erro de campo. */
   erroSalvar?: ErroCampo
   lugares?: LugarEvitado[]
+  /** Municípios de cada UF, como o `GET /municipios/{uf}` devolve. */
+  municipios?: Record<string, Municipio[]>
   /** O que o `evitarLugar` devolve. */
   lugarEvitado?: LugarEvitado
   /** `removerLugarEvitado` falha com este erro. */
   erroRemover?: Error
+}
+
+/** A lista inventada: Vila Aurora existe em dois estados. */
+export const MUNICIPIOS: Record<string, Municipio[]> = {
+  RS: [{ codigo: "4399001", nome: "Vila Aurora" }],
+  SP: [
+    { codigo: "3599001", nome: "Vila Aurora" },
+    { codigo: "3599002", nome: "Serra Inventada" },
+    { codigo: "3599003", nome: "Água Clara do Teste" },
+  ],
+  MG: [{ codigo: "3199001", nome: "São Teste" }],
 }
 
 /** API falsa: cada função é um `vi.fn` que devolve o que o teste pediu. */
@@ -48,7 +62,11 @@ export function apiFalsa(o: Opcoes) {
       return c
     }),
     aplicarPerfil: resposta(o.configuracao),
-    simular: resposta(o.simulacao),
+    simular: vi.fn<(c: Configuracao) => Promise<Simulacao>>(async () => {
+      if (o.falha) throw o.falha
+      if (o.simulacao === undefined) throw new ErroApi("sem resposta no teste")
+      return o.simulacao
+    }),
     acompanhar: resposta(o.detalhe),
     gravarValorMercado: resposta(o.detalhe),
     anotar: resposta(o.detalhe),
@@ -58,7 +76,11 @@ export function apiFalsa(o: Opcoes) {
       if (o.falha) throw o.falha
     }),
     listarLugaresEvitados: resposta(o.lugares ?? []),
-    evitarLugar: vi.fn<(cidade: string, bairro: string | null) => Promise<LugarEvitado>>(async () => {
+    listarMunicipios: vi.fn(async (uf: string): Promise<Municipio[]> => {
+      if (o.falha) throw o.falha
+      return o.municipios?.[uf] ?? MUNICIPIOS[uf] ?? []
+    }),
+    evitarLugar: vi.fn<(uf: string, cidade: string, bairro: string | null) => Promise<LugarEvitado>>(async () => {
       if (o.falha) throw o.falha
       if (o.lugarEvitado === undefined) throw new ErroApi("sem resposta no teste")
       return o.lugarEvitado

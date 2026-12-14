@@ -8,7 +8,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { BotaoEmail } from "../BotaoEmail"
 import type { ApiPagina, EstadoImovel, FiltroImoveis, ItemImovel } from "../api"
 import { Carregando, Desconto, Preco, SeloEstado, Sobra } from "../componentes"
-import { ESTADOS_EM_ORDEM, formatarPontos, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
+import { ESTADOS_EM_ORDEM, formatarCidade, formatarPontos, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
 import { hashDe, irPara } from "../rotas"
 import { Erro } from "./Erro"
 
@@ -145,7 +145,7 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
             {itens.map((item) => (
               <TableRow key={item.numero} className="cursor-pointer align-top" onClick={() => abrir(item.numero)}>
                 <TableCell className="whitespace-normal">
-                  <div className="font-medium">{item.cidade}</div>
+                  <div className="font-medium">{formatarCidade(item.cidade, item.uf)}</div>
                   <div className="text-xs text-muted-foreground">
                     {item.bairro} · {item.modalidade}
                   </div>
