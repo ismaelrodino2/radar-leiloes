@@ -189,6 +189,15 @@ def test_geometria_com_nome_do_gpkg(mapas_vazios: Engine, tmp_path: Path) -> Non
         assert carregar_enchente(c, manchas, cobertura) == (1, 1)
 
 
+def test_endereco_sem_localidade_fica_com_localidade_vazia(mapas_vazios: Engine) -> None:
+    # A cópia do IPEA tem endereços sem localidade.
+    sem = LinhaCnefe("4316907", "travessa dos remadores", 2202, "", -53.79, -29.66)
+    with mapas_vazios.begin() as c:
+        assert carregar_enderecos(c, [sem]) == 1
+        localidade = c.execute(text("SELECT localidade FROM mapas.enderecos")).scalar()
+    assert localidade == ""
+
+
 def test_shopping_pesa_dez(mapas_vazios: Engine, tmp_path: Path) -> None:
     pontos = escrever(
         tmp_path / "pontos.csv",

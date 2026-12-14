@@ -338,7 +338,8 @@ def carregar_enderecos(conexao: Connection, linhas: Iterable[LinhaCnefe]) -> int
     return conexao.execute(
         text(
             "INSERT INTO mapas.enderecos (municipio, logradouro, numero, localidade, lon, lat) "
-            "SELECT municipio, logradouro, NULLIF(numero, '')::integer, localidade, "
+            # No COPY, texto vazio vira NULL; endereço sem localidade fica com "".
+            "SELECT municipio, logradouro, NULLIF(numero, '')::integer, COALESCE(localidade, ''), "
             "avg(lon::float8), avg(lat::float8) FROM _enderecos GROUP BY 1, 2, 3, 4"
         )
     ).rowcount

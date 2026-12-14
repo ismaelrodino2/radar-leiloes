@@ -39,6 +39,8 @@ RAIZ_BACKEND = Path(__file__).resolve().parents[3]
 DADOS_PADRAO = RAIZ_BACKEND.parent / "dados"
 REFERENCIAS_PADRAO = DADOS_PADRAO / "localizacao" / "referencias.toml"
 MENSAGEM_BANCO = "Não consegui falar com o banco. Ele está no ar (docker compose up -d)?"
+# A carga agrupa milhões de endereços numa consulta só: o timeout padrão (5 s) cortaria.
+TIMEOUT_CARGA_S = 60 * 60
 SEM_MAPAS = "Mapas não carregados: rode `radar mapas baixar` e `radar mapas carregar`."
 
 mapas_app = typer.Typer(no_args_is_help=True, help="Mapas públicos e nota de localização.")
@@ -212,7 +214,7 @@ def carregar(
         )
     with _erros():
         ambiente = carregar_ambiente()
-        engine = criar_engine(ambiente.database_url)
+        engine = criar_engine(ambiente.database_url, timeout_s=TIMEOUT_CARGA_S)
         try:
             linhas = carregar_mapas(
                 engine,

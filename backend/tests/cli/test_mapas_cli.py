@@ -5,8 +5,10 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from radar.adapters.banco.conexao import criar_engine
 from radar.adapters.mapas.download import CopiaMapa, FonteMapa, criar_cliente_mapas
 from radar.cli.main import app
+from radar.cli.mapas import TIMEOUT_CARGA_S
 from radar.servicos.mapas import FonteCarregada
 from tests.cli import AVISO, ENV, _arquivos, _invocar_banco, runner
 from tests.fabricas import LINHA_OK, montar_csv
@@ -175,6 +177,13 @@ def test_carregar_mostra_as_linhas(
         }
 
     monkeypatch.setattr("radar.cli.mapas.carregar_mapas", falso)
+    timeouts: list[float] = []
+
+    def engine(url: str, timeout_s: float = 5) -> object:
+        timeouts.append(timeout_s)
+        return criar_engine(url, timeout_s=timeout_s)
+
+    monkeypatch.setattr("radar.cli.mapas.criar_engine", engine)
     r = _invocar_banco(
         url_teste,
         "mapas",
@@ -194,6 +203,7 @@ def test_carregar_mostra_as_linhas(
     assert chamadas[0]["pasta"] == tmp_path / "mapas"
     assert chamadas[0]["so"] == ["setores", "comercio"]
     assert "docker run" in str(chamadas[0]["comando"])
+    assert timeouts == [TIMEOUT_CARGA_S]
 
 
 def test_carregar_sem_arquivos(mapas_vazios: Engine, url_teste: str, tmp_path: Path) -> None:
