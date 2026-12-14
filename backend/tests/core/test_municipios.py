@@ -38,3 +38,8 @@ def test_ufs() -> None:
     assert len(UFS) == 27
     assert UFS["RS"] == "43"
     assert list(UFS) == sorted(UFS)
+
+
+def test_por_nome_com_apostrofo_seguido_de_espaco() -> None:
+    achado = MUNICIPIOS_EXEMPLO.por_nome("RS", "SANT' ANA DO EXEMPLO")
+    assert achado is not None and achado.codigo == "4399002"

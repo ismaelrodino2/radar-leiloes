@@ -203,7 +203,7 @@ def _montar_tabela(
         texto_alertas = ", ".join(a.value for a in lista_alertas)
         tabela.add_row(
             f"[link={im.link}]{escape(im.numero)}[/link]",
-            f"{escape(im.cidade)}\n{escape(im.bairro)}",
+            f"{escape(im.cidade)} – {escape(im.uf)}\n{escape(im.bairro)}",
             escape(im.modalidade.value),
             preco,
             formatar_percentual(im.desconto),
@@ -277,8 +277,10 @@ def _imprimir_relatorio(relatorio: RelatorioColeta, prefixo: str, console: Conso
         )
     if relatorio.cidades_sem_par:
         console.print(
-            f"{relatorio.cidades_sem_par} imóveis de {registro.uf} "
-            "com cidade fora da lista do IBGE."
+            f"{sum(relatorio.cidades_sem_par.values())} imóveis de {registro.uf} "
+            "com cidade fora da lista do IBGE: "
+            + escape(", ".join(f"{n} ({q})" for n, q in sorted(relatorio.cidades_sem_par.items())))
+            + "."
         )
 
 

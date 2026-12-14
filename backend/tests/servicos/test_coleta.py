@@ -250,7 +250,7 @@ def test_cidades_sem_par(fabrica: sessionmaker[Session], tmp_path: Path) -> None
         "PORTO ALEGRE", "INEXISTENTE"
     )
     rel = _coletar(fabrica, tmp_path, montar_csv(com_par, sem_par))
-    assert rel.cidades_sem_par == 1 and rel.registro.entraram == 2
+    assert rel.cidades_sem_par == {"INEXISTENTE": 1} and rel.registro.entraram == 2
     with fabrica() as s:
         assert set(imoveis_ativos(s)) == {"1000000000001", "1000000000002"}
 

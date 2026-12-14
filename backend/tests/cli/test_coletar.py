@@ -114,7 +114,7 @@ def test_coletar_avisa_cidade_fora_da_lista(
     csv_ = montar_csv(LINHA_OK.replace("PORTO ALEGRE", "CIDADE INVENTADA"))
     _caixa_por_estado(monkeypatch, {"RS": httpx.Response(200, content=csv_)})
     r = runner.invoke(app, ["coletar", "--dados-dir", str(tmp_path)], env=_env(url_teste))
-    assert "1 imóveis de RS com cidade fora da lista do IBGE" in r.output
+    assert "1 imóveis de RS com cidade fora da lista do IBGE: CIDADE INVENTADA (1)" in r.output
 
 
 def test_coletar_arquivo_usa_uf_do_csv(
@@ -146,6 +146,7 @@ def test_coletar_arquivo_e_funil_do_banco(
     r = runner.invoke(app, ["funil", "--config", str(config)], env=_env(url_teste))
     assert r.exit_code == 0, r.output
     assert "1000000000001" in r.output and "1 de 1 imóveis passam" in r.output and AVISO in r.output
+    assert "PORTO ALEGRE – RS" in r.output
 
 
 def test_coletar_mesmo_arquivo_duas_vezes_diz_sem_mudanca(

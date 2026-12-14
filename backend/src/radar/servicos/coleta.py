@@ -1,8 +1,9 @@
 """Uma coleta: obter o CSV, comparar com o banco, gravar e registrar a tentativa."""
 
 import hashlib
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -48,7 +49,7 @@ class RelatorioColeta:
     registro: RegistroColeta
     ignoradas: int
     duplicados: int
-    cidades_sem_par: int = 0
+    cidades_sem_par: Mapping[str, int] = field(default_factory=dict)  # nome -> imóveis
 
 
 def _erro_curto(erro: SQLAlchemyError) -> str:
@@ -230,8 +231,10 @@ def executar_coleta(
             )
         except SQLAlchemyError:
             raise erro from None
-    sem_par = sum(1 for i in leitura.imoveis if municipios.por_nome(i.uf, i.cidade) is None)
-    return RelatorioColeta(registro, leitura.ignoradas, diferencas.duplicados, sem_par)
+    sem_par = Counter(
+        i.cidade for i in leitura.imoveis if municipios.por_nome(i.uf, i.cidade) is None
+    )
+    return RelatorioColeta(registro, leitura.ignoradas, diferencas.duplicados, dict(sem_par))
 
 
 PAUSA_ENTRE_ESTADOS = timedelta(seconds=60)
