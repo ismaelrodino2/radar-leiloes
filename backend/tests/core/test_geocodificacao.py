@@ -70,6 +70,11 @@ def test_cidade_com_hifen_e_acento() -> None:
     assert chave_cidade("NAO-ME-TOQUE") == chave_cidade("Não-Me-Toque")
 
 
+def test_chave_cidade_qualquer_uf() -> None:
+    assert chave_cidade("Vila Aurora - SP") == chave_cidade("Vila Aurora - RS") == "vila aurora"
+    assert chave_cidade("Xangri-lá") == "xangri la"
+
+
 def test_distancia_de_um_milesimo_de_grau() -> None:
     assert 110 < distancia_m(Ponto(-51.2, -30.0), Ponto(-51.2, -30.001)) < 112
 

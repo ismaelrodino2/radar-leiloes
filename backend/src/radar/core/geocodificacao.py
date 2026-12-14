@@ -65,8 +65,8 @@ def _chave(texto: str) -> str:
 
 
 def chave_cidade(nome: str) -> str:
-    """Nome de cidade comparável: sem acento, caixa, apóstrofo nem o " - RS" do IBGE."""
-    return _chave(re.sub(r"\s*-\s*rs\s*$", "", normalizar_texto(nome)))
+    """Nome de cidade comparável: sem acento, caixa, apóstrofo nem o " - UF" do IBGE."""
+    return _chave(re.sub(r"\s+-\s*[a-z]{2}\s*$", "", normalizar_texto(nome)))
 
 
 def chave_logradouro(texto: str) -> str:
