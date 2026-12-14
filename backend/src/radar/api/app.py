@@ -171,6 +171,7 @@ def _localizacao_gravada(sessao: Session) -> ParametrosLocalizacao:
 def _lugar(lugar: LugarEvitado, novo: bool = False) -> LugarEvitadoSaida:
     return LugarEvitadoSaida(
         id=lugar.id,
+        uf=lugar.uf,
         cidade=lugar.cidade,
         bairro=lugar.bairro,
         criado_em=lugar.criado_em.isoformat(),
@@ -338,7 +339,9 @@ def criar_app(
     def evitar(corpo: LugarEvitadoEntrada) -> LugarEvitadoSaida:
         # "nunca mais este bairro/esta cidade": o mesmo lugar duas vezes devolve o que já existe.
         with fabrica.begin() as sessao:
-            lugar, novo = evitar_lugar(sessao, corpo.cidade, corpo.bairro, datetime.now(UTC))
+            lugar, novo = evitar_lugar(
+                sessao, corpo.uf, corpo.cidade, corpo.bairro, datetime.now(UTC)
+            )
             return _lugar(lugar, novo)
 
     @app.delete("/lugares-evitados/{id_}", dependencies=[exigir_token], status_code=204)

@@ -21,6 +21,7 @@ from radar.adapters.configuracao import (
 from radar.core.achados import Fonte, ResultadoRegra
 from radar.core.anotacoes import Ocupacao
 from radar.core.estado import EstadoImovel, StatusVisita
+from radar.core.municipios import UFS
 from radar.core.regras import Perfil, Regra
 
 
@@ -239,13 +240,22 @@ _TextoDeLugar = Annotated[
 class LugarEvitadoEntrada(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    uf: str
     cidade: _TextoDeLugar
     # null = a cidade inteira.
     bairro: _TextoDeLugar | None = None
 
+    @field_validator("uf")
+    @classmethod
+    def _uf_existe(cls, valor: str) -> str:
+        if valor not in UFS:
+            raise ValueError("UF desconhecida")
+        return valor
+
 
 class LugarEvitadoSaida(BaseModel):
     id: int
+    uf: str
     cidade: str
     bairro: str | None
     criado_em: str

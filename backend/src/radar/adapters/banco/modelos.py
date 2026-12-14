@@ -133,10 +133,11 @@ class LugarEvitadoModelo(Base):
 
     __tablename__ = "lugares_evitados"
     __table_args__ = (
-        UniqueConstraint("chave_cidade", "chave_bairro", name="uq_lugares_evitados_chave"),
+        UniqueConstraint("uf", "chave_cidade", "chave_bairro", name="uq_lugares_evitados_chave"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    uf: Mapped[str] = mapped_column(String(2))
     cidade: Mapped[str] = mapped_column(Text)
     bairro: Mapped[str | None] = mapped_column(Text)
     chave_cidade: Mapped[str] = mapped_column(Text)

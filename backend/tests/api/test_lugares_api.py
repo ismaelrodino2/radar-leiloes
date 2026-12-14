@@ -55,7 +55,10 @@ def _configuracao(c: TestClient) -> dict[str, Any]:
 def test_lugares_sem_token_da_401(fabrica: FabricaSessao) -> None:
     c = _cliente(fabrica)
     assert c.get("/lugares-evitados").status_code == 401
-    assert c.post("/lugares-evitados", json={"cidade": "X", "bairro": None}).status_code == 401
+    assert (
+        c.post("/lugares-evitados", json={"uf": "RS", "cidade": "X", "bairro": None}).status_code
+        == 401
+    )
     assert c.delete("/lugares-evitados/1").status_code == 401
 
 
@@ -63,18 +66,18 @@ def test_evitar_duas_vezes_da_um_so(fabrica: FabricaSessao) -> None:
     c = _cliente(fabrica)
     r1 = c.post(
         "/lugares-evitados",
-        json={"cidade": "Sant'Ana Inventada", "bairro": "Vila São Tal"},
+        json={"uf": "RS", "cidade": "Sant'Ana Inventada", "bairro": "Vila São Tal"},
         headers=AUTH,
     )
     assert r1.status_code == 200, r1.text
     corpo = r1.json()
-    assert set(corpo) == {"id", "cidade", "bairro", "criado_em", "novo"}
+    assert set(corpo) == {"id", "uf", "cidade", "bairro", "criado_em", "novo"}
     # "desfazer" só para o lugar novo: o DELETE do que já existia apagaria uma marcação antiga.
     assert corpo["novo"] is True
     assert (corpo["cidade"], corpo["bairro"]) == ("Sant'Ana Inventada", "Vila São Tal")
     r2 = c.post(
         "/lugares-evitados",
-        json={"cidade": " SANTANA INVENTADA ", "bairro": "VILA SAO TAL"},
+        json={"uf": "RS", "cidade": " SANTANA INVENTADA ", "bairro": "VILA SAO TAL"},
         headers=AUTH,
     )
     assert r2.json() == corpo | {"novo": False}
@@ -84,7 +87,9 @@ def test_evitar_duas_vezes_da_um_so(fabrica: FabricaSessao) -> None:
 def test_remover_e_remover_de_novo(fabrica: FabricaSessao) -> None:
     c = _cliente(fabrica)
     id_ = c.post(
-        "/lugares-evitados", json={"cidade": "Cidade Inventada", "bairro": None}, headers=AUTH
+        "/lugares-evitados",
+        json={"uf": "RS", "cidade": "Cidade Inventada", "bairro": None},
+        headers=AUTH,
     ).json()["id"]
     assert c.delete(f"/lugares-evitados/{id_}", headers=AUTH).status_code == 204
     r = c.delete(f"/lugares-evitados/{id_}", headers=AUTH)
@@ -94,7 +99,7 @@ def test_remover_e_remover_de_novo(fabrica: FabricaSessao) -> None:
 
 def test_cidade_vazia_da_422_em_portugues(fabrica: FabricaSessao) -> None:
     r = _cliente(fabrica).post(
-        "/lugares-evitados", json={"cidade": "   ", "bairro": None}, headers=AUTH
+        "/lugares-evitados", json={"uf": "RS", "cidade": "   ", "bairro": None}, headers=AUTH
     )
     assert r.status_code == 422
     assert r.json()["detail"] == [
@@ -107,9 +112,31 @@ def test_evitar_a_cidade_tira_o_imovel_do_funil(fabrica: FabricaSessao, tmp_path
     c = _cliente(fabrica)
     [antes] = c.get("/imoveis", headers=AUTH).json()
     assert antes["estado"] == "cabe_no_caixa"
-    c.post("/lugares-evitados", json={"cidade": "Porto Alegre", "bairro": None}, headers=AUTH)
+    c.post(
+        "/lugares-evitados",
+        json={"uf": "RS", "cidade": "Porto Alegre", "bairro": None},
+        headers=AUTH,
+    )
     [depois] = c.get("/imoveis", headers=AUTH).json()
     assert depois["estado"] == "fora_do_funil" and depois["motivos"] == ["lugar_evitado"]
+
+
+def test_post_sem_uf_422(fabrica: FabricaSessao) -> None:
+    r = _cliente(fabrica).post(
+        "/lugares-evitados", json={"cidade": "Cidade Inventada", "bairro": None}, headers=AUTH
+    )
+    assert r.status_code == 422
+    assert [e["campo"] for e in r.json()["detail"]] == ["uf"]
+
+
+def test_post_com_uf_invalida_422(fabrica: FabricaSessao) -> None:
+    r = _cliente(fabrica).post(
+        "/lugares-evitados",
+        json={"uf": "XX", "cidade": "Cidade Inventada", "bairro": None},
+        headers=AUTH,
+    )
+    assert r.status_code == 422
+    assert [e["campo"] for e in r.json()["detail"]] == ["uf"]
 
 
 # A nota no detalhe e na lista

@@ -1401,7 +1401,7 @@ def _medicao(m: MedicaoLocalizacaoModelo) -> Medicao:
 
 
 def _lugar_evitado(m: LugarEvitadoModelo) -> LugarEvitado:
-    return LugarEvitado(m.id, m.cidade, m.bairro, m.criado_em)
+    return LugarEvitado(m.id, m.uf, m.cidade, m.bairro, m.criado_em)
 
 
 def lugares_evitados(sessao: Session) -> list[LugarEvitado]:
@@ -1412,9 +1412,9 @@ def lugares_evitados(sessao: Session) -> list[LugarEvitado]:
 
 
 def evitar_lugar(
-    sessao: Session, cidade: str, bairro: str | None, agora: datetime
+    sessao: Session, uf: str, cidade: str, bairro: str | None, agora: datetime
 ) -> tuple[LugarEvitado, bool]:
-    """Põe a cidade (bairro `None`) ou o bairro na lista "nunca mais"; `True` se o lugar é novo.
+    """Põe a cidade (bairro `None`) ou o bairro da UF na lista "nunca mais"; `True` se é novo.
 
     O mesmo lugar com outra grafia (acento, caixa, apóstrofo) é o mesmo: devolve o que já existe,
     com a grafia da primeira vez, e `False`.
@@ -1425,6 +1425,7 @@ def evitar_lugar(
     id_novo = sessao.scalar(
         pg_insert(LugarEvitadoModelo)
         .values(
+            uf=uf,
             cidade=cidade,
             bairro=bairro,
             chave_cidade=chave_c,
@@ -1436,6 +1437,7 @@ def evitar_lugar(
     )
     modelo = sessao.scalars(
         select(LugarEvitadoModelo).where(
+            LugarEvitadoModelo.uf == uf,
             LugarEvitadoModelo.chave_cidade == chave_c,
             LugarEvitadoModelo.chave_bairro == chave_b,
         )

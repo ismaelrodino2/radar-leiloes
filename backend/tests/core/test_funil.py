@@ -260,7 +260,7 @@ def _dados(
 
 
 def test_lugar_evitado_ligado_reprova() -> None:
-    dados = _dados(lugares=[LugarEvitado(1, "Porto Alegre", None, _QUANDO)])
+    dados = _dados(lugares=[LugarEvitado(1, "RS", "Porto Alegre", None, _QUANDO)])
     [r] = aplicar_etapa1(
         [imovel()], preferencias(), custos(), aplicar_perfil(Perfil.AGRESSIVO), localizacao=dados
     )
@@ -268,7 +268,7 @@ def test_lugar_evitado_ligado_reprova() -> None:
 
 
 def test_lugar_evitado_desligado_vira_alerta() -> None:
-    dados = _dados(lugares=[LugarEvitado(1, "Porto Alegre", "Centro", _QUANDO)])
+    dados = _dados(lugares=[LugarEvitado(1, "RS", "Porto Alegre", "Centro", _QUANDO)])
     regras_ = replace(aplicar_perfil(Perfil.AGRESSIVO), ligadas=frozenset())
     [r] = aplicar_etapa1([imovel()], preferencias(), custos(), regras_, localizacao=dados)
     assert r.passou and alertas(r, regras_.ligadas) == (Regra.LUGAR_EVITADO,)

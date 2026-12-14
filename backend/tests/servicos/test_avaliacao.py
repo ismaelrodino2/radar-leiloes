@@ -469,7 +469,7 @@ def _configurar_e_coletar(fabrica: sessionmaker[Session], tmp_path: Path) -> Con
 def test_lugar_evitado_tira_do_funil(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     configuracao = _configurar_e_coletar(fabrica, tmp_path)
     with fabrica.begin() as s:
-        evitar_lugar(s, "Porto Alegre", "São João", AGORA)
+        evitar_lugar(s, "RS", "Porto Alegre", "São João", AGORA)
     with fabrica() as s:
         [av] = avaliar_com_estado(s, configuracao, AGORA)
         ativos = avaliar_ativos(s, configuracao)

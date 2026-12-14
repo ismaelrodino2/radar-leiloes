@@ -293,3 +293,32 @@ def test_migracao_0014_preenche_rs(url_teste: str, engine: Engine) -> None:
             )
     with engine.connect() as conexao:
         assert _diferencas(conexao) == []
+
+
+def test_migracao_0015_preenche_rs(url_teste: str, engine: Engine) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    try:
+        command.downgrade(configuracao, "0014")
+        assert "uf" not in {c["name"] for c in inspect(engine).get_columns("lugares_evitados")}
+        with engine.begin() as conexao:
+            conexao.execute(text("TRUNCATE lugares_evitados"))
+            conexao.execute(
+                text(
+                    "INSERT INTO lugares_evitados "
+                    "(cidade, bairro, chave_cidade, chave_bairro, criado_em) "
+                    "VALUES ('Cidade A', NULL, 'CIDADE A', '', now())"
+                )
+            )
+        command.upgrade(configuracao, "head")
+        with engine.connect() as conexao:
+            ufs = conexao.execute(text("SELECT uf FROM lugares_evitados")).scalars().all()
+            assert ufs == ["RS"]
+        command.downgrade(configuracao, "0014")
+        assert "uf" not in {c["name"] for c in inspect(engine).get_columns("lugares_evitados")}
+    finally:
+        command.upgrade(configuracao, "head")
+        with engine.begin() as conexao:
+            conexao.execute(text("TRUNCATE lugares_evitados"))
+    with engine.connect() as conexao:
+        assert _diferencas(conexao) == []
