@@ -25,10 +25,15 @@ NAO_ACHADO = Medicao(PrecisaoEndereco.NAO_ACHADO, None, None)
 
 
 def medir_endereco(
-    conexao: Connection, cidade: str, bairro: str, endereco: str, ponto: Ponto | None = None
+    conexao: Connection,
+    uf: str,
+    cidade: str,
+    bairro: str,
+    endereco: str,
+    ponto: Ponto | None = None,
 ) -> Medicao:
     """Com `ponto` dado, o endereço não é procurado (vale como achado pelo número)."""
-    municipio = municipio_por_nome(conexao, cidade)
+    municipio = municipio_por_nome(conexao, uf, cidade)
     if ponto is not None:
         return Medicao(PrecisaoEndereco.NUMERO, ponto, medir(conexao, ponto, municipio or ""))
     lido = ler_endereco(endereco)
@@ -89,7 +94,9 @@ def localizar(
         with fabrica.begin() as sessao:
             conexao = sessao.connection()
             for imovel, hash_ in pendentes[inicio : inicio + LOTE]:
-                medicao = medir_endereco(conexao, imovel.cidade, imovel.bairro, imovel.endereco)
+                medicao = medir_endereco(
+                    conexao, imovel.uf, imovel.cidade, imovel.bairro, imovel.endereco
+                )
                 gravar_medicao(sessao, imovel.numero, medicao, hash_, versao, agora)
                 contagem[medicao.precisao] += 1
     return ResumoLocalizacao(len(pendentes), len(imoveis) - len(pendentes), dict(contagem))
