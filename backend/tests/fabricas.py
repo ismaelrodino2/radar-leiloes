@@ -196,7 +196,16 @@ def _configurar(fabrica: sessionmaker[Session], **pref: Any) -> None:
 def _coletar_arquivo(
     fabrica: sessionmaker[Session], pasta: Path, linhas: list[str], agora: datetime
 ) -> None:
-    executar_coleta(fabrica, lambda: montar_csv(*linhas), OrigemColeta.ARQUIVO, pasta, agora, HORA)
+    executar_coleta(
+        fabrica,
+        lambda: montar_csv(*linhas),
+        OrigemColeta.ARQUIVO,
+        pasta,
+        agora,
+        HORA,
+        None,
+        MUNICIPIOS_EXEMPLO,
+    )
 
 
 def _preparar(

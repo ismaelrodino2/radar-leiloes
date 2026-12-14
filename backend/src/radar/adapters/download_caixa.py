@@ -1,12 +1,15 @@
-"""Download do CSV de imoveis da Caixa (RS), com gravacao atomica."""
+"""Download do CSV de imoveis da Caixa (um estado por arquivo), com gravacao atomica."""
 
 from pathlib import Path
 
 import httpx
 
-URL_CSV_RS = "https://venda-imoveis.caixa.gov.br/listaweb/Lista_imoveis_RS.csv"
 CABECALHO_CSV = ";UF;Cidade;"
 USER_AGENT = "radar-leiloes/0.1 (projeto pessoal de estudo; triagem de imoveis)"
+
+
+def url_csv(uf: str) -> str:
+    return f"https://venda-imoveis.caixa.gov.br/listaweb/Lista_imoveis_{uf}.csv"
 
 
 class ErroDownload(Exception):
@@ -26,7 +29,7 @@ def criar_cliente(transport: httpx.BaseTransport | None = None) -> httpx.Client:
     )
 
 
-def baixar_csv_caixa(cliente: httpx.Client, destino: Path, url: str = URL_CSV_RS) -> Path:
+def baixar_csv_caixa(cliente: httpx.Client, destino: Path, url: str) -> Path:
     try:
         resposta = cliente.get(url)
     except httpx.HTTPError as erro:

@@ -38,6 +38,7 @@ class VersaoCsvModelo(Base):
     data_geracao: Mapped[str | None] = mapped_column(String(20))
     arquivo: Mapped[str] = mapped_column(String(255))
     criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    uf: Mapped[str] = mapped_column(String(2))
 
 
 class ColetaModelo(Base):
@@ -53,6 +54,7 @@ class ColetaModelo(Base):
     sairam: Mapped[int | None] = mapped_column(Integer)
     alterados: Mapped[int | None] = mapped_column(Integer)
     erro: Mapped[str | None] = mapped_column(Text)
+    uf: Mapped[str | None] = mapped_column(String(2))
 
 
 class CamposImovel:

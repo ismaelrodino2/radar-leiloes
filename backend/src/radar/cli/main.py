@@ -40,7 +40,7 @@ from radar.adapters.configuracao import (
     carregar_localizacao,
 )
 from radar.adapters.csv_caixa import CsvInvalido, ler_csv_caixa
-from radar.adapters.download_caixa import baixar_csv_caixa, criar_cliente
+from radar.adapters.download_caixa import baixar_csv_caixa, criar_cliente, url_csv
 from radar.adapters.municipios import MunicipiosAusentes, carregar_municipios
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.adapters.ocr import OcrFalhou, OcrTesseract, dividir_comando
@@ -254,11 +254,18 @@ def coletar(
     console = Console(soft_wrap=True)
     prefixo = formatar_horario(agora)
 
+    # Até a coleta de vários estados (plano 14, Task 5), o download é só o do RS.
+    uf_do_download = "RS"
+
     def obter_csv() -> bytes:
         if arquivo is not None:
             return arquivo.read_bytes()
         with criar_cliente() as cliente:
-            destino = baixar_csv_caixa(cliente, dados_dir / "caixa" / "Lista_imoveis_RS.csv")
+            destino = baixar_csv_caixa(
+                cliente,
+                dados_dir / "caixa" / f"Lista_imoveis_{uf_do_download}.csv",
+                url_csv(uf_do_download),
+            )
         return destino.read_bytes()
 
     with _erros_de_banco(prefixo):
@@ -272,6 +279,8 @@ def coletar(
                 dados_dir,
                 agora,
                 timedelta(minutes=ambiente.intervalo_minimo_minutos),
+                None if arquivo is not None else uf_do_download,
+                _carregar_lista_municipios(),
             )
         except ColetaAdiada as adiada:
             liberada = adiada.liberada_em.astimezone().strftime("%H:%M")

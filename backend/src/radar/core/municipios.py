@@ -56,11 +56,14 @@ class Municipios:
     def __init__(self, itens: Iterable[Municipio]) -> None:
         self._por_codigo: dict[str, Municipio] = {}
         self._por_uf: dict[str, list[Municipio]] = {}
+        self._por_nome: dict[tuple[str, str], Municipio] = {}
         for item in itens:
             self._por_codigo[item.codigo] = item
             self._por_uf.setdefault(item.uf, []).append(item)
         for lista in self._por_uf.values():
             lista.sort(key=lambda m: (chave_cidade(m.nome), m.codigo))
+            for municipio in lista:
+                self._por_nome.setdefault((municipio.uf, chave_cidade(municipio.nome)), municipio)
 
     def do_estado(self, uf: str) -> list[Municipio]:
         return list(self._por_uf.get(uf, []))
@@ -69,8 +72,4 @@ class Municipios:
         return self._por_codigo.get(codigo)
 
     def por_nome(self, uf: str, nome: str) -> Municipio | None:
-        chave = chave_cidade(nome)
-        for municipio in self._por_uf.get(uf, []):
-            if chave_cidade(municipio.nome) == chave:
-                return municipio
-        return None
+        return self._por_nome.get((uf, chave_cidade(nome)))

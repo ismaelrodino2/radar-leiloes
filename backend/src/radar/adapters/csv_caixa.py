@@ -23,6 +23,7 @@ class LeituraCsv:
     imoveis: list[Imovel]
     ignoradas: int
     data_geracao: str | None
+    uf: str | None = None
 
 
 def ler_numero_br(texto: str) -> Decimal:
@@ -97,4 +98,12 @@ def ler_csv_caixa(conteudo: bytes) -> LeituraCsv:
             imoveis.append(_converter(campos))
         except (ValueError, InvalidOperation):
             ignoradas += 1
-    return LeituraCsv(imoveis=imoveis, ignoradas=ignoradas, data_geracao=data_geracao)
+    ufs = sorted({imovel.uf for imovel in imoveis})
+    if len(ufs) > 1:
+        raise CsvInvalido(f"o CSV tem mais de um estado: {', '.join(ufs)}")
+    return LeituraCsv(
+        imoveis=imoveis,
+        ignoradas=ignoradas,
+        data_geracao=data_geracao,
+        uf=ufs[0] if ufs else None,
+    )

@@ -254,3 +254,42 @@ def test_migracao_0013_cidade_sem_par(
         with engine.begin() as conexao:
             conexao.execute(text("TRUNCATE configuracao"))
         command.upgrade(configuracao, "head")
+
+
+def test_migracao_0014_preenche_rs(url_teste: str, engine: Engine) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    try:
+        command.downgrade(configuracao, "0013")
+        colunas = {c["name"] for c in inspect(engine).get_columns("coletas")}
+        assert "uf" not in colunas
+        with engine.begin() as conexao:
+            conexao.execute(
+                text("TRUNCATE coletas, historico_imoveis, imoveis, versoes_csv CASCADE")
+            )
+            conexao.execute(
+                text(
+                    "INSERT INTO versoes_csv (hash, data_geracao, arquivo, criada_em) "
+                    "VALUES ('a', '11/12/2026', 'x.csv', now())"
+                )
+            )
+            conexao.execute(
+                text(
+                    "INSERT INTO coletas (iniciada_em, origem, resultado) "
+                    "VALUES (now(), 'download', 'falha')"
+                )
+            )
+        command.upgrade(configuracao, "head")
+        with engine.connect() as conexao:
+            assert conexao.execute(text("SELECT uf FROM versoes_csv")).scalars().all() == ["RS"]
+            assert conexao.execute(text("SELECT uf FROM coletas")).scalars().all() == ["RS"]
+        command.downgrade(configuracao, "0013")
+        assert "uf" not in {c["name"] for c in inspect(engine).get_columns("versoes_csv")}
+    finally:
+        command.upgrade(configuracao, "head")
+        with engine.begin() as conexao:
+            conexao.execute(
+                text("TRUNCATE coletas, historico_imoveis, imoveis, versoes_csv CASCADE")
+            )
+    with engine.connect() as conexao:
+        assert _diferencas(conexao) == []

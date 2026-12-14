@@ -20,6 +20,7 @@ class VersaoCsv:
     data_geracao: str | None
     arquivo: str
     criada_em: datetime
+    uf: str
 
 
 @dataclass(frozen=True)
@@ -33,15 +34,33 @@ class RegistroColeta:
     sairam: int | None = None
     alterados: int | None = None
     erro: str | None = None
+    uf: str | None = None
+
+
+def foi_bloqueio(registro: RegistroColeta) -> bool:
+    """Um download que a Caixa respondeu com redirecionamento (provável bloqueio anti-robô)."""
+    return (
+        registro.origem == OrigemColeta.DOWNLOAD
+        and registro.status_http is not None
+        and 300 <= registro.status_http < 400
+    )
 
 
 def proximo_download_liberado(
-    ultima_tentativa: datetime | None, agora: datetime, intervalo: timedelta
+    ultima_do_estado: datetime | None,
+    ultimo_bloqueio: datetime | None,
+    agora: datetime,
+    intervalo: timedelta,
 ) -> datetime | None:
-    """Devolve quando o próximo download é liberado; None quer dizer "pode baixar agora"."""
-    if ultima_tentativa is None:
+    """Devolve quando o próximo download é liberado; None quer dizer "pode baixar agora".
+
+    O intervalo conta a partir da última tentativa do estado e, valendo para todos os estados,
+    a partir do último bloqueio; vale o mais tarde dos dois.
+    """
+    limites = [t + intervalo for t in (ultima_do_estado, ultimo_bloqueio) if t is not None]
+    if not limites:
         return None
-    liberado_em = ultima_tentativa + intervalo
+    liberado_em = max(limites)
     if agora >= liberado_em:
         return None
     return liberado_em
