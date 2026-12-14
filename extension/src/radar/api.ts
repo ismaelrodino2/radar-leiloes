@@ -49,7 +49,7 @@ export interface ItemImovel {
   desconto: string
   desconto_real: string | null
   estado: EstadoImovel
-  /** Por que não passou no funil: "cidade", "preço", "desconto", "caixa" ou uma regra. */
+  /** Por que não passou no funil: "estado", "cidade", "preço", "desconto", "caixa" ou uma regra. */
   motivos: string[]
   /** Regras DESLIGADAS que acharam problema: avisam, mas não reprovam. */
   alertas: string[]

@@ -84,6 +84,7 @@ export function rotuloRegra(regra: Regra): string {
 
 /** Motivo de reprovação: uma regra ganha o nome legível; os outros ("preço", "caixa"...) já vêm legíveis. */
 export function rotuloMotivo(motivo: string): string {
+  if (motivo === "estado") return "estado fora da lista"
   return motivo in REGRAS ? REGRAS[motivo as Regra] : motivo
 }
 

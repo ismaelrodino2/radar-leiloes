@@ -25,6 +25,7 @@ from tests.fabricas import (
     preferencias,
     regras,
 )
+from tests.municipios_exemplo import MUNICIPIOS_EXEMPLO
 
 
 def _um(i: Imovel, **prefs: Any) -> ResultadoEtapa1:
@@ -48,6 +49,28 @@ def test_cidade_casa_sem_caixa_acento_ou_espacos() -> None:
 
 def test_lista_de_cidades_vazia_aceita_todas() -> None:
     assert _um(imovel(cidade="CANOAS"), estados={"RS": frozenset()}).passou
+
+
+def test_estado_fora_da_lista() -> None:
+    r = _um(imovel(uf="MG", cidade="SAO TESTE"), estados={"RS": frozenset()})
+    assert MotivoReprovacao.ESTADO in r.motivos
+    assert MotivoReprovacao.CIDADE not in r.motivos
+
+
+def test_estado_sem_cidades_aceita_todas() -> None:
+    r = _um(imovel(uf="SP", cidade="QUALQUER"), estados={"SP": frozenset()})
+    assert r.passou
+
+
+def test_mesmo_nome_outro_estado() -> None:
+    vila_rs = MUNICIPIOS_EXEMPLO.por_codigo("4399001")
+    serra_sp = MUNICIPIOS_EXEMPLO.por_codigo("3599002")
+    r = _um(
+        imovel(uf="SP", cidade="VILA AURORA"),
+        estados={"RS": frozenset({vila_rs}), "SP": frozenset({serra_sp})},
+    )
+    assert MotivoReprovacao.CIDADE in r.motivos
+    assert MotivoReprovacao.ESTADO not in r.motivos
 
 
 def test_limites_de_preco_incluidos() -> None:
