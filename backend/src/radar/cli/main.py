@@ -1,6 +1,7 @@
 import csv
 import os
 import secrets
+import time
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -69,7 +70,7 @@ from radar.core.analise import (
 )
 from radar.core.anotacoes import Ocupacao
 from radar.core.avaliacao_ia import ErroPreco, MetricasModelo
-from radar.core.coleta import OrigemColeta, ResultadoColeta
+from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, foi_bloqueio
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.edital import FUSO, DadosEdital
@@ -94,7 +95,12 @@ from radar.core.textos import (
 from radar.servicos.analise import analisar_pendentes
 from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado, documentos_que_valem
 from radar.servicos.avaliacao_ia import avaliar
-from radar.servicos.coleta import ColetaAdiada, executar_coleta
+from radar.servicos.coleta import (
+    RelatorioColeta,
+    ResultadoEstado,
+    coletar_estados,
+    executar_coleta,
+)
 from radar.servicos.documentos import ResumoDocumentos, baixar_matriculas_pendentes
 from radar.servicos.email import criar_notificador, enviar_resumo_diario
 from radar.servicos.localizacao import localizar
@@ -242,6 +248,67 @@ def _erros_de_banco(prefixo: str | None = None) -> Iterator[None]:
         raise falhar(MENSAGEM_BANCO) from erro
 
 
+def _esperar(pausa: timedelta) -> None:
+    time.sleep(pausa.total_seconds())
+
+
+def _hora_local(momento: datetime) -> str:
+    return momento.astimezone().strftime("%H:%M")
+
+
+def _imprimir_relatorio(relatorio: RelatorioColeta, prefixo: str, console: Console) -> None:
+    registro = relatorio.registro
+    rotulo = ROTULO_RESULTADO[registro.resultado]
+    quem = f"{prefixo} · {registro.uf} · " if registro.uf else f"{prefixo} · "
+    if registro.resultado == ResultadoColeta.NOVA_VERSAO:
+        console.print(
+            f"{quem}{rotulo} · {registro.entraram} entraram, "
+            f"{registro.sairam} saíram, {registro.alterados} mudaram"
+        )
+    elif registro.resultado == ResultadoColeta.SEM_MUDANCA:
+        console.print(f"{quem}{rotulo} (mesmo arquivo da última coleta)")
+    else:
+        console.print(f"{quem}{rotulo}: {escape(registro.erro or 'erro desconhecido')}")
+    if relatorio.ignoradas:
+        console.print(f"{relatorio.ignoradas} linhas do CSV ignoradas (formato inesperado).")
+    if relatorio.duplicados:
+        console.print(
+            f"{relatorio.duplicados} números de imóvel repetidos no CSV; ficou a primeira linha."
+        )
+    if relatorio.cidades_sem_par:
+        console.print(
+            f"{relatorio.cidades_sem_par} imóveis de {registro.uf} "
+            "com cidade fora da lista do IBGE."
+        )
+
+
+def _imprimir_estado(
+    resultado: ResultadoEstado,
+    bloqueio: RegistroColeta | None,
+    intervalo: timedelta,
+    prefixo: str,
+    console: Console,
+) -> None:
+    uf = resultado.uf
+    if resultado.relatorio is not None:
+        _imprimir_relatorio(resultado.relatorio, prefixo, console)
+    elif resultado.adiada_ate is not None:
+        quando = _hora_local(resultado.adiada_ate)
+        minutos = int(intervalo.total_seconds() // 60)
+        motivo = (
+            "a Caixa bloqueou um download há pouco"
+            if resultado.adiada_por_bloqueio
+            else f"o último download de {uf} foi há menos de {minutos} min"
+        )
+        console.print(f"{prefixo} · {uf} · adiado: {motivo}; tente depois das {quando}.")
+    elif bloqueio is not None:
+        quando = _hora_local(bloqueio.iniciada_em + intervalo)
+        console.print(
+            f"{prefixo} · {uf} · pulado: a Caixa bloqueou o download de {bloqueio.uf}; "
+            f"tente depois das {quando}."
+        )
+
+
 @app.command()
 def coletar(
     arquivo: Annotated[
@@ -249,77 +316,86 @@ def coletar(
     ] = None,
     dados_dir: Annotated[Path, typer.Option(help="Pasta dos dados coletados.")] = DADOS_PADRAO,
 ) -> None:
-    """Baixa o CSV da Caixa (RS), grava a versão nova no banco e atualiza o histórico."""
+    """Baixa o CSV da Caixa de cada estado escolhido, grava as versões novas e o histórico."""
     agora = datetime.now(UTC)
     console = Console(soft_wrap=True)
     prefixo = formatar_horario(agora)
 
-    # Até a coleta de vários estados (plano 14, Task 5), o download é só o do RS.
-    uf_do_download = "RS"
-
-    def obter_csv() -> bytes:
-        if arquivo is not None:
-            return arquivo.read_bytes()
-        with criar_cliente() as cliente:
-            destino = baixar_csv_caixa(
-                cliente,
-                dados_dir / "caixa" / f"Lista_imoveis_{uf_do_download}.csv",
-                url_csv(uf_do_download),
-            )
-        return destino.read_bytes()
-
     with _erros_de_banco(prefixo):
         ambiente = carregar_ambiente()
         fabrica = criar_fabrica(criar_engine(ambiente.database_url))
-        try:
+        intervalo = timedelta(minutes=ambiente.intervalo_minimo_minutos)
+        municipios = _carregar_lista_municipios()
+        resultados: list[ResultadoEstado] = []
+        if arquivo is not None:
             relatorio = executar_coleta(
                 fabrica,
-                obter_csv,
-                OrigemColeta.ARQUIVO if arquivo is not None else OrigemColeta.DOWNLOAD,
+                arquivo.read_bytes,
+                OrigemColeta.ARQUIVO,
                 dados_dir,
                 agora,
-                timedelta(minutes=ambiente.intervalo_minimo_minutos),
-                None if arquivo is not None else uf_do_download,
-                _carregar_lista_municipios(),
+                intervalo,
+                None,
+                municipios,
             )
-        except ColetaAdiada as adiada:
-            liberada = adiada.liberada_em.astimezone().strftime("%H:%M")
-            console.print(
-                f"{prefixo} · download adiado: a última tentativa foi há menos de "
-                f"{ambiente.intervalo_minimo_minutos} min; próximo liberado às {liberada}."
-            )
-            return
+            resultados.append(ResultadoEstado(relatorio.registro.uf or "", relatorio))
+        else:
+            with fabrica() as sessao:
+                configuracao = ler_configuracao(sessao)
+            ufs = list(configuracao.preferencias.estados) if configuracao else []
+            if not ufs:
+                console.print(
+                    f"{prefixo} · Nenhum estado escolhido: rode `radar configurar` antes."
+                )
+                raise typer.Exit(code=1)
 
-    registro = relatorio.registro
-    rotulo = ROTULO_RESULTADO[registro.resultado]
-    if registro.resultado == ResultadoColeta.NOVA_VERSAO:
-        console.print(
-            f"{prefixo} · {rotulo} · {registro.entraram} entraram, "
-            f"{registro.sairam} saíram, {registro.alterados} mudaram"
-        )
-    elif registro.resultado == ResultadoColeta.SEM_MUDANCA:
-        console.print(f"{prefixo} · {rotulo} (mesmo arquivo da última coleta)")
-    else:
-        console.print(f"{prefixo} · {rotulo}: {escape(registro.erro or 'erro desconhecido')}")
-    if relatorio.ignoradas:
-        console.print(f"{relatorio.ignoradas} linhas do CSV ignoradas (formato inesperado).")
-    if relatorio.duplicados:
-        console.print(
-            f"{relatorio.duplicados} números de imóvel repetidos no CSV; ficou a primeira linha."
-        )
-    if registro.resultado == ResultadoColeta.FALHA:
+            def baixar(uf: str) -> bytes:
+                with criar_cliente() as cliente:
+                    destino = baixar_csv_caixa(
+                        cliente, dados_dir / "caixa" / f"Lista_imoveis_{uf}.csv", url_csv(uf)
+                    )
+                return destino.read_bytes()
+
+            resultados = coletar_estados(
+                fabrica,
+                baixar,
+                ufs,
+                municipios,
+                dados_dir,
+                lambda: datetime.now(UTC),
+                intervalo,
+                _esperar,
+            )
+
+    bloqueio = next(
+        (
+            r.relatorio.registro
+            for r in resultados
+            if r.relatorio is not None and foi_bloqueio(r.relatorio.registro)
+        ),
+        None,
+    )
+    for resultado in resultados:
+        _imprimir_estado(resultado, bloqueio, intervalo, prefixo, console)
+    relatorios = [r.relatorio for r in resultados if r.relatorio is not None]
+    houve_sucesso = any(r.registro.resultado != ResultadoColeta.FALHA for r in relatorios)
+    deu_problema = any(r.registro.resultado == ResultadoColeta.FALHA for r in relatorios) or any(
+        r.pulado_por_bloqueio for r in resultados
+    )
+    if houve_sucesso:
+        _localizar_depois_da_coleta(fabrica, agora, console)
+        if arquivo is not None:
+            console.print(
+                "Com --arquivo não acesso a rede: rode `radar matriculas` "
+                "para baixar as matrículas."
+            )
+        else:
+            with _erros_de_banco(prefixo):
+                _baixar_matriculas(
+                    fabrica, dados_dir, agora, 20, console, depois_de_baixar_o_csv=True
+                )
+    if deu_problema:
         raise typer.Exit(code=1)
-    _localizar_depois_da_coleta(fabrica, agora, console)
-    if arquivo is not None:
-        console.print(
-            "Com --arquivo não acesso a rede: rode `radar matriculas` para baixar as matrículas."
-        )
-        return
-    with _erros_de_banco(prefixo):
-        with fabrica() as sessao:
-            tem_configuracao = ler_configuracao(sessao) is not None
-        if tem_configuracao:
-            _baixar_matriculas(fabrica, dados_dir, agora, 20, console, depois_de_baixar_o_csv=True)
 
 
 def _localizar_depois_da_coleta(

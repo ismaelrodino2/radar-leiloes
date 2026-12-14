@@ -1,4 +1,5 @@
 import hashlib
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,14 @@ from radar.adapters.banco.repositorio import (
 from radar.adapters.download_caixa import ErroDownload
 from radar.core.coleta import OrigemColeta, VersaoCsv
 from radar.core.historico import Diferencas
-from radar.servicos.coleta import ColetaAdiada, RelatorioColeta, executar_coleta
+from radar.servicos.coleta import (
+    PAUSA_ENTRE_ESTADOS,
+    ColetaAdiada,
+    RelatorioColeta,
+    ResultadoEstado,
+    coletar_estados,
+    executar_coleta,
+)
 from tests.fabricas import LINHA_OK, montar_csv
 from tests.municipios_exemplo import MUNICIPIOS_EXEMPLO
 
@@ -271,3 +279,93 @@ def test_intervalo_conta_por_estado(fabrica: sessionmaker[Session], tmp_path: Pa
     assert rel.registro.resultado == "nova_versao"
     with pytest.raises(ColetaAdiada):
         _coletar(fabrica, tmp_path, CSV, agora=AGORA + timedelta(minutes=30))
+
+
+LINHA_SC = LINHA_OK.replace("1000000000001", "3000000000001").replace(";RS ;", ";SC ;")
+CSVS = {"RS": CSV, "SC": montar_csv(LINHA_SC), "SP": CSV_SP}
+
+
+def _rodada(
+    fabrica: sessionmaker[Session],
+    dados: Path,
+    ufs: list[str],
+    respostas: Mapping[str, bytes | Exception],
+    agora: datetime = AGORA,
+) -> tuple[list[ResultadoEstado], list[str], list[timedelta]]:
+    baixados: list[str] = []
+    esperas: list[timedelta] = []
+
+    def baixar(uf: str) -> bytes:
+        baixados.append(uf)
+        resposta = respostas[uf]
+        if isinstance(resposta, Exception):
+            raise resposta
+        return resposta
+
+    resultados = coletar_estados(
+        fabrica, baixar, ufs, MUNICIPIOS_EXEMPLO, dados, lambda: agora, HORA, esperas.append
+    )
+    return resultados, baixados, esperas
+
+
+def test_rodada_para_no_bloqueio(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    resultados, baixados, _ = _rodada(
+        fabrica,
+        tmp_path,
+        ["SP", "RS", "SC"],
+        {"RS": CSV, "SC": ErroDownload("status 302", status_http=302), "SP": CSV_SP},
+    )
+    assert baixados == ["RS", "SC"]
+    assert [r.uf for r in resultados] == ["RS", "SC", "SP"]
+    assert [r.pulado_por_bloqueio for r in resultados] == [False, False, True]
+    assert resultados[2].relatorio is None
+    assert (
+        resultados[1].relatorio is not None and resultados[1].relatorio.registro.status_http == 302
+    )
+    with fabrica() as s:
+        assert set(imoveis_ativos(s, "RS")) == {"1000000000001"}
+        assert imoveis_ativos(s, "SP") == {}
+
+
+def test_pausa_entre_downloads(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    resultados, baixados, esperas = _rodada(fabrica, tmp_path, ["RS", "SC", "SP"], CSVS)
+    assert baixados == ["RS", "SC", "SP"]
+    assert esperas == [PAUSA_ENTRE_ESTADOS, PAUSA_ENTRE_ESTADOS]
+    assert timedelta(seconds=60) == PAUSA_ENTRE_ESTADOS
+    assert all(r.relatorio is not None for r in resultados)
+
+
+def test_falha_que_nao_e_bloqueio_segue(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    resultados, baixados, _ = _rodada(
+        fabrica, tmp_path, ["RS", "SC"], {"RS": b"isto nao e um csv", "SC": CSVS["SC"]}
+    )
+    assert baixados == ["RS", "SC"]
+    assert [r.relatorio.registro.resultado for r in resultados if r.relatorio] == [
+        "falha",
+        "nova_versao",
+    ]
+    assert not any(r.pulado_por_bloqueio for r in resultados)
+
+
+def test_estado_adiado_nao_baixa_nem_espera(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _coletar(fabrica, tmp_path, CSV)
+    resultados, baixados, esperas = _rodada(
+        fabrica,
+        tmp_path,
+        ["RS", "SC"],
+        CSVS,
+        agora=AGORA + timedelta(minutes=10),
+    )
+    assert baixados == ["SC"] and esperas == []
+    assert resultados[0].relatorio is None
+    assert resultados[0].adiada_ate == AGORA + HORA and not resultados[0].adiada_por_bloqueio
+    assert resultados[1].adiada_ate is None
+
+
+def test_adiada_por_bloqueio_antigo(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _coletar(fabrica, tmp_path, ErroDownload("status 302", status_http=302), uf="SC")
+    resultados, baixados, _ = _rodada(
+        fabrica, tmp_path, ["RS"], CSVS, agora=AGORA + timedelta(minutes=10)
+    )
+    assert baixados == []
+    assert resultados[0].adiada_ate == AGORA + HORA and resultados[0].adiada_por_bloqueio

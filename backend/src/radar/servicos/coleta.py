@@ -1,7 +1,7 @@
 """Uma coleta: obter o CSV, comparar com o banco, gravar e registrar a tentativa."""
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -27,6 +27,7 @@ from radar.core.coleta import (
     ResultadoColeta,
     VersaoCsv,
     data_geracao_anterior,
+    foi_bloqueio,
     proximo_download_liberado,
 )
 from radar.core.historico import comparar_listas
@@ -36,9 +37,10 @@ from radar.core.municipios import Municipios
 class ColetaAdiada(Exception):
     """O último download foi há pouco; nada foi acessado nem gravado."""
 
-    def __init__(self, liberada_em: datetime) -> None:
+    def __init__(self, liberada_em: datetime, por_bloqueio: bool = False) -> None:
         super().__init__(f"Próximo download liberado em {liberada_em.isoformat()}")
         self.liberada_em = liberada_em
+        self.por_bloqueio = por_bloqueio  # vale o bloqueio recente, não o intervalo do estado
 
 
 @dataclass(frozen=True)
@@ -82,14 +84,13 @@ def executar_coleta(
         if uf is None:
             raise ValueError("o download precisa da UF do estado")
         with fabrica() as sessao:
+            bloqueio = ultimo_bloqueio(sessao)
             liberada_em = proximo_download_liberado(
-                ultima_tentativa_download(sessao, uf),
-                ultimo_bloqueio(sessao),
-                agora,
-                intervalo_minimo,
+                ultima_tentativa_download(sessao, uf), bloqueio, agora, intervalo_minimo
             )
         if liberada_em is not None:
-            raise ColetaAdiada(liberada_em)
+            por_bloqueio = bloqueio is not None and bloqueio + intervalo_minimo == liberada_em
+            raise ColetaAdiada(liberada_em, por_bloqueio)
 
     uf_do_registro = uf
 
@@ -231,3 +232,68 @@ def executar_coleta(
             raise erro from None
     sem_par = sum(1 for i in leitura.imoveis if municipios.por_nome(i.uf, i.cidade) is None)
     return RelatorioColeta(registro, leitura.ignoradas, diferencas.duplicados, sem_par)
+
+
+PAUSA_ENTRE_ESTADOS = timedelta(seconds=60)
+
+
+@dataclass(frozen=True)
+class ResultadoEstado:
+    uf: str
+    relatorio: RelatorioColeta | None  # None: adiado ou pulado, nada foi baixado
+    adiada_ate: datetime | None = None
+    pulado_por_bloqueio: bool = False
+    adiada_por_bloqueio: bool = False  # o adiamento vem de um bloqueio, não deste estado
+
+
+def coletar_estados(
+    fabrica: sessionmaker[Session],
+    baixar: Callable[[str], bytes],
+    ufs: Sequence[str],
+    municipios: Municipios,
+    dados_dir: Path,
+    relogio: Callable[[], datetime],
+    intervalo_minimo: timedelta,
+    esperar: Callable[[timedelta], None],
+) -> list[ResultadoEstado]:
+    """Coleta os estados em ordem alfabética, com pausa entre downloads; para no bloqueio."""
+    resultados: list[ResultadoEstado] = []
+    ja_baixou = False
+    bloqueado = False
+
+    for uf in sorted(ufs):
+        if bloqueado:
+            resultados.append(ResultadoEstado(uf, None, pulado_por_bloqueio=True))
+            continue
+
+        def obter(uf: str = uf) -> bytes:
+            nonlocal ja_baixou
+            if ja_baixou:
+                esperar(PAUSA_ENTRE_ESTADOS)
+            ja_baixou = True
+            return baixar(uf)
+
+        try:
+            relatorio = executar_coleta(
+                fabrica,
+                obter,
+                OrigemColeta.DOWNLOAD,
+                dados_dir,
+                relogio(),
+                intervalo_minimo,
+                uf,
+                municipios,
+            )
+        except ColetaAdiada as adiada:
+            resultados.append(
+                ResultadoEstado(
+                    uf,
+                    None,
+                    adiada_ate=adiada.liberada_em,
+                    adiada_por_bloqueio=adiada.por_bloqueio,
+                )
+            )
+            continue
+        resultados.append(ResultadoEstado(uf, relatorio))
+        bloqueado = foi_bloqueio(relatorio.registro)
+    return resultados

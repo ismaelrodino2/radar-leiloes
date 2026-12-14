@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from radar.adapters.download_caixa import criar_cliente
 from radar.cli.main import app
 from tests.cli import AVISO, ENV, _arquivos, _env, runner
-from tests.fabricas import LINHA_OK, montar_csv
+from tests.fabricas import LINHA_OK, TOML_VALIDO, montar_csv
 
 
 def _mock_caixa(monkeypatch: pytest.MonkeyPatch, resposta: httpx.Response) -> None:
@@ -17,6 +17,119 @@ def _mock_caixa(monkeypatch: pytest.MonkeyPatch, resposta: httpx.Response) -> No
         "radar.cli.main.criar_cliente",
         lambda: criar_cliente(transport=httpx.MockTransport(lambda r: resposta)),
     )
+
+
+def _configurar(url_teste: str, tmp_path: Path, *estados: str) -> None:
+    """Grava no banco uma configuração com os estados dados (todas as cidades de cada um)."""
+    linhas = "\n".join(f"{uf} = []" for uf in estados)
+    toml = (
+        TOML_VALIDO.replace('RS = ["Porto Alegre"]', linhas)
+        .replace('"Porto Alegre - RS" = 3', "")
+        .replace("[custos.itbi_por_cidade]", "")
+    )
+    config = tmp_path / "estados.toml"
+    config.write_text(toml, encoding="utf-8")
+    r = runner.invoke(app, ["configurar", "--arquivo", str(config)], env=_env(url_teste))
+    assert r.exit_code == 0, r.output
+
+
+def _caixa_por_estado(
+    monkeypatch: pytest.MonkeyPatch, respostas: dict[str, httpx.Response]
+) -> list[str]:
+    pedidos: list[str] = []
+
+    def atender(requisicao: httpx.Request) -> httpx.Response:
+        uf = requisicao.url.path.rsplit("_", 1)[1].removesuffix(".csv")
+        pedidos.append(uf)
+        return respostas[uf]
+
+    monkeypatch.setattr(
+        "radar.cli.main.criar_cliente",
+        lambda: criar_cliente(transport=httpx.MockTransport(atender)),
+    )
+    monkeypatch.setattr("radar.cli.main._esperar", lambda pausa: None)
+    return pedidos
+
+
+def test_coletar_sem_configuracao(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pedidos = _caixa_por_estado(monkeypatch, {})
+    r = runner.invoke(app, ["coletar", "--dados-dir", str(tmp_path)], env=_env(url_teste))
+    assert r.exit_code == 1 and "Nenhum estado escolhido" in r.output
+    assert "radar configurar" in r.output and pedidos == []
+
+
+def test_coletar_imprime_por_estado(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configurar(url_teste, tmp_path, "RS", "SC", "SP")
+    linha_sc = LINHA_OK.replace("1000000000001", "3000000000001").replace(";RS ;", ";SC ;")
+    pedidos = _caixa_por_estado(
+        monkeypatch,
+        {
+            "RS": httpx.Response(200, content=montar_csv(LINHA_OK)),
+            "SC": httpx.Response(302, headers={"Location": "/x"}),
+            "SP": httpx.Response(200, content=montar_csv(linha_sc)),
+        },
+    )
+    r = runner.invoke(app, ["coletar", "--dados-dir", str(tmp_path)], env=_env(url_teste))
+    assert pedidos == ["RS", "SC"]
+    assert r.exit_code == 1
+    assert "RS · nova versão · 1 entraram, 0 saíram, 0 mudaram" in r.output
+    assert "SC · falha" in r.output and "302" in r.output
+    assert re.search(
+        r"SP · pulado: a Caixa bloqueou o download de SC; tente depois das \d{2}:\d{2}", r.output
+    )
+    assert (tmp_path / "caixa" / "Lista_imoveis_RS.csv").exists()
+
+
+def test_coletar_diz_por_que_adiou(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configurar(url_teste, tmp_path, "RS", "SC")
+    _caixa_por_estado(
+        monkeypatch,
+        {
+            "RS": httpx.Response(200, content=montar_csv(LINHA_OK)),
+            "SC": httpx.Response(302, headers={"Location": "/x"}),
+        },
+    )
+    runner.invoke(app, ["coletar", "--dados-dir", str(tmp_path)], env=_env(url_teste))
+    r = runner.invoke(app, ["coletar", "--dados-dir", str(tmp_path)], env=_env(url_teste))
+    assert r.exit_code == 0, r.output
+    assert re.search(
+        r"RS · adiado: a Caixa bloqueou um download há pouco; tente depois das \d\d:\d\d", r.output
+    )
+    assert re.search(
+        r"SC · adiado: a Caixa bloqueou um download há pouco; tente depois das \d\d:\d\d", r.output
+    )
+    assert "menos de" not in r.output
+
+
+def test_coletar_avisa_cidade_fora_da_lista(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configurar(url_teste, tmp_path, "RS")
+    csv_ = montar_csv(LINHA_OK.replace("PORTO ALEGRE", "CIDADE INVENTADA"))
+    _caixa_por_estado(monkeypatch, {"RS": httpx.Response(200, content=csv_)})
+    r = runner.invoke(app, ["coletar", "--dados-dir", str(tmp_path)], env=_env(url_teste))
+    assert "1 imóveis de RS com cidade fora da lista do IBGE" in r.output
+
+
+def test_coletar_arquivo_usa_uf_do_csv(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path
+) -> None:
+    sp = montar_csv(LINHA_OK.replace("1000000000001", "2000000000001").replace(";RS ;", ";SP ;"))
+    arquivo = tmp_path / "sp.csv"
+    arquivo.write_bytes(sp)
+    r = runner.invoke(
+        app,
+        ["coletar", "--arquivo", str(arquivo), "--dados-dir", str(tmp_path)],
+        env=_env(url_teste),
+    )
+    assert r.exit_code == 0, r.output
+    assert "SP · nova versão · 1 entraram" in r.output
 
 
 def test_coletar_arquivo_e_funil_do_banco(
@@ -73,6 +186,7 @@ def test_coletar_arquivo_inexistente_registra_falha(
 def test_coletar_baixa_para_dados_dir(
     fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _configurar(url_teste, tmp_path, "RS")
     _mock_caixa(monkeypatch, httpx.Response(200, content=montar_csv(LINHA_OK)))
     r = runner.invoke(app, ["coletar", "--dados-dir", str(tmp_path)], env=_env(url_teste))
     assert r.exit_code == 0, r.output
@@ -82,12 +196,13 @@ def test_coletar_baixa_para_dados_dir(
 def test_coletar_302_falha_e_depois_adia(
     fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _configurar(url_teste, tmp_path, "RS")
     _mock_caixa(monkeypatch, httpx.Response(302, headers={"Location": "/x"}))
     r = runner.invoke(app, ["coletar", "--dados-dir", str(tmp_path)], env=_env(url_teste))
     assert r.exit_code == 1 and "falha" in r.output and "302" in r.output
     r = runner.invoke(app, ["coletar", "--dados-dir", str(tmp_path)], env=_env(url_teste))
-    assert r.exit_code == 0 and "download adiado" in r.output
-    assert "menos de 60 min" in r.output
+    assert r.exit_code == 0 and "adiado" in r.output
+    assert "bloqueou" in r.output
 
 
 def test_funil_com_banco_vazio(
@@ -117,6 +232,7 @@ def _toda_linha_tem_horario(saida: str) -> None:
 def test_coletar_302_em_terminal_estreito_nao_quebra_a_linha(
     fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _configurar(url_teste, tmp_path, "RS")
     _mock_caixa(monkeypatch, httpx.Response(302, headers={"Location": "/x"}))
     env = {**_env(url_teste), "COLUMNS": "80"}
     r = runner.invoke(app, ["coletar", "--dados-dir", str(tmp_path)], env=env)
