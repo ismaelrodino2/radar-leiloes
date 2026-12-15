@@ -76,6 +76,19 @@ def test_endereco_nao_achado_diz_nao_achado(fabrica: FabricaSessao, tmp_path: Pa
     assert item["motivo_sem_ponto"] == "nao_achado"
 
 
+def test_estado_sem_mapa_diz_que_nao_tem_mapa_e_nao_que_nao_achou(
+    fabrica: FabricaSessao, tmp_path: Path
+) -> None:
+    # Os mapas são só do RS: imóvel de MG nem foi procurado, mesmo com a medição gravada.
+    linha_mg = LINHA_OK.replace(";RS ;", ";MG ;")
+    _preparar(fabrica, tmp_path, [linha_mg])
+    _medir(fabrica, NAO_ACHADO, hash_="qualquer")
+    item = _item(fabrica)
+    assert item["uf"] == "MG"
+    assert item["ponto"] is None
+    assert item["motivo_sem_ponto"] == "sem_mapa_do_estado"
+
+
 def test_medicao_de_outro_endereco_nao_tem_ponto(fabrica: FabricaSessao, tmp_path: Path) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK])
     _medir(fabrica, MEDICAO_FRACA, hash_="outro-endereco")

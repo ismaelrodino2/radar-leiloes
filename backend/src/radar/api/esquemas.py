@@ -119,7 +119,7 @@ class ImovelSaida(BaseModel):
     # se o imóvel passou na etapa 1 e o texto da precisão (o mesmo do detalhe).
     ponto: PontoSaida | None
     precisao_ponto: Literal["numero", "numero_vizinho", "rua"] | None
-    motivo_sem_ponto: Literal["nao_achado", "nao_medido"] | None
+    motivo_sem_ponto: Literal["nao_achado", "nao_medido", "sem_mapa_do_estado"] | None
     passou_na_etapa1: bool
     texto_precisao: str | None
 
