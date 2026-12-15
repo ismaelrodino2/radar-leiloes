@@ -470,7 +470,9 @@ def ciclo(
         )
     if rodada.pendentes_depois:
         console.print(f"{prefixo} · Ainda faltam: {', '.join(rodada.pendentes_depois)}.")
-    if rodada.estado is None and rodada.email is None:
+    if rodada.email_dispensado:
+        console.print(f"{prefixo} · Sem e-mail hoje: nada mudou e está tudo bem.")
+    elif rodada.estado is None and rodada.email is None:
         console.print(
             f"{prefixo} · Nada a fazer: todos os estados já atualizaram hoje "
             "e o e-mail de hoje já saiu."

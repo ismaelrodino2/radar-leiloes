@@ -30,7 +30,12 @@ from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocume
 from radar.core.estado import StatusVisita
 from radar.core.notificacao import ErroEnvio, Mensagem, RegistroEnvio
 from radar.core.regras import Regra
-from radar.servicos.email import criar_notificador, enviar_resumo_diario, enviar_verificacao
+from radar.servicos.email import (
+    criar_notificador,
+    enviar_resumo_diario,
+    enviar_resumo_se_houver_algo,
+    enviar_verificacao,
+)
 from radar.servicos.verificacao import registrar_visita
 from tests.fabricas import (
     AGORA,
@@ -373,6 +378,40 @@ def test_ficaram_de_fora_com_coleta_que_falhou_nao_repete_atencao(
     primeira = n.enviadas[0].texto.split("\n")[0]
     assert primeira.startswith("Atenção: não atualizaram hoje: SP. SP: a última coleta falhou")
     assert primeira.count("Atenção") == 1
+
+
+def test_so_se_houver_algo_manda_quando_ha_novidade(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    n = NotificadorFalso()
+    registro = enviar_resumo_se_houver_algo(fabrica, n, AGORA + HORA, None)
+    assert registro is not None and registro.ok and len(n.enviadas) == 1
+
+
+def test_so_se_houver_algo_nao_manda_resumo_vazio_nem_registra_envio(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + HORA, None)  # o marco: o que já foi dito
+    registro = enviar_resumo_se_houver_algo(fabrica, n, AGORA + 2 * HORA, None)
+    assert registro is None and len(n.enviadas) == 1
+    with fabrica() as s:
+        assert len(ultimos_envios(s)) == 1
+
+
+def test_so_se_houver_algo_manda_resumo_vazio_se_ha_aviso(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + HORA, None)
+    registro = enviar_resumo_se_houver_algo(
+        fabrica, n, AGORA + 2 * HORA, None, ficaram_de_fora=("SC",)
+    )
+    assert registro is not None and registro.ok and len(n.enviadas) == 2
+    assert "não atualizaram hoje: SC" in n.enviadas[1].texto
 
 
 def test_sem_configuracao_manda_nada_mudou(fabrica: sessionmaker[Session]) -> None:

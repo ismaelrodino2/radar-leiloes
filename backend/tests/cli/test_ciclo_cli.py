@@ -1,14 +1,16 @@
 from datetime import UTC, datetime, timedelta
+from email import message_from_bytes, policy
 from pathlib import Path
 
 import httpx
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from radar.adapters.banco.repositorio import registrar_coleta
+from radar.adapters.banco.repositorio import registrar_coleta, registrar_envio
 from radar.adapters.download_caixa import criar_cliente
 from radar.cli.main import app
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta
+from radar.core.notificacao import RegistroEnvio
 from tests.cli import _env, runner
 from tests.cli.test_coletar import _configurar
 from tests.fabricas import LINHA_OK, montar_csv
@@ -94,7 +96,7 @@ def test_ciclo_baixa_um_estado_e_diz_quem_falta(
     assert list((tmp_path / "emails").glob("*.eml")) == []
 
 
-def test_ciclo_fecha_e_manda_o_email(
+def test_ciclo_fecha_sem_novidade_nao_manda_email(
     fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _configurar(url_teste, tmp_path, "RS", "SC")
@@ -103,8 +105,8 @@ def test_ciclo_fecha_e_manda_o_email(
     codigo, saida = _ciclo(url_teste, tmp_path)
     assert codigo == 0, saida
     assert pedidos == ["SC"]
-    assert "e-mail gravado em" in saida
-    assert len(list((tmp_path / "emails").glob("*.eml"))) == 1
+    assert "Sem e-mail hoje: nada mudou e está tudo bem." in saida
+    assert list((tmp_path / "emails").glob("*.eml")) == []
 
 
 def test_ciclo_sem_nada_a_fazer(
@@ -112,13 +114,40 @@ def test_ciclo_sem_nada_a_fazer(
 ) -> None:
     _configurar(url_teste, tmp_path, "RS", "SC")
     _rs_ja_atualizado_hoje(fabrica)
-    pedidos = _caixa_por_estado(monkeypatch, {"SC": httpx.Response(200, content=CSV_SC)})
-    _ciclo(url_teste, tmp_path)
+    with fabrica.begin() as sessao:
+        registrar_coleta(
+            sessao,
+            RegistroColeta(
+                AGORA - timedelta(hours=1),
+                OrigemColeta.ARQUIVO,
+                ResultadoColeta.NOVA_VERSAO,
+                uf="SC",
+            ),
+        )
+        registrar_envio(
+            sessao,
+            RegistroEnvio("diario", AGORA - timedelta(minutes=30), True, "Radar", canal="arquivo"),
+        )
+    pedidos = _caixa_por_estado(monkeypatch, {})
     codigo, saida = _ciclo(url_teste, tmp_path)
     assert codigo == 0, saida
-    assert pedidos == ["SC"]
+    assert pedidos == []
     assert "Nada a fazer: todos os estados já atualizaram hoje e o e-mail de hoje já saiu." in saida
-    assert len(list((tmp_path / "emails").glob("*.eml"))) == 1
+
+
+def test_ciclo_depois_das_10h_com_estado_bloqueado_manda_email_com_aviso(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configurar(url_teste, tmp_path, "RS", "SC")
+    monkeypatch.setattr("radar.cli.main._agora", lambda: datetime(2026, 12, 16, 13, 30, tzinfo=UTC))
+    _caixa_por_estado(monkeypatch, {"RS": httpx.Response(302, headers={"Location": "/x"})})
+    codigo, saida = _ciclo(url_teste, tmp_path)
+    assert codigo == 1  # a coleta foi bloqueada
+    assert "e-mail gravado em" in saida
+    [eml] = (tmp_path / "emails").glob("*.eml")
+    mensagem = message_from_bytes(eml.read_bytes(), policy=policy.default)
+    corpo = mensagem.get_body(("plain",))
+    assert corpo is not None and "não atualizaram hoje: RS, SC" in corpo.get_content()
 
 
 def test_ciclo_bloqueio_sai_com_codigo_1(

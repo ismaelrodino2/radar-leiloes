@@ -119,11 +119,43 @@ def enviar_resumo_diario(
     link_radar: str | None,
     ficaram_de_fora: Sequence[str] = (),
 ) -> RegistroEnvio:
+    """Manda o resumo do que mudou, mesmo que nada tenha mudado (o `radar email diario`)."""
+    registro = _resumo_diario(fabrica, notificador, agora, link_radar, ficaram_de_fora, False)
+    assert registro is not None  # sem `so_se_houver_algo`, sempre há envio
+    return registro
+
+
+def enviar_resumo_se_houver_algo(
+    fabrica: sessionmaker[Session],
+    notificador: Notificador,
+    agora: datetime,
+    link_radar: str | None,
+    ficaram_de_fora: Sequence[str] = (),
+) -> RegistroEnvio | None:
+    """Como `enviar_resumo_diario`, mas o resumo vazio e sem aviso de saúde não é enviado.
+
+    Nada é registrado nesse caso (devolve None): a novidade de hoje entra no próximo resumo,
+    que parte do último envio. Aviso de saúde é coleta que falhou, atrasou ou estado que ficou
+    de fora do ciclo.
+    """
+    return _resumo_diario(fabrica, notificador, agora, link_radar, ficaram_de_fora, True)
+
+
+def _resumo_diario(
+    fabrica: sessionmaker[Session],
+    notificador: Notificador,
+    agora: datetime,
+    link_radar: str | None,
+    ficaram_de_fora: Sequence[str],
+    so_se_houver_algo: bool,
+) -> RegistroEnvio | None:
     """Manda o que mudou desde o último diário que deu certo no mesmo canal.
 
     Sem esse envio, cobre as últimas 24 h. O histórico é lido pelos ids (o marco guarda o maior
     id lido), e as red flags novas são as de agora que o último envio não tinha. Com
     `ficaram_de_fora` (o ciclo diário fechou incompleto), a linha de saúde do topo os nomeia.
+    Com `so_se_houver_algo`, o resumo vazio e sem aviso de saúde não é enviado nem registrado
+    (devolve None): a novidade de hoje entra no próximo, que parte do último envio.
     """
     with fabrica() as sessao:
         # Lido antes de tudo: o que a coleta gravar depois fica para o próximo envio.
@@ -159,6 +191,8 @@ def enviar_resumo_diario(
             desde,
             ligadas=ligadas,
         )
+    if so_se_houver_algo and resumo.vazio and not resumo.saude.alerta:
+        return None
     return _entregar(
         fabrica,
         notificador,

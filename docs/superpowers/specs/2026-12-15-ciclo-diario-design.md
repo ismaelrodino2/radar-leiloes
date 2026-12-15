@@ -46,7 +46,7 @@ Uma chamada é uma rodada. Em ordem:
 2. **Pendentes:** os estados da configuração que ainda não têm coleta bem-sucedida hoje (download ou `--arquivo`, resultado diferente de falha). Ordem: o estado tentado há mais tempo (com sucesso ou não) vem primeiro; quem nunca foi tentado vem antes de todos. Assim um estado que falha sempre não toma todas as rodadas dos outros.
 3. **Coleta de um estado:** o primeiro pendente, pelo mesmo caminho do `coletar` (`executar_coleta`, que já respeita o intervalo de 60 min e o bloqueio recente). Se for adiado ou bloqueado, a rodada termina sem erro de programa e diz quando tenta de novo.
 4. **Depois de uma coleta que deu certo:** localização e matrículas, como o `coletar` faz hoje.
-5. **E-mail:** se não há mais pendentes e ainda não saiu o diário de hoje, manda `enviar_resumo_diario`. Se a hora local já passou do limite (padrão 10h) e há pendentes, manda mesmo assim, com a linha "Ficaram de fora: SC, SP". Depois do envio, as próximas rodadas do dia não fazem nada.
+5. **E-mail:** se não há mais pendentes e ainda não saiu o diário de hoje, manda o resumo, mas só se houver novidade ou aviso de saúde (`enviar_resumo_se_houver_algo`); dia vazio e sem problema não manda e não registra nada, e a novidade entra no próximo resumo. Se a hora local já passou do limite (padrão 10h) e há pendentes, manda mesmo assim, com a linha "Ficaram de fora: SC, SP". Depois do envio, as próximas rodadas do dia não fazem nada.
 6. Sem pendentes e com e-mail já enviado: não faz nada e sai com código 0.
 
 O código de saída é 1 só quando a coleta falhou de fato ou foi bloqueada, como no `coletar`; "adiado" e "nada a fazer" saem com 0.
