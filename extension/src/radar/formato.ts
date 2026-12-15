@@ -61,6 +61,13 @@ export function formatarPercentual(valor: string): string {
   return `${PERCENTUAL.format(Number(valor))}%`
 }
 
+const PERCENTUAL_CURTO = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: 2 })
+
+/** Percentual sem casas decimais inúteis: "80%", "72,5%". Para descontos use `formatarPercentual`. */
+export function formatarPercentualCurto(valor: string): string {
+  return `${PERCENTUAL_CURTO.format(Number(valor))}%`
+}
+
 /** Pontos da nota de localização com sinal: "+2", "0", "−3" (menos tipográfico, como no e-mail). */
 export function formatarPontos(pontos: number): string {
   if (pontos > 0) return `+${pontos}`

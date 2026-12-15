@@ -56,7 +56,10 @@ export function Popup({ contar = contarPadrao }: { contar?: () => Promise<Contag
       </span>
       {contagem && novas > 0 && (
         <div className="rounded-lg bg-gradient-to-br from-marca-forte to-marca p-3 text-white">
-          <p className="font-semibold">{novas === 1 ? "1 oportunidade nova" : `${novas} oportunidades novas`}</p>
+          <p className="flex items-baseline gap-2">
+            <span className="text-3xl font-extrabold tabular-nums">{novas}</span>
+            <span className="text-sm font-semibold">{novas === 1 ? "oportunidade nova" : "oportunidades novas"}</span>
+          </p>
           {contagem.melhor && (
             <p className="text-sm">
               a melhor: {formatarCidade(contagem.melhor.cidade, contagem.melhor.uf)}, sobra{" "}

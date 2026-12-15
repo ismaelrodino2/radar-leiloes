@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Popup } from "../src/popup/Popup"
@@ -41,14 +41,16 @@ describe("Popup", () => {
   it("mostra as oportunidades novas e a melhor", async () => {
     stubChrome()
     render(<Popup contar={async () => tres} />)
-    expect(await screen.findByText("3 oportunidades novas")).toBeInTheDocument()
+    expect(await screen.findByText("oportunidades novas")).toBeInTheDocument()
+    expect(screen.getByText("3")).toHaveClass("text-3xl", "font-extrabold", "tabular-nums")
     expect(screen.getByText(/a melhor: Porto Alegre – RS, sobra R\$\s38 mil/)).toBeInTheDocument()
   })
 
   it("uma oportunidade no singular", async () => {
     stubChrome()
     render(<Popup contar={async () => ({ oportunidades_novas: 1, melhor: null })} />)
-    expect(await screen.findByText("1 oportunidade nova")).toBeInTheDocument()
+    expect(await screen.findByText("oportunidade nova")).toBeInTheDocument()
+    expect(screen.getByText("1")).toHaveClass("text-3xl")
     expect(screen.queryByText(/a melhor/)).toBeNull()
   })
 
@@ -57,6 +59,7 @@ describe("Popup", () => {
     const contar = vi.fn(async () => ({ oportunidades_novas: 0, melhor: null }))
     render(<Popup contar={contar} />)
     await waitFor(() => expect(contar).toHaveBeenCalled())
+    await act(async () => {})
     expect(screen.queryByText(/oportunidade/)).toBeNull()
   })
 

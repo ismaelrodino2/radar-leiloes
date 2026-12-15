@@ -437,6 +437,20 @@ describe("Detalhe", () => {
     expect(screen.queryByText("✓ bate com o que você pediu")).toBeNull()
   })
 
+  it("selo bate com o que você pediu fica neutro com red flag ou saiu da lista", async () => {
+    const flag = { regra: "nao_aceita_financiamento" as const, fonte: "página da Caixa", nota: "não aceita" }
+    for (const d of [
+      { ...DETALHE, estado: "red_flag" as const, red_flags: [flag] },
+      { ...DETALHE, estado: "saiu_da_lista" as const },
+    ]) {
+      const { unmount } = render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: d })} />)
+      const selo = await screen.findByText("✓ bate com o que você pediu")
+      expect(selo).toHaveClass("bg-muted", "text-muted-foreground")
+      expect(selo.className).not.toMatch(/marca/)
+      unmount()
+    }
+  })
+
   it("selo de novidade aparece no cabeçalho", async () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: { ...DETALHE, novidade: "novo" } })} />)
     expect(await screen.findByText("NOVO")).toBeInTheDocument()

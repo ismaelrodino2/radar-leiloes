@@ -471,7 +471,17 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
         <div className="flex flex-wrap items-center gap-2">
           <SeloNovidade item={d} />
           {d.passou_na_etapa1 && (
-            <span className={cn(PILULA, "bg-marca-suave text-marca-texto")}>✓ bate com o que você pediu</span>
+            <span
+              className={cn(
+                PILULA,
+                // Verde só quando nada pesa contra: com red flag ou fora da lista o selo fica neutro.
+                d.red_flags.length > 0 || d.estado === "saiu_da_lista"
+                  ? "bg-muted text-muted-foreground"
+                  : "bg-marca-suave text-marca-texto",
+              )}
+            >
+              ✓ bate com o que você pediu
+            </span>
           )}
           <SeloEstado estado={d.estado} />
           {d.verificacao_antiga && <span className="text-xs text-muted-foreground">verificação antiga</span>}
@@ -518,7 +528,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
       <Respostas d={d} aoAnotarValor={anotarValor} />
 
       <Tabs value={abaAberta} onValueChange={(v) => setAba(v as AbaDetalhe)}>
-        <TabsList className="h-auto flex-wrap">
+        <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto flex-wrap">
           <TabsTrigger value="por-que">Por que</TabsTrigger>
           <TabsTrigger value="preco">Preço e caixa</TabsTrigger>
           <TabsTrigger value="localizacao">Localização</TabsTrigger>

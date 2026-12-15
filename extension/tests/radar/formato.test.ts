@@ -3,6 +3,7 @@ import {
   formatarData,
   formatarDia,
   formatarPercentual,
+  formatarPercentualCurto,
   formatarPontos,
   formatarReais,
   formatarReaisCurto,
@@ -116,5 +117,14 @@ describe("formato", () => {
   it("rotula o desconto, real ou sobre a avaliação", () => {
     expect(rotuloDesconto("48.00", "52.00")).toBe("desconto real 52,00%")
     expect(rotuloDesconto("48.00", null)).toBe("48,00% abaixo da avaliação")
+  })
+})
+
+describe("formatarPercentualCurto", () => {
+  it("tira casas decimais inúteis", () => {
+    expect(formatarPercentualCurto("80.00")).toBe("80%")
+    expect(formatarPercentualCurto("72.50")).toBe("72,5%")
+    expect(formatarPercentualCurto("72.55")).toBe("72,55%")
+    expect(formatarPercentualCurto("0.00")).toBe("0%")
   })
 })

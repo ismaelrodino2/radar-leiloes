@@ -160,7 +160,7 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
         </h2>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <Tabs value={aba} onValueChange={(v) => filtrar(() => setAba(v as Aba))}>
-            <TabsList className="h-auto flex-wrap">
+            <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto flex-wrap">
               <TabsTrigger value="todos">Todos</TabsTrigger>
               {ESTADOS_EM_ORDEM.map((e) => (
                 <TabsTrigger key={e} value={e}>

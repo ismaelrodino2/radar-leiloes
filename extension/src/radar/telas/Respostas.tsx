@@ -3,7 +3,7 @@ import { cn } from "cn"
 import { Button } from "@/components/ui/button"
 import type { DetalheImovel } from "../api"
 import { Sobra } from "../componentes"
-import { formatarPercentual, formatarPontos, formatarReais, rotuloDesconto } from "../formato"
+import { formatarPercentual, formatarPercentualCurto, formatarPontos, formatarReais, rotuloDesconto } from "../formato"
 
 // As 4 respostas do detalhe (spec visual, 7.1 item 4). Os cartões são neutros: nenhum fica verde,
 // porque dizer que uma resposta é "boa" seria uma regra nova. Vermelho só no risco que a API já
@@ -36,6 +36,7 @@ function RespostaLocalizacao({ d }: { d: DetalheImovel }) {
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className={cn(GRANDE, loc.fraca && "text-destructive")}>{formatarPontos(loc.nota)}</span>
           {loc.fraca && <span className="text-sm font-medium text-destructive">localização fraca</span>}
+          {loc.parcial && <span className={PEQUENO}>parcial</span>}
           {loc.aviso_calibracao !== null && <span className={PEQUENO}>provisória</span>}
         </div>
       )}
@@ -71,8 +72,17 @@ function RespostaEntrada({ d }: { d: DetalheImovel }) {
     <Resposta titulo="Entrada">
       <div className={GRANDE}>{formatarReais(d.caixa_necessario)}</div>
       <div className="text-sm">
-        <div className={PEQUENO}>sobra no seu caixa</div>
-        <Sobra sobra={d.sobra} soPelaFolga={d.so_pela_folga} />
+        {Number(d.sobra) < 0 ? (
+          <>
+            <div className={PEQUENO}>falta no seu caixa</div>
+            <Sobra sobra={d.sobra.replace("-", "")} soPelaFolga={d.so_pela_folga} />
+          </>
+        ) : (
+          <>
+            <div className={PEQUENO}>sobra no seu caixa</div>
+            <Sobra sobra={d.sobra} soPelaFolga={d.so_pela_folga} />
+          </>
+        )}
       </div>
     </Resposta>
   )
@@ -88,7 +98,7 @@ function RespostaFinanciamento({ d }: { d: DetalheImovel }) {
     <Resposta titulo="Financiamento" vermelho={vermelho}>
       <div className={GRANDE}>{d.aceita_financiamento ? "aceita" : "não aceita"}</div>
       {d.financiamento_preferido !== null && (
-        <p className="text-sm">{`você financia ${formatarPercentual(d.financiamento_preferido)}`}</p>
+        <p className="text-sm">{`você financia ${formatarPercentualCurto(d.financiamento_preferido)}`}</p>
       )}
     </Resposta>
   )

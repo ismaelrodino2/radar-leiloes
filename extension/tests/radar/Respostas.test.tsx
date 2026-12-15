@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import type { DetalheImovel } from "../../src/radar/api"
@@ -41,7 +41,7 @@ describe("Respostas", () => {
     for (const d of casos) {
       const { container, unmount } = render(<Respostas d={d} aoAnotarValor={vi.fn()} />)
       const elementos = [container, ...container.querySelectorAll("*")]
-      expect(elementos.filter((e) => /marca/.test(e.getAttribute("class") ?? ""))).toEqual([])
+      expect(elementos.filter((e) => /marca|green|emerald/.test(e.getAttribute("class") ?? ""))).toEqual([])
       unmount()
     }
   })
@@ -102,6 +102,24 @@ describe("Respostas", () => {
     expect(entrada.queryByText("cabe só pela folga")).toBeNull()
   })
 
+  it("sobra negativa vira falta no seu caixa, sem sinal e neutra", () => {
+    mostrar({ ...DETALHE, sobra: "-8084.41", so_pela_folga: false })
+    const entrada = within(cartao("Entrada"))
+    expect(entrada.getByText("falta no seu caixa")).toBeInTheDocument()
+    expect(entrada.queryByText("sobra no seu caixa")).toBeNull()
+    expect(entrada.getByText(/^R\$\s8\.084,41$/)).not.toHaveClass("text-destructive")
+    expect(entrada.queryByText(/-|\u2212/)).toBeNull()
+  })
+
+  it("localização parcial mostra parcial ao lado da nota", () => {
+    const localizacao = { ...LOCALIZACAO_FRACA, nota: 2, fraca: false, parcial: true }
+    mostrar({ ...DETALHE, localizacao })
+    expect(within(cartao("Localização")).getByText("parcial")).toBeInTheDocument()
+    cleanup()
+    mostrar({ ...DETALHE, localizacao: { ...localizacao, parcial: false } })
+    expect(within(cartao("Localização")).queryByText("parcial")).toBeNull()
+  })
+
   it("cabe só pela folga aparece em vermelho na Entrada", () => {
     mostrar({ ...DETALHE, sobra: "-1500.00", so_pela_folga: true })
     const entrada = within(cartao("Entrada"))
@@ -134,7 +152,7 @@ describe("Respostas", () => {
 
   it("com financiar mostra você financia", () => {
     mostrar(DETALHE)
-    expect(within(cartao("Financiamento")).getByText("você financia 80,00%")).toBeInTheDocument()
+    expect(within(cartao("Financiamento")).getByText("você financia 80%")).toBeInTheDocument()
   })
 
   it("sem financiar não mostra você financia", () => {
