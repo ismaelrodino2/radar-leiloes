@@ -35,3 +35,6 @@ Thumbs.db
 
 # Extensão
 extension/dist/
+
+# Superpowers (notas de trabalho)
+.superpowers/
