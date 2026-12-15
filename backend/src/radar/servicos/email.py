@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -117,11 +117,13 @@ def enviar_resumo_diario(
     notificador: Notificador,
     agora: datetime,
     link_radar: str | None,
+    ficaram_de_fora: Sequence[str] = (),
 ) -> RegistroEnvio:
     """Manda o que mudou desde o último diário que deu certo no mesmo canal.
 
     Sem esse envio, cobre as últimas 24 h. O histórico é lido pelos ids (o marco guarda o maior
-    id lido), e as red flags novas são as de agora que o último envio não tinha.
+    id lido), e as red flags novas são as de agora que o último envio não tinha. Com
+    `ficaram_de_fora` (o ciclo diário fechou incompleto), a linha de saúde do topo os nomeia.
     """
     with fabrica() as sessao:
         # Lido antes de tudo: o que a coleta gravar depois fica para o próximo envio.
@@ -138,6 +140,12 @@ def enviar_resumo_diario(
         )
         ligadas = configuracao.regras.ligadas if configuracao is not None else frozenset[Regra]()
         flags = red_flags_atuais(avaliados, ligadas)
+        saude = _saude(sessao, agora)
+        if ficaram_de_fora:
+            saude = SaudeRadar(
+                f"Atenção: não atualizaram hoje: {', '.join(ficaram_de_fora)}. {saude.texto}",
+                alerta=True,
+            )
         vistas = marco.red_flags if marco is not None and marco.red_flags is not None else None
         resumo = montar_resumo(
             avaliados,
@@ -148,7 +156,7 @@ def enviar_resumo_diario(
                 lambda r: r.imovel.numero,
             ),
             flags - vistas if vistas is not None else flags,
-            _saude(sessao, agora),
+            saude,
             desde,
             ligadas=ligadas,
         )

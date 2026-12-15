@@ -328,6 +328,25 @@ def test_saude_da_coleta_vem_da_ultima_coleta(
     assert "Última coleta:" in n.enviadas[0].texto
 
 
+def test_resumo_diario_diz_quem_ficou_de_fora(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + HORA, None, ficaram_de_fora=("SC", "SP"))
+    assert n.enviadas[0].texto.startswith("Atenção: não atualizaram hoje: SC, SP. ")
+    assert "não atualizaram hoje: SC, SP" in n.enviadas[0].html
+
+
+def test_resumo_diario_sem_ficaram_de_fora_continua_igual(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + HORA, None)
+    assert "não atualizaram hoje" not in n.enviadas[0].texto
+
+
 def test_sem_configuracao_manda_nada_mudou(fabrica: sessionmaker[Session]) -> None:
     n = NotificadorFalso()
     r = enviar_resumo_diario(fabrica, n, AGORA, None)
