@@ -37,7 +37,6 @@ from radar.core.anotacoes import Anotacao
 from radar.core.caixa import CaixaNecessario
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import url_edital, url_matricula
-from radar.core.estado import EstadoImovel
 from radar.core.geocodificacao import chave_cidade
 from radar.core.historico import RegistroHistorico
 from radar.core.imovel import Modalidade
@@ -62,17 +61,6 @@ from radar.core.regras_localizacao import TEXTO_NAO_MEDIDO, link_google_maps
 from radar.core.resumo import AVISO_TRIAGEM
 from radar.servicos.avaliacao import DetalheImovel, ImovelAvaliado
 
-# Do que mais interessa para o que menos: quem foi verificado vem antes de quem só cabe no caixa,
-# e os dois antes de quem tem pendência, red flag, ficou fora do funil ou saiu da lista.
-ORDEM_DOS_ESTADOS: tuple[EstadoImovel, ...] = (
-    EstadoImovel.VERIFICADO,
-    EstadoImovel.CABE_NO_CAIXA,
-    EstadoImovel.NAO_VERIFICADO,
-    EstadoImovel.RED_FLAG,
-    EstadoImovel.FORA_DO_FUNIL,
-    EstadoImovel.SAIU_DA_LISTA,
-)
-
 # A entrada sai do preço do CSV e do percentual financiado que você escolheu.
 ORIGEM_CSV_E_PREFERENCIA = "CSV + preferência"
 ORIGEM_PARAMETRO = "parâmetro seu"
@@ -85,14 +73,6 @@ def texto_decimal(valor: Decimal) -> str:
 
 def _texto_ou_none(valor: Decimal | None) -> str | None:
     return texto_decimal(valor) if valor is not None else None
-
-
-def chave_de_ordem(item: ImovelAvaliado) -> tuple[int, Decimal, str]:
-    return (
-        ORDEM_DOS_ESTADOS.index(item.estado),
-        item.resultado.caixa.total,
-        item.resultado.imovel.numero,
-    )
 
 
 def _red_flags(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> list[RedFlagSaida]:

@@ -19,12 +19,12 @@ from radar.adapters.banco.repositorio import (
 )
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.api.app import criar_app
-from radar.api.montagem import ORDEM_DOS_ESTADOS
 from radar.core.analise import AnaliseMatricula, Onus, RegistroAnalise, TipoOnus
 from radar.core.anotacoes import Ocupacao
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.estado import EstadoImovel
+from radar.core.ordem import ORDEM_DOS_ESTADOS
 from radar.core.regras import Regra
 from tests.fabricas import (
     AGORA,

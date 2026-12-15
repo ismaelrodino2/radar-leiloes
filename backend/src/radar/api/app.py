@@ -51,7 +51,6 @@ from radar.api.esquemas import (
     VisitaSaida,
 )
 from radar.api.montagem import (
-    chave_de_ordem,
     configuracao_de,
     montar_configuracao,
     montar_detalhe,
@@ -63,6 +62,7 @@ from radar.core.estado import EstadoImovel
 from radar.core.localizacao import ParametrosLocalizacao
 from radar.core.municipios import UFS, Municipios
 from radar.core.notificacao import Notificador
+from radar.core.ordem import chave_de_ordem
 from radar.core.pagina import Link
 from radar.core.regras import aplicar_perfil
 from radar.core.regras_localizacao import LugarEvitado
