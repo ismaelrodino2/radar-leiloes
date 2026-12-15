@@ -95,7 +95,7 @@ export function Secao({ titulo, children, className }: { titulo: string; childre
   return (
     <Card role="region" aria-label={titulo} className={className}>
       <CardHeader>
-        <CardTitle>{titulo}</CardTitle>
+        <CardTitle className="text-xs font-extrabold tracking-wider uppercase">{titulo}</CardTitle>
       </CardHeader>
       <CardContent>{children}</CardContent>
     </Card>
