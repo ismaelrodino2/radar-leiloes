@@ -7,7 +7,12 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from radar.adapters.banco.repositorio import ultima_coleta, ultima_coleta_ok, ultimo_envio_ok
+from radar.adapters.banco.repositorio import (
+    ultima_coleta,
+    ultima_coleta_ok,
+    ultimo_download,
+    ultimo_envio_ok,
+)
 from radar.core.ciclo import deve_enviar_email, pendentes
 from radar.core.coleta import RegistroColeta, ResultadoColeta
 from radar.core.municipios import Municipios
@@ -28,6 +33,12 @@ def _faltam(fabrica: sessionmaker[Session], ufs: list[str], agora: datetime) -> 
         ok = {uf: _quando(ultima_coleta_ok(sessao, uf)) for uf in ufs}
         tentativa = {uf: _quando(ultima_coleta(sessao, uf)) for uf in ufs}
     return pendentes(ufs, ok, tentativa, agora)
+
+
+def _liberada_em(fabrica: sessionmaker[Session], intervalo: timedelta) -> datetime | None:
+    with fabrica() as sessao:
+        ultimo = ultimo_download(sessao)
+    return ultimo + intervalo if ultimo is not None else None
 
 
 def _quando(registro: RegistroColeta | None) -> datetime | None:
@@ -54,20 +65,27 @@ def executar_rodada(
     fila = _faltam(fabrica, ufs, relogio())
     estado: ResultadoEstado | None = None
     if fila:
-        [estado] = coletar_estados(
-            fabrica,
-            baixar,
-            [fila[0]],
-            municipios,
-            dados_dir,
-            relogio,
-            intervalo_minimo,
-            _sem_espera,
-        )
-        if estado.relatorio is not None and (
-            estado.relatorio.registro.resultado is not ResultadoColeta.FALHA
-        ):
-            depois_da_coleta()
+        liberada = _liberada_em(fabrica, intervalo_minimo)
+        if liberada is not None and liberada > relogio():
+            # Um download por vez, com pausa: vale também para quem roda o ciclo à mão.
+            estado = ResultadoEstado(
+                fila[0], None, adiada_ate=liberada, adiada_por_download_recente=True
+            )
+        else:
+            [estado] = coletar_estados(
+                fabrica,
+                baixar,
+                [fila[0]],
+                municipios,
+                dados_dir,
+                relogio,
+                intervalo_minimo,
+                _sem_espera,
+            )
+            if estado.relatorio is not None and (
+                estado.relatorio.registro.resultado is not ResultadoColeta.FALHA
+            ):
+                depois_da_coleta()
     faltam = tuple(_faltam(fabrica, ufs, relogio()))
     with fabrica() as sessao:
         marco = ultimo_envio_ok(sessao, TIPO_DIARIO, notificador.canal)

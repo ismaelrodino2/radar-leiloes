@@ -5,8 +5,11 @@ Agenda o ciclo diario do Radar no Agendador de Tarefas do Windows.
   .\scripts\agendar_ciclo.ps1              cria (ou troca) a tarefa "Radar - ciclo diario"
   .\scripts\agendar_ciclo.ps1 -Remover     apaga a tarefa
 
-A tarefa roda `python -m radar ciclo` de 2 em 2 horas, das 00:00 as 10:00: cada rodada baixa
-um estado, e o e-mail sai quando os estados fecham (ou as 10h, dizendo quem ficou de fora).
+A tarefa roda `python -m radar ciclo` de 2 em 2 horas, das 00:00 as 10:00 (horario de Sao
+Paulo): cada rodada baixa um estado, e o e-mail sai quando os estados fecham (ou depois das
+10h, dizendo quem ficou de fora). As rodadas extras das 12:00 e 14:00 so servem para tentar de
+novo o que foi bloqueado ou um e-mail que falhou. Os horarios sao convertidos do horario de
+Sao Paulo para o fuso deste computador, porque a regra do ciclo conta o dia em Sao Paulo.
 O computador e o Docker com o banco precisam estar ligados nesses horarios; se uma rodada
 for perdida, o Windows a executa assim que possivel.
 #>
@@ -20,7 +23,16 @@ $nome = "Radar - ciclo diario"
 $raiz = Split-Path -Parent $PSScriptRoot
 $backend = Join-Path $raiz "backend"
 $python = Join-Path $backend ".venv\Scripts\python.exe"
-$horas = "00:00", "02:00", "04:00", "06:00", "08:00", "10:00"
+# Horarios de Sao Paulo (Brasilia): o ultimo da madrugada e as duas rodadas extras de repeticao.
+$horasSp = "00:00", "02:00", "04:00", "06:00", "08:00", "10:00", "12:00", "14:00"
+$fusoSp = [TimeZoneInfo]::FindSystemTimeZoneById("E. South America Standard Time")
+$hoje = [DateTime]::SpecifyKind((Get-Date).Date, [DateTimeKind]::Unspecified)
+$horas = $horasSp | ForEach-Object {
+    $partes = $_.Split(":")
+    $emSp = $hoje.AddHours([int]$partes[0]).AddMinutes([int]$partes[1])
+    $utc = [TimeZoneInfo]::ConvertTimeToUtc($emSp, $fusoSp)
+    [TimeZoneInfo]::ConvertTimeFromUtc($utc, [TimeZoneInfo]::Local).ToString("HH:mm")
+}
 
 if ($Remover) {
     if (Get-ScheduledTask -TaskName $nome -ErrorAction SilentlyContinue) {
@@ -34,7 +46,7 @@ if ($Remover) {
 }
 
 Write-Output "Tarefa:    $nome"
-Write-Output "Horarios:  $($horas -join ', ') (todo dia)"
+Write-Output "Horarios:  $($horasSp -join ', ') de Sao Paulo = $($horas -join ', ') neste computador (todo dia)"
 Write-Output "Comando:   $python -m radar ciclo"
 Write-Output "Pasta:     $backend"
 Write-Output "Extras:    iniciar assim que possivel se perdeu a execucao; rodar com bateria; limite de 1 hora"

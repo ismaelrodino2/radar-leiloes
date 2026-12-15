@@ -141,3 +141,18 @@ def test_ciclo_adiado_sai_com_codigo_0(
     codigo, saida = _ciclo(url_teste, tmp_path)
     assert codigo == 0, saida
     assert "adiado" in saida
+
+
+def test_ciclo_logo_depois_de_outro_download_adia_o_proximo_estado(
+    fabrica: sessionmaker[Session], url_teste: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configurar(url_teste, tmp_path, "RS", "SC")
+    pedidos = _caixa_por_estado(
+        monkeypatch,
+        {"RS": httpx.Response(200, content=CSV_RS), "SC": httpx.Response(200, content=CSV_SC)},
+    )
+    _ciclo(url_teste, tmp_path)
+    codigo, saida = _ciclo(url_teste, tmp_path)
+    assert codigo == 0, saida
+    assert pedidos == ["RS"]
+    assert "SC · adiado: o último download (de outro estado) foi há menos de 60 min" in saida

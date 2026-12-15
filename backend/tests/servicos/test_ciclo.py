@@ -147,7 +147,7 @@ def test_depois_do_limite_o_email_sai_com_quem_ficou_de_fora(
     a = Ambiente(fabrica, tmp_path, ["RS", "SC"], {**CSVS, "RS": BLOQUEIO})
     r = a.rodar(datetime(2026, 12, 16, 13, 30, tzinfo=UTC))  # 10h30 em São Paulo
     assert r.email is not None and r.email.ok
-    assert "não atualizaram hoje: SC, RS" in a.notificador.enviadas[0].texto
+    assert "não atualizaram hoje: RS, SC" in a.notificador.enviadas[0].texto
 
 
 def test_email_que_falhou_e_tentado_de_novo(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
@@ -199,3 +199,18 @@ def test_virada_do_dia_e_a_meia_noite_de_sao_paulo(
         )
     a.rodar(datetime(2026, 12, 16, 12, 0, tzinfo=UTC))
     assert a.baixados == (["RS"] if baixa else [])
+
+
+def test_outro_estado_so_baixa_depois_do_intervalo_do_ultimo_download(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    a = Ambiente(fabrica, tmp_path, ["RS", "SC"])
+    a.rodar(AGORA)
+    cedo = a.rodar(AGORA + timedelta(minutes=10))
+    assert a.baixados == ["RS"] and a.depois == 1
+    assert cedo.estado is not None and cedo.estado.relatorio is None
+    assert cedo.estado.adiada_ate == AGORA + HORA
+    assert cedo.estado.adiada_por_download_recente
+    assert cedo.email is None
+    a.rodar(AGORA + HORA)
+    assert a.baixados == ["RS", "SC"]

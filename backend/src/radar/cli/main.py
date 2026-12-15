@@ -298,11 +298,12 @@ def _imprimir_estado(
     elif resultado.adiada_ate is not None:
         quando = _hora_local(resultado.adiada_ate)
         minutos = int(intervalo.total_seconds() // 60)
-        motivo = (
-            "a Caixa bloqueou um download há pouco"
-            if resultado.adiada_por_bloqueio
-            else f"o último download de {uf} foi há menos de {minutos} min"
-        )
+        if resultado.adiada_por_bloqueio:
+            motivo = "a Caixa bloqueou um download há pouco"
+        elif resultado.adiada_por_download_recente:
+            motivo = f"o último download (de outro estado) foi há menos de {minutos} min"
+        else:
+            motivo = f"o último download de {uf} foi há menos de {minutos} min"
         console.print(f"{prefixo} · {uf} · adiado: {motivo}; tente depois das {quando}.")
     elif bloqueio is not None:
         quando = _hora_local(bloqueio.iniciada_em + intervalo)

@@ -53,7 +53,7 @@ O código de saída é 1 só quando a coleta falhou de fato ou foi bloqueada, co
 
 ### O agendamento
 
-Uma tarefa do Agendador do Windows com gatilhos às 0h, 2h, 4h, 6h, 8h e 10h. Quatro rodadas fecham o ciclo de quatro estados; as outras duas sobram para repetir o que foi bloqueado. "Iniciar assim que possível se uma execução foi perdida" ligado. Roda `backend\.venv\Scripts\python.exe -m radar ciclo` na pasta `backend`. Um script `scripts/agendar_ciclo.ps1` cria e remove a tarefa. Criar a tarefa mexe no PC do usuário: só com o OK dele, e cada passo é reversível pelo mesmo script.
+Uma tarefa do Agendador do Windows com gatilhos às 0h, 2h, 4h, 6h, 8h e 10h (horário de São Paulo, convertido para o fuso do PC) e duas rodadas extras, às 12h e 14h, para repetir o que foi bloqueado ou um e-mail que falhou. Uma rodada adia se outro estado baixou há menos do intervalo mínimo (60 min): um download por vez. Quatro rodadas fecham o ciclo de quatro estados; as outras duas sobram para repetir o que foi bloqueado. "Iniciar assim que possível se uma execução foi perdida" ligado. Roda `backend\.venv\Scripts\python.exe -m radar ciclo` na pasta `backend`. Um script `scripts/agendar_ciclo.ps1` cria e remove a tarefa. Criar a tarefa mexe no PC do usuário: só com o OK dele, e cada passo é reversível pelo mesmo script.
 
 ### Peças
 

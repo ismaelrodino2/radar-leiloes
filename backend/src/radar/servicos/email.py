@@ -142,10 +142,9 @@ def enviar_resumo_diario(
         flags = red_flags_atuais(avaliados, ligadas)
         saude = _saude(sessao, agora)
         if ficaram_de_fora:
-            saude = SaudeRadar(
-                f"Atenção: não atualizaram hoje: {', '.join(ficaram_de_fora)}. {saude.texto}",
-                alerta=True,
-            )
+            nomes = ", ".join(sorted(ficaram_de_fora))
+            resto = saude.texto.removeprefix("Atenção: ")
+            saude = SaudeRadar(f"Atenção: não atualizaram hoje: {nomes}. {resto}", alerta=True)
         vistas = marco.red_flags if marco is not None and marco.red_flags is not None else None
         resumo = montar_resumo(
             avaliados,
