@@ -8,7 +8,7 @@ A lista de Imóveis é "preto no branco": quase tudo cai em "Fora do funil", sem
 
 ## Objetivos
 
-- Uma aba **"Quase passou"**: imóveis reprovados por **um motivo só** (qualquer um: caixa, preço, cidade, financiamento...). Quando o motivo é o caixa, o card diz **quanto falta**.
+- Uma aba **"Quase passou"**: imóveis reprovados por **um motivo só** (qualquer um: caixa, preço, cidade, financiamento...). Quando o motivo é o caixa, o card diz **quanto falta**. Precisamente: "quase passou" = estado `fora_do_funil` com exatamente um motivo de reprovação da etapa 1 (o item ainda pode trazer red flag vinda das anotações do próprio usuário).
 - Um seletor **"Ordenar por"**: Relevância (padrão), Novos primeiro, Menor caixa necessário, Maior desconto.
 - Uma chave **"só novos"**: o que entrou (ou voltou) na lista desde a última abertura do Radar, em qualquer estado, menos "Saiu da lista" (quem entrou e já saiu não é novo).
 - Os dados vêm só da fonte: motivos, caixa, desconto e histórico já existentes. Nada é inventado.

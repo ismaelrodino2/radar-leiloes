@@ -80,7 +80,7 @@ from radar.servicos.inicio import (
     abrir_radar,
     contar_oportunidades,
     novidades_atuais,
-    numeros_novos_na_lista,
+    novidades_e_novos_na_lista,
 )
 from radar.servicos.verificacao import ImovelDesconhecido, VisitaRecebida, registrar_visita
 
@@ -277,7 +277,7 @@ def criar_app(
             configuracao = _exigir_configuracao(sessao)
             agora = datetime.now(UTC)
             avaliados = avaliar_com_estado(sessao, configuracao, agora)
-            novas = novidades_atuais(sessao, avaliados, agora)
+            novas, entraram = novidades_e_novos_na_lista(sessao, avaliados, agora)
             fotos = fotos_das_ultimas_visitas(sessao)
             # Quem entrou e saiu da lista depois não é "novo": só vale quem está na lista agora.
             na_lista = {
@@ -285,7 +285,7 @@ def criar_app(
                 for a in avaliados
                 if a.estado is not EstadoImovel.SAIU_DA_LISTA
             }
-            novos_na_lista = numeros_novos_na_lista(sessao, agora) & na_lista
+            novos_na_lista = entraram & na_lista
         alvo = normalizar_texto(cidade) if cidade is not None else None
         escolhidos = [
             a

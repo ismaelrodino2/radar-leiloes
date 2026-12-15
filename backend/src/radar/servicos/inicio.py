@@ -99,22 +99,40 @@ def _janela_das_novidades(sessao: Session, agora: datetime) -> tuple[datetime, i
     return marcas.desde, marcas.desde_id, historico_ate
 
 
+def _entraram_ou_voltaram(
+    sessao: Session, desde: datetime, apos_id: int | None, ate_id: int
+) -> set[str]:
+    inicio = None if apos_id is not None else desde
+    janela = {"apos_id": apos_id, "ate_id": ate_id}
+    return numeros_com_evento_desde(
+        sessao, inicio, EventoHistorico.ENTROU, **janela
+    ) | numeros_com_evento_desde(sessao, inicio, EventoHistorico.VOLTOU, **janela)
+
+
+def novidades_e_novos_na_lista(
+    sessao: Session, avaliados: Sequence[ImovelAvaliado], agora: datetime
+) -> tuple[dict[str, Novidade], set[str]]:
+    """As novidades e quem entrou ou voltou, os dois na mesma janela, lida uma vez só.
+
+    Duas leituras separadas das marcas poderiam pegar aberturas diferentes se `POST /inicio`
+    gravasse entre elas: o mesmo imóvel seria "novo" numa conta e não na outra.
+    """
+    desde, apos_id, historico_ate = _janela_das_novidades(sessao, agora)
+    novas = _novidades_na_janela(sessao, avaliados, desde, apos_id, historico_ate)
+    return novas, _entraram_ou_voltaram(sessao, desde, apos_id, historico_ate)
+
+
 def novidades_atuais(
     sessao: Session, avaliados: Sequence[ImovelAvaliado], agora: datetime
 ) -> dict[str, Novidade]:
     """As novidades contra a marca anterior gravada, sem registrar abertura (sem marcas: 24 h)."""
-    desde, apos_id, historico_ate = _janela_das_novidades(sessao, agora)
-    return _novidades_na_janela(sessao, avaliados, desde, apos_id, historico_ate)
+    return novidades_e_novos_na_lista(sessao, avaliados, agora)[0]
 
 
 def numeros_novos_na_lista(sessao: Session, agora: datetime) -> set[str]:
     """Quem entrou ou voltou na mesma janela de `novidades_atuais`, sem registrar abertura."""
     desde, apos_id, historico_ate = _janela_das_novidades(sessao, agora)
-    inicio = None if apos_id is not None else desde
-    janela = {"apos_id": apos_id, "ate_id": historico_ate}
-    return numeros_com_evento_desde(
-        sessao, inicio, EventoHistorico.ENTROU, **janela
-    ) | numeros_com_evento_desde(sessao, inicio, EventoHistorico.VOLTOU, **janela)
+    return _entraram_ou_voltaram(sessao, desde, apos_id, historico_ate)
 
 
 def contar_oportunidades(

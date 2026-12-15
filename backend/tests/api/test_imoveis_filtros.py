@@ -5,16 +5,19 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import (
     gravar_marcas_abertura,
+    ler_marcas_abertura,
     maior_id_do_historico,
 )
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.api.app import criar_app
 from radar.core.inicio import MarcasAbertura
+from radar.servicos import inicio as inicio_servico
 from tests.fabricas import AUTH, LINHA_OK, MUNICIPIOS_API, _coletar_arquivo, _preparar
 
 FabricaSessao = sessionmaker[Session]
@@ -198,3 +201,87 @@ def test_inicio_nao_marca_novo_na_lista(fabrica: FabricaSessao, tmp_path: Path) 
     itens = d["melhores"] + d["novidades"]
     assert itens and all(i["novo_na_lista"] is False for i in itens)
     assert all({"quase_passou", "falta_caixa"} <= set(i) for i in itens)
+
+
+def test_lista_le_as_marcas_de_abertura_uma_vez_so(
+    fabrica: FabricaSessao, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`novidade` e `novo_na_lista` saem da mesma janela: as marcas são lidas uma vez por pedido."""
+    _preparar_tres(fabrica, tmp_path)
+    chamadas: list[int] = []
+    original = ler_marcas_abertura
+
+    def contando(sessao: Session) -> MarcasAbertura | None:
+        chamadas.append(1)
+        return original(sessao)
+
+    monkeypatch.setattr(inicio_servico, "ler_marcas_abertura", contando)
+    _lista(fabrica)
+    assert len(chamadas) == 1
+
+
+def test_novidade_e_novo_na_lista_concordam_mesmo_se_a_abertura_muda_no_meio(
+    fabrica: FabricaSessao, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Uma abertura gravada entre duas leituras não pode separar `novidade` de `novo_na_lista`."""
+    agora = datetime.now(UTC)
+    d = "1000000000004"
+    linha_d = _linha(d, "130.000,00", "18.00")
+    _preparar(
+        fabrica, tmp_path, [LINHA_A], agora - timedelta(hours=3), caixa_disponivel=CAIXA_GRANDE
+    )
+    _abrir_depois_da_coleta(fabrica)
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_A, linha_d], agora - timedelta(hours=1))
+    original = ler_marcas_abertura
+    leituras: list[MarcasAbertura | None] = []
+
+    def mudando(sessao: Session) -> MarcasAbertura | None:
+        marcas = original(sessao)
+        leituras.append(marcas)
+        if len(leituras) > 1:  # da segunda leitura em diante, a "abertura nova" já valeu
+            agora = datetime.now(UTC)
+            marco = maior_id_do_historico(sessao)
+            return MarcasAbertura(
+                ultima=agora,
+                marca=agora,
+                desde=agora,
+                ultima_id=marco,
+                marca_id=marco,
+                desde_id=marco,
+            )
+        return marcas
+
+    monkeypatch.setattr(inicio_servico, "ler_marcas_abertura", mudando)
+    por_numero = {i["numero"]: i for i in _lista(fabrica)}
+    assert por_numero[d]["novo_na_lista"] is True
+    assert por_numero[d]["novidade"] is not None
+
+
+def test_quase_passou_invalido_da_422(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _cliente(fabrica).get("/imoveis?quase_passou=abc", headers=AUTH)
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["campo"] == "quase_passou"
+
+
+def test_novos_invalido_da_422(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _cliente(fabrica).get("/imoveis?novos=abc", headers=AUTH)
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["campo"] == "novos"
+
+
+def test_cidade_combina_com_quase_passou(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_A, LINHA_C], caixa_disponivel=CAIXA_GRANDE)
+    cidade = _lista(fabrica, "?quase_passou=true")[0]["cidade"]
+    assert _numeros(_lista(fabrica, f"?quase_passou=true&cidade={cidade}")) == [C]
+    assert _lista(fabrica, "?quase_passou=true&cidade=Outra Cidade") == []
+    assert _numeros(_lista(fabrica, f"?quase_passou=false&cidade={cidade}")) == [A]
+
+
+def test_detalhe_do_imovel_continua_funcionando(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_C], caixa_disponivel=CAIXA_GRANDE)
+    r = _cliente(fabrica).get(f"/imoveis/{C}", headers=AUTH)
+    assert r.status_code == 200, r.text
+    assert r.json()["numero"] == C
+    assert r.json()["quase_passou"] is True  # o detalhe herda os campos novos da lista

@@ -1,7 +1,8 @@
 """Ordem da lista de imóveis e o "quase passou": regras puras, sem I/O.
 
-"Quase passou" é o imóvel fora do funil por um motivo só. Quem saiu da lista, quem passou e quem
-tem red flag nunca entram, mesmo com um motivo.
+"Quase passou" é o imóvel em `fora_do_funil` com exatamente um motivo de reprovação da etapa 1.
+Quem saiu da lista, quem passou e quem tem red flag como estado nunca entram, mesmo com um motivo.
+Um item ainda pode trazer red flag das anotações do próprio usuário: elas não entram nos motivos.
 """
 
 from collections.abc import Set as AbstractSet
@@ -51,9 +52,11 @@ def _desconto(item: ImovelAvaliado) -> Decimal:
 
 
 def _relevancia(item: ImovelAvaliado) -> tuple[Any, ...]:
+    # Só dentro do "Fora do funil" menos motivos vem primeiro; nos outros estados vale o caixa.
+    motivos = len(item.resultado.motivos) if item.estado is EstadoImovel.FORA_DO_FUNIL else 0
     return (
         ORDEM_DOS_ESTADOS.index(item.estado),
-        len(item.resultado.motivos),
+        motivos,
         item.resultado.caixa.total,
         item.resultado.imovel.numero,
     )

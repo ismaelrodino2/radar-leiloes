@@ -98,3 +98,17 @@ def test_maior_desconto_usa_o_desconto_real_quando_ha() -> None:
     c = _item("C", desconto="30.00")
     ordem = _numeros([a, b, c], ordem=OrdemImoveis.MAIOR_DESCONTO)
     assert ordem == ["B", "A", "C"]
+
+
+def test_relevancia_dos_que_sairam_da_lista_segue_o_caixa_mesmo_com_motivos() -> None:
+    # A ordem por quantidade de motivos só vale dentro do "Fora do funil".
+    mais_motivos_barato = _item(
+        "A",
+        estado=EstadoImovel.SAIU_DA_LISTA,
+        motivos=(MotivoReprovacao.PRECO, MotivoReprovacao.CAIXA),
+        preco="100000",
+    )
+    um_motivo_caro = _item(
+        "B", estado=EstadoImovel.SAIU_DA_LISTA, motivos=(MotivoReprovacao.PRECO,), preco="190000"
+    )
+    assert _numeros([um_motivo_caro, mais_motivos_barato]) == ["A", "B"]
