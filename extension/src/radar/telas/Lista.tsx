@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from "react"
-import { cn } from "cn"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
@@ -7,8 +6,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { BotaoEmail } from "../BotaoEmail"
 import type { ApiPagina, EstadoImovel, FiltroImoveis, Inicio, ItemImovel } from "../api"
-import { Carregando, Desconto, Preco, SeloEstado, Sobra, mensagemDe } from "../componentes"
-import { ESTADOS_EM_ORDEM, formatarCidade, formatarPontos, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
+import { Carregando, Desconto, NotaLocalizacao, Preco, SeloEstado, Sobra, mensagemDe } from "../componentes"
+import { ESTADOS_EM_ORDEM, formatarCidade, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
 import { Destaques } from "../inicio"
 import { hashDe, irPara } from "../rotas"
 import { Erro } from "./Erro"
@@ -37,23 +36,28 @@ export function avisarWorker(): void {
 
 type EstadoInicio = { tipo: "carregando" } | { tipo: "pronto"; inicio: Inicio } | { tipo: "erro"; erro: unknown }
 
-/** Registra a abertura uma vez só por tela, mesmo que o efeito rode de novo (StrictMode). */
+/** A abertura de cada `ApiPagina` (uma por carga da página, criada em `iniciar.tsx`). Fica fora do
+ * componente: ir ao detalhe desmonta a Lista, e voltar não pode registrar outra abertura. */
+const aberturas = new WeakMap<ApiPagina, Promise<Inicio>>()
+
+/** Registra a abertura uma vez por carga da página e avisa o worker depois. Se falhar, a próxima
+ * volta à lista tenta de novo. */
+function abrirUmaVez(api: ApiPagina, aoAbrir: () => void): Promise<Inicio> {
+  const ja = aberturas.get(api)
+  if (ja !== undefined) return ja
+  const promessa = api.abrirInicio()
+  aberturas.set(api, promessa)
+  promessa.then(aoAbrir, () => aberturas.delete(api))
+  return promessa
+}
+
 function useInicio(api: ApiPagina, aoAbrir: () => void): EstadoInicio {
-  const pedido = useRef<{ api: ApiPagina; promessa: Promise<Inicio> } | null>(null)
   const avisar = useRef(aoAbrir)
   avisar.current = aoAbrir
   const [estado, setEstado] = useState<EstadoInicio>({ tipo: "carregando" })
   useEffect(() => {
     let valendo = true
-    if (pedido.current?.api !== api) {
-      const promessa = api.abrirInicio()
-      promessa.then(
-        () => avisar.current(),
-        () => {},
-      )
-      pedido.current = { api, promessa }
-    }
-    pedido.current.promessa.then(
+    abrirUmaVez(api, () => avisar.current()).then(
       (inicio) => valendo && setEstado({ tipo: "pronto", inicio }),
       (erro: unknown) => valendo && setEstado({ tipo: "erro", erro }),
     )
@@ -111,19 +115,6 @@ function Observacoes({ item }: { item: ItemImovel }) {
       ))}
       {item.verificacao_antiga && <span className="text-xs text-muted-foreground">verificação antiga</span>}
       {item.dados_mudaram && <span className="text-xs text-muted-foreground">os dados mudaram desde a verificação</span>}
-    </div>
-  )
-}
-
-/** A nota que a API mandou; vermelho só quando ela é fraca (é risco). */
-function NotaLocalizacao({ item }: { item: ItemImovel }) {
-  if (item.nota_localizacao === null) return <span className="text-xs text-muted-foreground">sem nota</span>
-  return (
-    <div>
-      <div className={cn("tabular-nums", item.localizacao_fraca && "font-medium text-destructive")}>
-        {formatarPontos(item.nota_localizacao)}
-      </div>
-      {item.nota_provisoria && <div className="text-xs text-muted-foreground">provisória</div>}
     </div>
   )
 }

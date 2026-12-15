@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { ErroApi } from "../../src/api"
 import { App } from "../../src/radar/App"
@@ -43,5 +43,27 @@ describe("App", () => {
     expect(await screen.findByText("Por que interessa")).toBeInTheDocument()
     expect(api.detalhar).toHaveBeenCalledWith("1000000000001")
     expect(screen.getByText(RODAPE)).toBeInTheDocument()
+  })
+
+  it("ir ao detalhe e voltar não registra outra abertura: as novidades continuam", async () => {
+    const novidade = { ...ITEM, numero: "1000000000021", cidade: "Serra Inventada", novidade: "novo" as const }
+    const api = apiFalsa({
+      imoveis: [ITEM],
+      detalhe: DETALHE,
+      inicio: { desde: "2026-12-14T10:00:00Z", melhores: [], novidades: [novidade] },
+    })
+    render(<App api={api} />)
+    expect(await screen.findByText(/Serra Inventada – SP/)).toBeInTheDocument()
+    act(() => {
+      window.location.hash = "#/imovel/1000000000001"
+      window.dispatchEvent(new HashChangeEvent("hashchange"))
+    })
+    expect(await screen.findByText("Por que interessa")).toBeInTheDocument()
+    act(() => {
+      window.location.hash = "#/"
+      window.dispatchEvent(new HashChangeEvent("hashchange"))
+    })
+    expect(await screen.findByText(/Serra Inventada – SP/)).toBeInTheDocument()
+    expect(api.abrirInicio).toHaveBeenCalledTimes(1)
   })
 })

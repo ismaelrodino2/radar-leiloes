@@ -2,12 +2,11 @@ import { useId, type ReactNode } from "react"
 import { cn } from "cn"
 import { Badge } from "@/components/ui/badge"
 import type { Inicio, ItemImovel } from "./api"
+import { AvisoLance, NotaLocalizacao } from "./componentes"
 import {
-  AVISO_LANCE,
   formatarCidade,
   formatarData,
   formatarPercentual,
-  formatarPontos,
   formatarReais,
   formatarReaisCurto,
   linkSeguro,
@@ -47,17 +46,13 @@ function Miniatura({ item }: { item: ItemImovel }) {
   )
 }
 
-function Numero({ valor, rotulo }: { valor: string; rotulo: string }) {
+function Numero({ valor, rotulo }: { valor: ReactNode; rotulo: string }) {
   return (
     <div>
       <div className="text-sm font-extrabold tabular-nums">{valor}</div>
       <div className="text-[11px] opacity-80">{rotulo}</div>
     </div>
   )
-}
-
-function nota(item: ItemImovel): string {
-  return item.nota_localizacao === null ? "sem nota" : formatarPontos(item.nota_localizacao)
 }
 
 function onde(item: ItemImovel): string {
@@ -93,9 +88,9 @@ export function CartaoDestaque({ item, posicao, grande }: { item: ItemImovel; po
       <div className="flex flex-wrap gap-x-4 gap-y-2 border-t border-white/20 pt-2">
         <Numero valor={formatarReais(item.preco)} rotulo={item.rotulo_preco} />
         <Numero valor={rotuloDesconto(item.desconto, item.desconto_real)} rotulo="desconto" />
-        <Numero valor={nota(item)} rotulo="localização" />
+        <Numero valor={<NotaLocalizacao item={item} emLinha />} rotulo="localização" />
       </div>
-      {item.rotulo_preco === "lance mínimo" && <div className="text-[11px] opacity-80">{AVISO_LANCE}</div>}
+      <AvisoLance rotulo={item.rotulo_preco} className="text-[11px] opacity-80" />
     </a>
   )
 }
@@ -121,7 +116,8 @@ export function CartaoNovidade({ item }: { item: ItemImovel }) {
           <div
             className={cn(
               "text-2xl leading-tight font-extrabold tabular-nums",
-              item.so_pela_folga ? "text-destructive" : "text-marca-texto",
+              // Folga é risco (vermelho); com red flag, a sobra não é oportunidade (neutro).
+              item.so_pela_folga ? "text-destructive" : item.red_flags.length > 0 ? "text-foreground" : "text-marca-texto",
             )}
           >
             {formatarReaisCurto(item.sobra)}
@@ -137,8 +133,9 @@ export function CartaoNovidade({ item }: { item: ItemImovel }) {
       <div className="text-sm font-medium">{onde(item)}</div>
       <div className="text-xs text-muted-foreground">
         {item.rotulo_preco} {formatarReais(item.preco)} · {rotuloDesconto(item.desconto, item.desconto_real)} ·
-        localização {nota(item)}
+        localização <NotaLocalizacao item={item} emLinha />
       </div>
+      <AvisoLance rotulo={item.rotulo_preco} />
     </a>
   )
 }
@@ -161,6 +158,9 @@ function Secao({ titulo, detalhe, children }: { titulo: string; detalhe?: string
 /** "Os melhores agora" (o nº 1 maior) e "Novidades" desde a abertura anterior. */
 export function Destaques({ inicio }: { inicio: Inicio }) {
   const desde = formatarData(inicio.desde)
+  // O servidor tira das novidades quem já está nos melhores: se o topo tem novidade, não é "nada novo".
+  const novidadeNoTopo = inicio.melhores.some((item) => item.novidade !== null)
+  const semNovidade = novidadeNoTopo ? `Nada mais de novo desde ${desde}.` : `Nada novo desde ${desde}.`
   return (
     <div className="space-y-6">
       <Secao titulo="Os melhores agora">
@@ -176,7 +176,7 @@ export function Destaques({ inicio }: { inicio: Inicio }) {
       </Secao>
       {inicio.novidades.length === 0 ? (
         <Secao titulo="Novidades">
-          <p className="text-sm text-muted-foreground">Nada novo desde {desde}.</p>
+          <p className="text-sm text-muted-foreground">{semNovidade}</p>
         </Secao>
       ) : (
         <Secao titulo="Novidades" detalhe={`desde a sua última visita, em ${desde}`}>

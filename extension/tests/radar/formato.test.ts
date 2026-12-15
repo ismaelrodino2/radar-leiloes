@@ -93,6 +93,19 @@ describe("formato", () => {
     expect(formatarReaisCurto("700.00")).toBe(formatarReais("700.00"))
   })
 
+  it("dinheiro curto nunca arredonda para cima (corta), com uma casa abaixo de 10", () => {
+    const curto = (v: string) => semNbsp(formatarReaisCurto(v))
+    expect(curto("999.00")).toBe("R$ 999,00")
+    expect(curto("1000.00")).toBe("R$ 1 mil")
+    expect(curto("1500.00")).toBe("R$ 1,5 mil")
+    expect(curto("9999.00")).toBe("R$ 9,9 mil")
+    expect(curto("9500.00")).toBe("R$ 9,5 mil")
+    expect(curto("38400.00")).toBe("R$ 38 mil")
+    expect(curto("38999.99")).toBe("R$ 38 mil")
+    expect(curto("999999.00")).toBe("R$ 999 mil")
+    expect(curto("1250000.00")).toBe("R$ 1,2 mi")
+  })
+
   it("rotula o desconto, real ou sobre a avaliação", () => {
     expect(rotuloDesconto("48.00", "52.00")).toBe("desconto real 52,00%")
     expect(rotuloDesconto("48.00", null)).toBe("48,00% abaixo da avaliação")

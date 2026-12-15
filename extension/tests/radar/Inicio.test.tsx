@@ -96,4 +96,57 @@ describe("Destaques", () => {
     rerender(<CartaoNovidade item={{ ...ITEM, sobra: "-1500.00", so_pela_folga: true }} />)
     expect(screen.getByText("cabe só pela folga")).toHaveClass("text-destructive")
   })
+
+  it("quando a novidade está toda nos melhores, diz que não há nada mais de novo", () => {
+    const novo = { ...item("1000000000011", "38000.00"), novidade: "novo" as const }
+    const { rerender } = render(<Destaques inicio={{ desde: DESDE, melhores: [novo], novidades: [] }} />)
+    expect(screen.getByText("Nada mais de novo desde 14/12/2026 07:00.")).toBeInTheDocument()
+    expect(screen.queryByText("Nada novo desde 14/12/2026 07:00.")).toBeNull()
+    rerender(<Destaques inicio={{ desde: DESDE, melhores: [{ ...novo, novidade: null }], novidades: [] }} />)
+    expect(screen.getByText("Nada novo desde 14/12/2026 07:00.")).toBeInTheDocument()
+    expect(screen.queryByText(/Nada mais de novo/)).toBeNull()
+  })
+
+  it("a nota da novidade fica vermelha quando é fraca e avisa quando é provisória", () => {
+    const fraca = { ...ITEM, nota_localizacao: -3, localizacao_fraca: true, nota_provisoria: true }
+    const { rerender } = render(<CartaoNovidade item={fraca} />)
+    expect(screen.getByText("−3")).toHaveClass("text-destructive")
+    expect(screen.getByText(/provisória/)).toBeInTheDocument()
+    rerender(<CartaoNovidade item={{ ...ITEM, nota_localizacao: 2 }} />)
+    expect(screen.getByText("+2")).not.toHaveClass("text-destructive")
+    expect(screen.queryByText(/provisória/)).toBeNull()
+  })
+
+  it("o destaque avisa quando a nota é provisória", () => {
+    const { rerender } = render(<CartaoDestaque item={{ ...ITEM, nota_localizacao: 2, nota_provisoria: true }} posicao={1} grande />)
+    expect(screen.getByText("+2")).toBeInTheDocument()
+    expect(screen.getByText(/provisória/)).toBeInTheDocument()
+    rerender(<CartaoDestaque item={{ ...ITEM, nota_localizacao: 2 }} posicao={1} grande />)
+    expect(screen.queryByText(/provisória/)).toBeNull()
+  })
+
+  it("novidade com red flag mostra a sobra sem verde", () => {
+    const comRisco: ItemImovel = {
+      ...ITEM,
+      sobra: "9000.00",
+      estado: "red_flag",
+      red_flags: [{ regra: "ocupado", fonte: "descrição do CSV", nota: null }],
+    }
+    const { rerender } = render(<CartaoNovidade item={comRisco} />)
+    expect(screen.getByText("R$ 9 mil")).not.toHaveClass("text-marca-texto")
+    expect(screen.getByText("R$ 9 mil")).not.toHaveClass("text-destructive")
+    rerender(<CartaoNovidade item={{ ...ITEM, sobra: "9000.00" }} />)
+    expect(screen.getByText("R$ 9 mil")).toHaveClass("text-marca-texto")
+  })
+
+  it("lance mínimo leva o aviso nos dois cartões", () => {
+    const lance = { ...ITEM, rotulo_preco: "lance mínimo" }
+    const { rerender } = render(<CartaoNovidade item={lance} />)
+    expect(screen.getByText("o lance final pode ser maior")).toBeInTheDocument()
+    rerender(<CartaoDestaque item={lance} posicao={1} grande />)
+    expect(screen.getByText("o lance final pode ser maior")).toBeInTheDocument()
+    rerender(<CartaoNovidade item={ITEM} />)
+    expect(screen.queryByText("o lance final pode ser maior")).toBeNull()
+  })
 })
+
