@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { ErroApi } from "../../src/api"
@@ -12,6 +12,11 @@ const NUMERO = "1000000000001"
 /** Abre uma aba do detalhe (o conteúdo das outras abas não fica na página). */
 async function aba(nome: string) {
   await userEvent.click(await screen.findByRole("tab", { name: nome }))
+}
+
+/** O cabeçalho do detalhe (os painéis fechados também estão na página, escondidos). */
+async function cabecalho() {
+  return within((await screen.findByRole("heading", { level: 1 })).closest("header") as HTMLElement)
 }
 
 /** O painel da aba aberta, com o nome da aba. */
@@ -221,8 +226,12 @@ describe("Detalhe", () => {
   it("leilão SFI rotula lance mínimo com o aviso", async () => {
     const detalhe = { ...DETALHE, modalidade: "Leilão SFI", rotulo_preco: "lance mínimo" }
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
-    expect(await screen.findByText(/lance mínimo/)).toBeInTheDocument()
-    expect(screen.getByText(/o lance final pode ser maior/)).toBeInTheDocument()
+    const topo = await cabecalho()
+    expect(topo.getByText(/lance mínimo/)).toBeInTheDocument()
+    expect(topo.getByText(/o lance final pode ser maior/)).toBeInTheDocument()
+    await aba("Preço e caixa")
+    expect(painel("Preço e caixa").getByText(/lance mínimo/)).toBeVisible()
+    expect(painel("Preço e caixa").getByText(/o lance final pode ser maior/)).toBeVisible()
   })
 
   it("mostra histórico, fotos e anotações", async () => {
@@ -401,11 +410,13 @@ describe("Detalhe", () => {
     const detalhe = { ...DETALHE, cidade: "Porto Alegre", uf: "RS", rotulo_preco: "lance mínimo" }
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
     expect(await screen.findByRole("heading", { level: 1, name: "Porto Alegre – RS" })).toBeInTheDocument()
-    expect(screen.getByText(/RUA EXEMPLO, N\. 10/)).toBeInTheDocument()
-    const preco = screen.getByText(/150\.000,00/)
+    const topo = await cabecalho()
+    expect(topo.getByText(/RUA EXEMPLO, N\. 10/)).toBeInTheDocument()
+    const preco = topo.getByText(/150\.000,00/)
     expect(preco).toHaveClass("text-3xl", "font-extrabold", "tabular-nums")
-    expect(screen.getByText("lance mínimo")).toBeInTheDocument()
-    expect(screen.getByText("o lance final pode ser maior")).toBeInTheDocument()
+    expect(preco).toBeVisible()
+    expect(topo.getByText("lance mínimo")).toBeVisible()
+    expect(topo.getByText("o lance final pode ser maior")).toBeVisible()
     expect(screen.getByRole("link", { name: "página da Caixa ↗" })).toHaveAttribute("href", DETALHE.link)
     expect(screen.getByRole("link", { name: "Google Maps ↗" })).toHaveAttribute(
       "href",
@@ -465,6 +476,64 @@ describe("Detalhe", () => {
       "src",
       DETALHE.fotos[0],
     )
+  })
+
+  it("as 4 respostas ficam entre o cabeçalho e as abas", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    const titulo = await screen.findByRole("heading", { level: 1 })
+    const respostas = screen.getAllByRole("region")
+    expect(respostas.map((r) => r.getAttribute("aria-label"))).toEqual([
+      "Localização",
+      "Vale mesmo?",
+      "Entrada",
+      "Financiamento",
+    ])
+    const abas = screen.getByRole("tablist")
+    for (const r of respostas) {
+      expect(titulo.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(r.compareDocumentPosition(abas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
+  it("anotar o valor de mercado abre a aba Preço e caixa com o foco no campo", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    await aba("Regras")
+    expect(screen.getByRole("tab", { name: "Regras" })).toHaveAttribute("aria-selected", "true")
+    await userEvent.click(screen.getByRole("button", { name: "anotar o valor de mercado" }))
+    expect(screen.getByRole("tab", { name: "Preço e caixa" })).toHaveAttribute("aria-selected", "true")
+    expect(painel("Preço e caixa").getByLabelText("Valor de mercado")).toBeVisible()
+    await waitFor(() => expect(document.activeElement?.id).toBe("valor-mercado"))
+    // Com a aba Preço já aberta, o link põe o foco de novo.
+    await userEvent.click(screen.getByRole("tab", { name: "Preço e caixa" }))
+    expect(document.activeElement?.id).not.toBe("valor-mercado")
+    await userEvent.click(screen.getByRole("button", { name: "anotar o valor de mercado" }))
+    await waitFor(() => expect(document.activeElement?.id).toBe("valor-mercado"))
+  })
+
+  it("o que você digitou e não gravou continua lá depois de trocar de aba", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} hoje="2026-12-12" />)
+    await aba("Anotações")
+    await userEvent.type(screen.getByLabelText("Anotação"), "falar com o síndico")
+    await aba("Preço e caixa")
+    await userEvent.type(screen.getByLabelText("Valor de mercado"), "250.000")
+    await aba("Regras")
+    expect(screen.getByLabelText("Anotação")).not.toBeVisible()
+    await aba("Anotações")
+    expect(painel("Anotações").getByLabelText("Anotação")).toHaveValue("falar com o síndico")
+    await aba("Preço e caixa")
+    expect(painel("Preço e caixa").getByLabelText("Valor de mercado")).toHaveValue("250.000")
+  })
+
+  it("só o painel da aba aberta aparece", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    await screen.findByRole("tab", { name: "Por que" })
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(1)
+    expect(screen.getByText("Por que interessa")).toBeVisible()
+    expect(screen.getByText("Reserva para dívidas")).not.toBeVisible()
+    await aba("Preço e caixa")
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(1)
+    expect(screen.getByText("Reserva para dívidas")).toBeVisible()
+    expect(screen.getByText("Por que interessa")).not.toBeVisible()
   })
 
   it("aba Fotos só existe com foto", async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react"
 import { cn } from "cn"
 import { ErroApi } from "../../api"
 import { Badge } from "@/components/ui/badge"
@@ -21,6 +21,7 @@ import {
   LinkExterno,
   MensagensDoCampo,
   mensagemDe,
+  PILULA,
   Preco,
   SeloEstado,
   Sobra,
@@ -45,6 +46,7 @@ import { SeloNovidade } from "../inicio"
 import { hashDe } from "../rotas"
 import { Erro } from "./Erro"
 import { Localizacao } from "./Localizacao"
+import { Respostas } from "./Respostas"
 
 /** As abas do detalhe, de "Por que" a "Fotos" (esta só com foto). */
 export type AbaDetalhe =
@@ -94,10 +96,28 @@ function errosDe(e: unknown): ErroCampo[] {
   return e instanceof ErroApi ? e.campos : []
 }
 
-const PILULA = "rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap"
-
 /** O conteúdo de cada aba fica num painel branco, como os cartões. */
 const PAINEL = "rounded-xl border bg-card p-4 text-card-foreground"
+
+/** O painel de uma aba. Fica sempre montado (só escondido quando a aba está fechada), para o que
+ * você digitou e não gravou, como uma anotação ou o valor de mercado, não sumir ao trocar de aba. */
+function Painel({
+  valor,
+  aberta,
+  className,
+  children,
+}: {
+  valor: AbaDetalhe
+  aberta: AbaDetalhe
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <TabsContent value={valor} forceMount hidden={valor !== aberta} className={cn(PAINEL, className)}>
+      {children}
+    </TabsContent>
+  )
+}
 
 /** Um pedaço de uma aba com mais de um assunto (como "Por que interessa" dentro de "Por que"). */
 function Bloco({ titulo, children }: { titulo: string; children: ReactNode }) {
@@ -155,7 +175,15 @@ function DadosDoEdital({ edital }: { edital: Edital | null }) {
   )
 }
 
-function ValorDeMercado({ d, aoGravar }: { d: DetalheImovel; aoGravar: (valor: string | null) => Promise<ErroCampo[]> }) {
+function ValorDeMercado({
+  d,
+  aoGravar,
+  campoRef,
+}: {
+  d: DetalheImovel
+  aoGravar: (valor: string | null) => Promise<ErroCampo[]>
+  campoRef: Ref<HTMLInputElement>
+}) {
   const [valor, setValor] = useState(d.valor_mercado === null ? "" : dinheiroParaEditar(d.valor_mercado))
   const [erros, setErros] = useState<ErroCampo[]>([])
 
@@ -185,6 +213,7 @@ function ValorDeMercado({ d, aoGravar }: { d: DetalheImovel; aoGravar: (valor: s
       <div className="flex gap-2">
         <Input
           id="valor-mercado"
+          ref={campoRef}
           inputMode="decimal"
           className="max-w-48"
           value={valor}
@@ -292,6 +321,18 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
   const gravandoLugar = useRef(false)
   const [lugarOcupado, setLugarOcupado] = useState(false)
   const [aba, setAba] = useState<AbaDetalhe>("por-que")
+  const campoValor = useRef<HTMLInputElement>(null)
+  // Cada "anotar o valor de mercado" conta um pedido; o foco vai depois que a aba Preço aparece.
+  const [pedidosDeFoco, setPedidosDeFoco] = useState(0)
+
+  useEffect(() => {
+    if (pedidosDeFoco > 0) campoValor.current?.focus()
+  }, [pedidosDeFoco])
+
+  function anotarValor() {
+    setAba("preco")
+    setPedidosDeFoco((n) => n + 1)
+  }
 
   function mostrar(texto: string, acao?: AcaoDoToast) {
     setToast((t) => ({ texto, acao, chave: (t?.chave ?? 0) + 1 }))
@@ -474,8 +515,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
       </header>
       {aviso && <p className="text-sm">{aviso}</p>}
 
-      {/* As 4 respostas (localização, vale mesmo?, entrada e financiamento) entram aqui. */}
-      <div data-respostas />
+      <Respostas d={d} aoAnotarValor={anotarValor} />
 
       <Tabs value={abaAberta} onValueChange={(v) => setAba(v as AbaDetalhe)}>
         <TabsList className="h-auto flex-wrap">
@@ -489,7 +529,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
           {fotos.length > 0 && <TabsTrigger value="fotos">Fotos</TabsTrigger>}
         </TabsList>
 
-        <TabsContent value="por-que" className={cn(PAINEL, "space-y-4")}>
+        <Painel valor="por-que" aberta={abaAberta} className="space-y-4">
           {d.motivos_de_interesse.length > 0 && (
             <Bloco titulo="Por que interessa">
               <ul className="list-disc pl-5 text-sm">
@@ -522,9 +562,9 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
               ))}
             </ul>
           )}
-        </TabsContent>
+        </Painel>
 
-        <TabsContent value="preco" className={cn(PAINEL, "space-y-6")}>
+        <Painel valor="preco" aberta={abaAberta} className="space-y-6">
           <Bloco titulo="Preço e desconto">
             <div className="space-y-4">
               <div className="flex gap-8">
@@ -534,6 +574,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
               <ValorDeMercado
                 key={d.valor_mercado ?? ""}
                 d={d}
+                campoRef={campoValor}
                 aoGravar={async (v) => (await escrever(() => api.gravarValorMercado(numero, v))) ?? []}
               />
             </div>
@@ -565,18 +606,18 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
               </TableBody>
             </Table>
           </Bloco>
-        </TabsContent>
+        </Painel>
 
-        <TabsContent value="localizacao" className={PAINEL}>
+        <Painel valor="localizacao" aberta={abaAberta}>
           <Localizacao
             localizacao={d.localizacao}
             bairro={d.bairro}
             ocupado={lugarOcupado}
             aoEvitar={(b) => void evitar(d.uf, d.cidade, b)}
           />
-        </TabsContent>
+        </Painel>
 
-        <TabsContent value="regras" className={PAINEL}>
+        <Painel valor="regras" aberta={abaAberta}>
           {d.achados_por_fonte.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nenhuma regra conferida ainda.</p>
           ) : (
@@ -614,9 +655,9 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
               </TableBody>
             </Table>
           )}
-        </TabsContent>
+        </Painel>
 
-        <TabsContent value="leilao" className={cn(PAINEL, "space-y-4")}>
+        <Painel valor="leilao" aberta={abaAberta} className="space-y-4">
           <DadosDoEdital edital={d.edital} />
           <ul className="space-y-1 text-sm">
             <li>
@@ -649,9 +690,9 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
               abrir a matrícula guardada
             </Button>
           )}
-        </TabsContent>
+        </Painel>
 
-        <TabsContent value="historico" className={PAINEL}>
+        <Painel valor="historico" aberta={abaAberta}>
           {d.historico.length === 0 ? (
             <p className="text-sm text-muted-foreground">Sem histórico.</p>
           ) : (
@@ -676,9 +717,9 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
               </TableBody>
             </Table>
           )}
-        </TabsContent>
+        </Painel>
 
-        <TabsContent value="anotacoes" className={cn(PAINEL, "space-y-4")}>
+        <Painel valor="anotacoes" aberta={abaAberta} className="space-y-4">
           {d.anotacoes.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nenhuma anotação.</p>
           ) : (
@@ -695,10 +736,10 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
             hoje={hoje}
             aoAnotar={(data, texto, ocupacao) => escrever(() => api.anotar(numero, { data, texto, ocupacao }))}
           />
-        </TabsContent>
+        </Painel>
 
         {fotos.length > 0 && (
-          <TabsContent value="fotos" className={PAINEL}>
+          <Painel valor="fotos" aberta={abaAberta}>
             <div className="flex flex-wrap gap-2">
               {fotos.map((f, i) => (
                 <img
@@ -709,7 +750,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
                 />
               ))}
             </div>
-          </TabsContent>
+          </Painel>
         )}
       </Tabs>
 

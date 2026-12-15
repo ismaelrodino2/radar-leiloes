@@ -2,7 +2,7 @@ import { useId, type ReactNode } from "react"
 import { cn } from "cn"
 import { Badge } from "@/components/ui/badge"
 import type { Inicio, ItemImovel } from "./api"
-import { AvisoLance, NotaLocalizacao } from "./componentes"
+import { AvisoLance, NotaLocalizacao, PILULA } from "./componentes"
 import {
   formatarCidade,
   formatarData,
@@ -18,8 +18,6 @@ import { hashDe } from "./rotas"
 // O topo da tela inicial: os melhores e as novidades, como a API mandou (quem é novo e quem é
 // melhor é decidido no servidor). Verde é oportunidade; vermelho só no selo de red flag e no
 // "cabe só pela folga".
-
-const PILULA = "rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap"
 
 /** "NOVO", "voltou" ou "▼ caiu 12,00%"; nada quando o imóvel não é novidade. */
 export function SeloNovidade({ item, className }: { item: ItemImovel; className?: string }) {
