@@ -11,7 +11,12 @@
     "http://radar.localhost/*"
   ],
   "background": { "service_worker": "worker.js", "type": "module" },
-  "action": { "default_popup": "popup.html", "default_title": "Radar de Leilões" },
+  "icons": { "16": "icons/icone-16.png", "32": "icons/icone-32.png", "48": "icons/icone-48.png", "128": "icons/icone-128.png" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Radar de Leilões",
+    "default_icon": { "16": "icons/icone-16.png", "32": "icons/icone-32.png" }
+  },
   "options_page": "opcoes.html",
   "declarative_net_request": {
     "rule_resources": [{ "id": "regras", "enabled": true, "path": "regras.json" }]
