@@ -1,6 +1,6 @@
 import { criarApiRadar } from "./api"
 import { lerConfiguracao } from "./config"
-import { ALARME_CONTAGEM, atualizarContagem, badgeDoChrome, marcarDesafio, MINUTOS_CONTAGEM } from "./contagem"
+import { ALARME_CONTAGEM, atualizarContagem, badgeDoChrome, garantirAlarmeContagem, marcarDesafio } from "./contagem"
 import { limparRodadaObsoleta } from "./estadoRodada"
 import { ligarLinkRadar } from "./linkRadar"
 import { comWorkerAcordado, criarNavegadorChrome, fecharAbasEsquecidas } from "./navegador"
@@ -70,11 +70,15 @@ chrome.runtime.onMessage.addListener((mensagem: { tipo?: string }) => {
   if (mensagem.tipo === "contagem") void contar()
 })
 
-chrome.alarms.create(ALARME_CONTAGEM, { periodInMinutes: MINUTOS_CONTAGEM })
+// O alarme sobrevive ao worker: só é criado quando falta (recriar zeraria os 30 minutos).
+void garantirAlarmeContagem(chrome.alarms).catch(() => undefined)
 chrome.alarms.onAlarm.addListener((alarme) => {
   if (alarme.name === ALARME_CONTAGEM) void contar()
 })
-void contar()
+// A contagem "quando a extensão sobe" vem destes eventos, não do topo: o worker também acorda pelo
+// alarme e pela mensagem da página, que já contam, e contar no topo contaria duas vezes.
+chrome.runtime.onStartup.addListener(() => void contar())
+chrome.runtime.onInstalled.addListener(() => void contar())
 
 // Ao acordar sem rodada em andamento, um "rodando" guardado é resto de um worker encerrado.
 void limparRodadaObsoleta(chrome.storage.session, emAndamento)
