@@ -89,5 +89,5 @@ export function MapaLeaflet({ grupos, selecionado, aoSelecionar }: PropsMapaLeaf
     }
   }, [grupos, selecionado])
 
-  return <div ref={div} className="h-[70vh] w-full rounded-xl border" />
+  return <div ref={div} className="h-full w-full rounded-xl border" />
 }
