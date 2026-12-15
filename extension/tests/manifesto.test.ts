@@ -11,6 +11,23 @@ describe("contagem no ícone", () => {
   })
 })
 
+describe("ícone da extensão", () => {
+  const manifesto = ler("manifest.json")
+
+  it("manifesto aponta os ícones e os arquivos existem", () => {
+    expect(Object.keys(manifesto.icons ?? {}).sort()).toEqual(["128", "16", "32", "48"])
+    expect(Object.keys(manifesto.action.default_icon ?? {}).sort()).toEqual(["16", "32"])
+    const caminhos: string[] = [
+      ...Object.values<string>(manifesto.icons ?? {}),
+      ...Object.values<string>(manifesto.action.default_icon ?? {}),
+    ]
+    for (const caminho of caminhos) {
+      const bytes = readFileSync(resolve(import.meta.dirname, "..", "public", caminho))
+      expect([...bytes.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47])
+    }
+  })
+})
+
 describe("link radar.localhost", () => {
   const manifesto = ler("manifest.json")
   const regras = ler("regras.json")

@@ -219,6 +219,11 @@ class DetalheImovelSaida(ImovelSaida):
     # A extensão visitaria o imóvel se pedisse "verificar de novo" (mesma regra da fila).
     pode_verificar: bool
     localizacao: LocalizacaoSaida
+    endereco: str
+    aceita_financiamento: bool
+    # Percentual que a pessoa quer financiar; nulo quando ela não quer financiar.
+    financiamento_preferido: str | None
+    passou_na_etapa1: bool
 
 
 FUSO_LOCAL = ZoneInfo("America/Sao_Paulo")

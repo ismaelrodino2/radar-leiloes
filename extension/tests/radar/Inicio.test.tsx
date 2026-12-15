@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { Inicio, ItemImovel } from "../../src/radar/api"
+import { rotuloRegra } from "../../src/radar/formato"
 import { CartaoDestaque, CartaoNovidade, Destaques, SeloNovidade } from "../../src/radar/inicio"
 import { ITEM } from "./dados"
 
@@ -86,6 +87,22 @@ describe("Destaques", () => {
     expect(novidades.getAllByRole("link")).toHaveLength(2)
     const vermelhos = [...container.querySelectorAll(".text-destructive, .border-destructive")]
     expect(vermelhos.map((e) => e.textContent)).toEqual(["red flag"])
+  })
+
+  it("cartão de novidade com red flag mostra o motivo", () => {
+    const comRisco: ItemImovel = {
+      ...ITEM,
+      estado: "red_flag",
+      novidade: "novo",
+      red_flags: [
+        { regra: "ocupado", fonte: "descrição do CSV", nota: null },
+        { regra: "gravame", fonte: "descrição do CSV", nota: null },
+      ],
+    }
+    render(<CartaoNovidade item={comRisco} />)
+    const motivo = `${rotuloRegra("ocupado")} · ${rotuloRegra("gravame")}`
+    expect(screen.getByText(motivo)).toBeInTheDocument()
+    expect(screen.getByText(motivo)).not.toHaveClass("text-destructive")
   })
 
   it("novidade mostra a sobra em destaque, e só pela folga em vermelho", () => {

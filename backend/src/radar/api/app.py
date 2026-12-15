@@ -334,7 +334,14 @@ def criar_app(
             raise HTTPException(status_code=404, detail="imóvel desconhecido")
         local = caminho_da_matricula(sessao, dados_dir, numero)
         novidade = novidades_atuais(sessao, [detalhe.avaliado], datetime.now(UTC)).get(numero)
-        return montar_detalhe(detalhe, configuracao.regras, local, confianca_minima, novidade)
+        return montar_detalhe(
+            detalhe,
+            configuracao.regras,
+            local,
+            confianca_minima,
+            novidade,
+            preferencias=configuracao.preferencias,
+        )
 
     @app.get("/imoveis/{numero}", dependencies=[exigir_token])
     def imovel(numero: str) -> DetalheImovelSaida:

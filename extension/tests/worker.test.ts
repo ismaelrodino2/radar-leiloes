@@ -1,3 +1,5 @@
+import { executarRodada } from "../src/rodada"
+import { comWorkerAcordado } from "../src/navegador"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // O worker liga tudo no topo do módulo; o teste troca o chrome e os módulos com I/O por dublês e o
@@ -90,5 +92,13 @@ describe("worker: contagem do ícone", () => {
     await vi.waitFor(() => expect(contarOportunidades).toHaveBeenCalledTimes(1))
     await disparar(ouvintes.instalou, { reason: "update" })
     await vi.waitFor(() => expect(contarOportunidades).toHaveBeenCalledTimes(2))
+  })
+
+  it("fim da rodada com erro também conta", async () => {
+    vi.mocked(comWorkerAcordado).mockImplementation(async (f) => f())
+    vi.mocked(executarRodada).mockRejectedValue(new Error("caiu"))
+    const { ouvintes } = await carregarWorker()
+    await disparar(ouvintes.mensagem, { tipo: "iniciar" })
+    await vi.waitFor(() => expect(contarOportunidades).toHaveBeenCalledTimes(1))
   })
 })

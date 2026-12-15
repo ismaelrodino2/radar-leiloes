@@ -303,6 +303,37 @@ def test_detalhe_tem_caixa_decomposto_e_pendencias(fabrica: FabricaSessao, tmp_p
     assert d["pode_verificar"] is True
 
 
+def test_detalhe_traz_financiamento_endereco_e_etapa1(
+    fabrica: FabricaSessao, tmp_path: Path
+) -> None:
+    _preparar(
+        fabrica,
+        tmp_path,
+        [LINHA_OK],
+        percentual_financiado=Decimal("70"),
+        caixa_disponivel=Decimal("100000"),
+    )
+    d = _cliente(fabrica).get(f"/imoveis/{NUMERO}", headers=AUTH).json()
+    assert d["passou_na_etapa1"] is True
+    assert d["aceita_financiamento"] is True
+    assert d["financiamento_preferido"] == "70.00"
+    assert d["endereco"] == "RUA EXEMPLO, N. 10"
+
+
+def test_detalhe_sem_financiar_nao_tem_percentual(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK], financiar=False)
+    d = _cliente(fabrica).get(f"/imoveis/{NUMERO}", headers=AUTH).json()
+    assert d["financiamento_preferido"] is None
+
+
+def test_detalhe_de_quem_nao_passou_diz_que_nao_passou(
+    fabrica: FabricaSessao, tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK], caixa_disponivel=Decimal("1000"))
+    d = _cliente(fabrica).get(f"/imoveis/{NUMERO}", headers=AUTH).json()
+    assert d["passou_na_etapa1"] is False
+
+
 def test_detalhe_de_quem_nao_passou_nao_tem_motivos_de_interesse(
     fabrica: FabricaSessao, tmp_path: Path
 ) -> None:

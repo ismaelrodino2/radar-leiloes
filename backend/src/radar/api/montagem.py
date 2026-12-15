@@ -229,6 +229,8 @@ def montar_detalhe(
     matricula_local: Path | None,
     confianca_minima: Decimal = Decimal("0.7"),
     novidade: Novidade | None = None,
+    *,
+    preferencias: Preferencias,
 ) -> DetalheImovelSaida:
     item = detalhe.avaliado
     imovel = item.resultado.imovel
@@ -256,6 +258,12 @@ def montar_detalhe(
         valor_mercado=_texto_ou_none(item.valor_mercado),
         pode_verificar=item.pode_verificar,
         localizacao=_localizacao(item),
+        endereco=imovel.endereco,
+        aceita_financiamento=imovel.aceita_financiamento,
+        financiamento_preferido=(
+            texto_decimal(preferencias.percentual_financiado) if preferencias.financiar else None
+        ),
+        passou_na_etapa1=item.resultado.passou,
     )
 
 

@@ -1,3 +1,4 @@
+import "../radar/index.css"
 import { createRoot } from "react-dom/client"
 import { Popup } from "./Popup"
 
