@@ -1,15 +1,18 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { cn } from "cn"
 import { ErroApi } from "../../api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { BotaoEmail } from "../BotaoEmail"
 import type { ApiPagina, DetalheImovel, Edital, ErroCampo, LugarEvitado, Ocupacao } from "../api"
 import {
   type AcaoDoToast,
+  AvisoLance,
   Carregando,
   Desconto,
   errosDoCampo,
@@ -19,7 +22,6 @@ import {
   MensagensDoCampo,
   mensagemDe,
   Preco,
-  Secao,
   SeloEstado,
   Sobra,
   Toast,
@@ -39,9 +41,21 @@ import {
   rotuloResultado,
 } from "../formato"
 import { dinheiroParaEditar, lerDinheiro } from "../dinheiro"
+import { SeloNovidade } from "../inicio"
 import { hashDe } from "../rotas"
 import { Erro } from "./Erro"
 import { Localizacao } from "./Localizacao"
+
+/** As abas do detalhe, de "Por que" a "Fotos" (esta só com foto). */
+export type AbaDetalhe =
+  | "por-que"
+  | "preco"
+  | "localizacao"
+  | "regras"
+  | "leilao"
+  | "historico"
+  | "anotacoes"
+  | "fotos"
 
 interface Props {
   numero: string
@@ -78,6 +92,34 @@ function hojeLocal(): string {
 
 function errosDe(e: unknown): ErroCampo[] {
   return e instanceof ErroApi ? e.campos : []
+}
+
+const PILULA = "rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap"
+
+/** O conteúdo de cada aba fica num painel branco, como os cartões. */
+const PAINEL = "rounded-xl border bg-card p-4 text-card-foreground"
+
+/** Um pedaço de uma aba com mais de um assunto (como "Por que interessa" dentro de "Por que"). */
+function Bloco({ titulo, children }: { titulo: string; children: ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="text-sm font-semibold">{titulo}</h2>
+      {children}
+    </section>
+  )
+}
+
+/** Botão do cabeçalho que leva para fora; endereço que não é http(s) vira texto, sem link. */
+function BotaoExterno({ href, children }: { href: string; children: ReactNode }) {
+  const seguro = linkSeguro(href)
+  if (seguro === null) return <span className="text-sm text-muted-foreground">{children}</span>
+  return (
+    <Button variant="outline" asChild>
+      <a href={seguro} target="_blank" rel="noreferrer">
+        {children}
+      </a>
+    </Button>
+  )
 }
 
 function DadoDoEdital({ rotulo, valor }: { rotulo: string; valor: string | null }) {
@@ -249,6 +291,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
   // Um "nunca mais" ou "desfazer" por vez: o clique duplo não grava duas vezes nem troca o toast.
   const gravandoLugar = useRef(false)
   const [lugarOcupado, setLugarOcupado] = useState(false)
+  const [aba, setAba] = useState<AbaDetalhe>("por-que")
 
   function mostrar(texto: string, acao?: AcaoDoToast) {
     setToast((t) => ({ texto, acao, chave: (t?.chave ?? 0) + 1 }))
@@ -350,32 +393,69 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
     }
   }
 
+  const onde = [d.bairro, d.endereco].filter((t) => t.trim() !== "").join(" · ")
+  // Se as fotos sumirem numa releitura com a aba Fotos aberta, volta para "Por que".
+  const abaAberta: AbaDetalhe = aba === "fotos" && fotos.length === 0 ? "por-que" : aba
+
   return (
     <div className="space-y-4 p-6">
-      <a className="text-sm underline" href={hashDe({ tela: "lista" })}>
-        ← voltar para a lista
+      <a className="text-sm text-muted-foreground hover:underline" href={hashDe({ tela: "lista" })}>
+        ← Imóveis
       </a>
-      <div className="flex flex-wrap items-start justify-between gap-4">
+
+      {d.red_flags.length > 0 && (
+        <div role="alert" className="rounded-xl border border-destructive bg-destructive/10 px-4 py-3">
+          <ul className="space-y-1">
+            {d.red_flags.map((r) => (
+              <li key={r.regra} className="text-sm text-destructive">
+                <span className="font-medium text-destructive">red flag: {rotuloRegra(r.regra)}</span>{" "}
+                <span className="text-xs">{origemDoAchado(r.fonte, r.nota)}</span>
+                {avisoDaFonte(r.fonte) && <span className="text-xs"> · {avisoDaFonte(r.fonte)}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {d.alertas.length > 0 && (
+        <ul className="space-y-1">
+          {d.alertas.map((a) => (
+            <li key={a} className="text-sm font-medium text-destructive">
+              alerta: {rotuloMotivo(a)}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <header className="space-y-3 rounded-xl border bg-card p-5 text-card-foreground">
+        <div className="flex flex-wrap items-center gap-2">
+          <SeloNovidade item={d} />
+          {d.passou_na_etapa1 && (
+            <span className={cn(PILULA, "bg-marca-suave text-marca-texto")}>✓ bate com o que você pediu</span>
+          )}
+          <SeloEstado estado={d.estado} />
+          {d.verificacao_antiga && <span className="text-xs text-muted-foreground">verificação antiga</span>}
+          {d.dados_mudaram && (
+            <span className="text-xs text-muted-foreground">os dados mudaram desde a verificação</span>
+          )}
+        </div>
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold">
-            {formatarCidade(d.cidade, d.uf)} · {d.bairro}
-          </h1>
+          <h1 className="text-2xl font-bold">{formatarCidade(d.cidade, d.uf)}</h1>
+          {onde && <p className="text-sm text-muted-foreground">{onde}</p>}
           <p className="text-sm text-muted-foreground">
             {d.modalidade} · imóvel {d.numero}
           </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <SeloEstado estado={d.estado} />
-            {d.verificacao_antiga && <span className="text-xs text-muted-foreground">verificação antiga</span>}
-            {d.dados_mudaram && (
-              <span className="text-xs text-muted-foreground">os dados mudaram desde a verificação</span>
-            )}
-          </div>
+        </div>
+        <div>
+          <div className="text-3xl font-extrabold tabular-nums">{formatarReais(d.preco)}</div>
+          <div className="text-xs text-muted-foreground">{d.rotulo_preco}</div>
+          <AvisoLance rotulo={d.rotulo_preco} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <BotaoEmail api={api} />
-          <Button variant="outline" onClick={() => void escrever(() => api.acompanhar(numero, !d.acompanhado))}>
+          <Button onClick={() => void escrever(() => api.acompanhar(numero, !d.acompanhado))}>
             {d.acompanhado ? "deixar de acompanhar" : "acompanhar"}
           </Button>
+          <BotaoExterno href={d.link}>página da Caixa ↗</BotaoExterno>
+          <BotaoExterno href={d.localizacao.google_maps}>Google Maps ↗</BotaoExterno>
           {d.pode_verificar && (
             <Button
               variant="outline"
@@ -389,106 +469,114 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
               verificar de novo
             </Button>
           )}
+          <BotaoEmail api={api} />
         </div>
-      </div>
+      </header>
       {aviso && <p className="text-sm">{aviso}</p>}
-      {d.red_flags.length > 0 && (
-        <ul className="space-y-1">
-          {d.red_flags.map((r) => (
-            <li key={r.regra} className="text-sm text-destructive">
-              <span className="font-medium text-destructive">red flag: {rotuloRegra(r.regra)}</span>{" "}
-              <span className="text-xs">{origemDoAchado(r.fonte, r.nota)}</span>
-              {avisoDaFonte(r.fonte) && <span className="text-xs"> · {avisoDaFonte(r.fonte)}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {d.alertas.length > 0 && (
-        <ul className="space-y-1">
-          {d.alertas.map((a) => (
-            <li key={a} className="text-sm font-medium text-destructive">
-              alerta: {rotuloMotivo(a)}
-            </li>
-          ))}
-        </ul>
-      )}
-      {d.informativos.length > 0 && (
-        <ul className="list-disc pl-5 text-sm text-muted-foreground">
-          {d.informativos.map((i) => (
-            <li key={i}>{i}</li>
-          ))}
-        </ul>
-      )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {d.motivos_de_interesse.length > 0 && (
-          <Secao titulo="Por que interessa">
+      {/* As 4 respostas (localização, vale mesmo?, entrada e financiamento) entram aqui. */}
+      <div data-respostas />
+
+      <Tabs value={abaAberta} onValueChange={(v) => setAba(v as AbaDetalhe)}>
+        <TabsList className="h-auto flex-wrap">
+          <TabsTrigger value="por-que">Por que</TabsTrigger>
+          <TabsTrigger value="preco">Preço e caixa</TabsTrigger>
+          <TabsTrigger value="localizacao">Localização</TabsTrigger>
+          <TabsTrigger value="regras">Regras</TabsTrigger>
+          <TabsTrigger value="leilao">Leilão e documentos</TabsTrigger>
+          <TabsTrigger value="historico">Histórico de preço</TabsTrigger>
+          <TabsTrigger value="anotacoes">Anotações</TabsTrigger>
+          {fotos.length > 0 && <TabsTrigger value="fotos">Fotos</TabsTrigger>}
+        </TabsList>
+
+        <TabsContent value="por-que" className={cn(PAINEL, "space-y-4")}>
+          {d.motivos_de_interesse.length > 0 && (
+            <Bloco titulo="Por que interessa">
+              <ul className="list-disc pl-5 text-sm">
+                {d.motivos_de_interesse.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+            </Bloco>
+          )}
+          {d.motivos.length > 0 && (
+            <Bloco titulo="Por que não passou no funil">
+              <ul className="list-disc pl-5 text-sm">
+                {d.motivos.map((m) => (
+                  <li key={m}>{rotuloMotivo(m)}</li>
+                ))}
+              </ul>
+            </Bloco>
+          )}
+          <Bloco titulo="O que continua com você">
             <ul className="list-disc pl-5 text-sm">
-              {d.motivos_de_interesse.map((m) => (
-                <li key={m}>{m}</li>
+              {d.pendencias.map((p) => (
+                <li key={p}>{p}</li>
               ))}
             </ul>
-          </Secao>
-        )}
-        <Localizacao
-          localizacao={d.localizacao}
-          bairro={d.bairro}
-          ocupado={lugarOcupado}
-          aoEvitar={(b) => void evitar(d.uf, d.cidade, b)}
-        />
-        {d.motivos.length > 0 && (
-          <Secao titulo="Por que não passou no funil">
-            <ul className="list-disc pl-5 text-sm">
-              {d.motivos.map((m) => (
-                <li key={m}>{rotuloMotivo(m)}</li>
+          </Bloco>
+          {d.informativos.length > 0 && (
+            <ul className="list-disc pl-5 text-sm text-muted-foreground">
+              {d.informativos.map((i) => (
+                <li key={i}>{i}</li>
               ))}
             </ul>
-          </Secao>
-        )}
+          )}
+        </TabsContent>
 
-        <Secao titulo="Preço e desconto">
-          <div className="space-y-4">
-            <div className="flex gap-8">
-              <Preco preco={d.preco} rotulo={d.rotulo_preco} />
-              <Desconto desconto={d.desconto} descontoReal={d.desconto_real} />
+        <TabsContent value="preco" className={cn(PAINEL, "space-y-6")}>
+          <Bloco titulo="Preço e desconto">
+            <div className="space-y-4">
+              <div className="flex gap-8">
+                <Preco preco={d.preco} rotulo={d.rotulo_preco} />
+                <Desconto desconto={d.desconto} descontoReal={d.desconto_real} />
+              </div>
+              <ValorDeMercado
+                key={d.valor_mercado ?? ""}
+                d={d}
+                aoGravar={async (v) => (await escrever(() => api.gravarValorMercado(numero, v))) ?? []}
+              />
             </div>
-            <ValorDeMercado
-              key={d.valor_mercado ?? ""}
-              d={d}
-              aoGravar={async (v) => (await escrever(() => api.gravarValorMercado(numero, v))) ?? []}
-            />
-          </div>
-        </Secao>
-
-        <Secao titulo="Caixa necessário">
-          <Table>
-            <TableBody>
-              {d.caixa.map((p) => (
-                <TableRow key={p.parcela}>
-                  <TableCell>{p.parcela}</TableCell>
-                  <TableCell>{formatarReais(p.valor)}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{p.origem}</Badge>
-                  </TableCell>
+          </Bloco>
+          <Bloco titulo="Caixa necessário">
+            <Table>
+              <TableBody>
+                {d.caixa.map((p) => (
+                  <TableRow key={p.parcela}>
+                    <TableCell>{p.parcela}</TableCell>
+                    <TableCell>{formatarReais(p.valor)}</TableCell>
+                    <TableCell>
+                      <Badge variant="secondary">{p.origem}</Badge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                <TableRow className="font-medium">
+                  <TableCell>Total</TableCell>
+                  <TableCell>{formatarReais(d.caixa_necessario)}</TableCell>
+                  <TableCell />
                 </TableRow>
-              ))}
-              <TableRow className="font-medium">
-                <TableCell>Total</TableCell>
-                <TableCell>{formatarReais(d.caixa_necessario)}</TableCell>
-                <TableCell />
-              </TableRow>
-              <TableRow>
-                <TableCell>Sobra</TableCell>
-                <TableCell>
-                  <Sobra sobra={d.sobra} soPelaFolga={d.so_pela_folga} />
-                </TableCell>
-                <TableCell />
-              </TableRow>
-            </TableBody>
-          </Table>
-        </Secao>
+                <TableRow>
+                  <TableCell>Sobra</TableCell>
+                  <TableCell>
+                    <Sobra sobra={d.sobra} soPelaFolga={d.so_pela_folga} />
+                  </TableCell>
+                  <TableCell />
+                </TableRow>
+              </TableBody>
+            </Table>
+          </Bloco>
+        </TabsContent>
 
-        <Secao titulo="Regras">
+        <TabsContent value="localizacao" className={PAINEL}>
+          <Localizacao
+            localizacao={d.localizacao}
+            bairro={d.bairro}
+            ocupado={lugarOcupado}
+            aoEvitar={(b) => void evitar(d.uf, d.cidade, b)}
+          />
+        </TabsContent>
+
+        <TabsContent value="regras" className={PAINEL}>
           {d.achados_por_fonte.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nenhuma regra conferida ainda.</p>
           ) : (
@@ -526,55 +614,44 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
               </TableBody>
             </Table>
           )}
-        </Secao>
+        </TabsContent>
 
-        <Secao titulo="O que continua com você">
-          <ul className="list-disc pl-5 text-sm">
-            {d.pendencias.map((p) => (
-              <li key={p}>{p}</li>
-            ))}
+        <TabsContent value="leilao" className={cn(PAINEL, "space-y-4")}>
+          <DadosDoEdital edital={d.edital} />
+          <ul className="space-y-1 text-sm">
+            <li>
+              <LinkExterno href={d.link}>página da Caixa</LinkExterno>
+            </li>
+            <li>
+              <LinkExterno href={d.matricula.url_caixa}>matrícula no site da Caixa</LinkExterno>
+              <span className="text-muted-foreground">
+                {" "}
+                ({d.matricula.status === null ? "ainda não baixada" : (STATUS_MATRICULA[d.matricula.status] ?? d.matricula.status)})
+              </span>
+            </li>
           </ul>
-        </Secao>
+          {d.matricula.analisada_por !== null && (
+            <p className="text-sm text-muted-foreground">
+              leitura por IA: {d.matricula.analisada_por} ·{" "}
+              {d.matricula.data_certidao === null
+                ? "data da certidão não encontrada no texto — confira no PDF"
+                : `certidão de ${formatarData(d.matricula.data_certidao)} — confira no PDF`}
+            </p>
+          )}
+          {d.matricula.analisada_por !== null && d.matricula.confianca_baixa && (
+            <p className="text-sm text-destructive">
+              confiança baixa: confira no PDF
+              {d.matricula.motivos_confianca.length > 0 && ` (${d.matricula.motivos_confianca.join("; ")})`}
+            </p>
+          )}
+          {d.matricula.disponivel_local && (
+            <Button variant="outline" onClick={() => void abrirMatricula()}>
+              abrir a matrícula guardada
+            </Button>
+          )}
+        </TabsContent>
 
-        <Secao titulo="Leilão e documentos">
-          <div className="space-y-4">
-            <DadosDoEdital edital={d.edital} />
-            <ul className="space-y-1 text-sm">
-              <li>
-                <LinkExterno href={d.link}>página da Caixa</LinkExterno>
-              </li>
-              <li>
-                <LinkExterno href={d.matricula.url_caixa}>matrícula no site da Caixa</LinkExterno>
-                <span className="text-muted-foreground">
-                  {" "}
-                  ({d.matricula.status === null ? "ainda não baixada" : (STATUS_MATRICULA[d.matricula.status] ?? d.matricula.status)})
-                </span>
-              </li>
-            </ul>
-            {d.matricula.analisada_por !== null && (
-              <p className="text-sm text-muted-foreground">
-                leitura por IA: {d.matricula.analisada_por} ·{" "}
-                {d.matricula.data_certidao === null
-                  ? "data da certidão não encontrada no texto — confira no PDF"
-                  : `certidão de ${formatarData(d.matricula.data_certidao)} — confira no PDF`}
-              </p>
-            )}
-            {d.matricula.analisada_por !== null && d.matricula.confianca_baixa && (
-              <p className="text-sm text-destructive">
-                confiança baixa: confira no PDF
-                {d.matricula.motivos_confianca.length > 0 &&
-                  ` (${d.matricula.motivos_confianca.join("; ")})`}
-              </p>
-            )}
-            {d.matricula.disponivel_local && (
-              <Button variant="outline" onClick={() => void abrirMatricula()}>
-                abrir a matrícula guardada
-              </Button>
-            )}
-          </div>
-        </Secao>
-
-        <Secao titulo="Histórico de preço">
+        <TabsContent value="historico" className={PAINEL}>
           {d.historico.length === 0 ? (
             <p className="text-sm text-muted-foreground">Sem histórico.</p>
           ) : (
@@ -599,21 +676,9 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
               </TableBody>
             </Table>
           )}
-        </Secao>
-      </div>
+        </TabsContent>
 
-      {fotos.length > 0 && (
-        <Secao titulo="Fotos">
-          <div className="flex flex-wrap gap-2">
-            {fotos.map((f, i) => (
-              <img key={f} src={f} alt={`foto ${i + 1} do imóvel`} className="h-40 rounded-md object-cover" />
-            ))}
-          </div>
-        </Secao>
-      )}
-
-      <Secao titulo="Anotações">
-        <div className="space-y-4">
+        <TabsContent value="anotacoes" className={cn(PAINEL, "space-y-4")}>
           {d.anotacoes.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nenhuma anotação.</p>
           ) : (
@@ -630,8 +695,24 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
             hoje={hoje}
             aoAnotar={(data, texto, ocupacao) => escrever(() => api.anotar(numero, { data, texto, ocupacao }))}
           />
-        </div>
-      </Secao>
+        </TabsContent>
+
+        {fotos.length > 0 && (
+          <TabsContent value="fotos" className={PAINEL}>
+            <div className="flex flex-wrap gap-2">
+              {fotos.map((f, i) => (
+                <img
+                  key={f}
+                  src={f}
+                  alt={`foto ${i + 1} do imóvel em ${formatarCidade(d.cidade, d.uf)}`}
+                  className="h-40 rounded-md object-cover"
+                />
+              ))}
+            </div>
+          </TabsContent>
+        )}
+      </Tabs>
+
       {toast && (
         <Toast
           key={toast.chave}

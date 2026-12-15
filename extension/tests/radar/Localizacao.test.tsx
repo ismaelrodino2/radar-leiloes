@@ -17,8 +17,11 @@ const BAIRRO: LugarEvitado = {
   novo: true,
 }
 
+/** Abre a aba Localização do detalhe e devolve o painel dela. */
 async function bloco() {
-  return within(await screen.findByRole("region", { name: "Localização" }))
+  const aba = await screen.findByRole("tab", { name: "Localização" })
+  if (aba.getAttribute("aria-selected") !== "true") await userEvent.click(aba)
+  return within(screen.getByRole("tabpanel", { name: "Localização" }))
 }
 
 describe("Localização no detalhe", () => {
@@ -30,6 +33,8 @@ describe("Localização no detalhe", () => {
     expect(link).toHaveAttribute("href", DETALHE.localizacao.google_maps)
     expect(link).toHaveAttribute("target", "_blank")
     expect(b.queryByText(/OpenStreetMap/)).toBeNull()
+    // Conteúdo de aba: sem o título de cartão repetindo o nome da aba.
+    expect(b.queryByText("Localização")).toBeNull()
   })
 
   it("com nota fraca: nota em vermelho, parcelas com sinal, aviso de provisória e atribuição", async () => {
@@ -100,7 +105,7 @@ describe("Localização no detalhe", () => {
     await userEvent.click((await bloco()).getByRole("button", { name: "nunca mais este bairro" }))
     await userEvent.click(within(await screen.findByRole("status")).getByRole("button", { name: "desfazer" }))
     expect(await screen.findByRole("status")).toHaveTextContent("lugar não está na lista")
-    expect(screen.getByRole("region", { name: "Localização" })).toBeInTheDocument()
+    expect(screen.getByRole("tabpanel", { name: "Localização" })).toBeInTheDocument()
   })
 
   it("o toast fecha sozinho", async () => {

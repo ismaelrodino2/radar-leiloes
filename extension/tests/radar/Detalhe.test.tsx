@@ -9,29 +9,45 @@ import { DETALHE, DETALHE_COM_IA, DETALHE_COM_IA_CONFIANCA_BAIXA } from "./dados
 
 const NUMERO = "1000000000001"
 
+/** Abre uma aba do detalhe (o conteúdo das outras abas não fica na página). */
+async function aba(nome: string) {
+  await userEvent.click(await screen.findByRole("tab", { name: nome }))
+}
+
+/** O painel da aba aberta, com o nome da aba. */
+function painel(nome: string) {
+  return within(screen.getByRole("tabpanel", { name: nome }))
+}
+
 describe("Detalhe", () => {
   it("mostra caixa decomposto, selos e pendências", async () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
-    expect(await screen.findByText("regra conservadora")).toBeInTheDocument()
+    expect(await screen.findByText("ocupação: confira")).toBeInTheDocument()
+    expect(screen.queryByText(/perfeito/i)).toBeNull()
+    await aba("Preço e caixa")
+    expect(screen.getByText("regra conservadora")).toBeInTheDocument()
     expect(screen.getAllByText("parâmetro seu").length).toBeGreaterThan(0)
-    expect(screen.getByText("ocupação: confira")).toBeInTheDocument()
     expect(screen.queryByText(/perfeito/i)).toBeNull()
   })
 
-  it("mostra a cidade com a UF no título", async () => {
+  it("mostra a cidade com a UF no título e o bairro logo abaixo", async () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
-    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Vila Aurora – SP · CENTRO")
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(/^Vila Aurora – SP$/)
+    expect(screen.getByText("CENTRO · RUA EXEMPLO, N. 10")).toBeInTheDocument()
+    expect(screen.getByText("Venda Direta Online · imóvel 1000000000001")).toBeInTheDocument()
   })
 
   it("mostra motivos de interesse, estado e desconto com o aviso", async () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
     expect(await screen.findByText("cabe no seu caixa com sobra de R$ 700,00")).toBeInTheDocument()
     expect(screen.getByText("Verificado pelo radar")).toBeInTheDocument()
+    await aba("Preço e caixa")
     expect(screen.getByText("desconto sobre a avaliação do banco; confira o valor de mercado")).toBeInTheDocument()
   })
 
   it("agrupa os achados por regra com fonte e nota, e marca a regra desligada", async () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    await aba("Regras")
     const linha = (await screen.findByText("nota de exemplo")).closest("tr") as HTMLElement
     const l = within(linha)
     expect(l.getByText("ocupado")).toBeInTheDocument()
@@ -60,7 +76,8 @@ describe("Detalhe", () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
     expect(await screen.findByText("red flag: ocupado")).toHaveClass("text-destructive")
     expect(screen.getByText("anotação sua (anotação de 12/12/2026)")).toBeInTheDocument()
-    const linha = within(screen.getByRole("region", { name: "Regras" }))
+    await aba("Regras")
+    const linha = painel("Regras")
       .getByText("anotação de 12/12/2026")
       .closest("tr") as HTMLElement
     expect(within(linha).getByText("red flag")).toHaveClass("text-destructive")
@@ -68,7 +85,9 @@ describe("Detalhe", () => {
 
   it("mostra a fonte da IA e a data da certidão", async () => {
     render(<Detalhe numero="1" api={apiFalsa({ detalhe: DETALHE_COM_IA })} />)
+    await aba("Regras")
     expect(await screen.findByText(/matrícula, lida por IA/)).toBeInTheDocument()
+    await aba("Leilão e documentos")
     expect(screen.getByText(/certidão de 28\/08\/2026 — confira no PDF/)).toBeInTheDocument()
     expect(screen.getByText(/ollama:qwen3:8b/)).toBeInTheDocument()
   })
@@ -77,19 +96,24 @@ describe("Detalhe", () => {
     const { unmount } = render(
       <Detalhe numero="1" api={apiFalsa({ detalhe: DETALHE_COM_IA_CONFIANCA_BAIXA })} />,
     )
+    await aba("Leilão e documentos")
     expect(
       await screen.findByText(/confiança baixa: confira no PDF \(trecho do R-9 não encontrado\)/),
     ).toBeInTheDocument()
     expect(screen.queryByText(/^verificado$/i)).not.toBeInTheDocument()
     unmount()
     render(<Detalhe numero="1" api={apiFalsa({ detalhe: DETALHE_COM_IA })} />)
+    await aba("Regras")
     await screen.findByText(/matrícula, lida por IA/)
+    await aba("Leilão e documentos")
+    expect(screen.getByText(/ollama:qwen3:8b/)).toBeInTheDocument()
     expect(screen.queryByText(/confiança baixa/)).not.toBeInTheDocument()
   })
 
   it("sem data conferida no texto, a página não mostra data da certidão", async () => {
     const detalhe = { ...DETALHE_COM_IA, matricula: { ...DETALHE_COM_IA.matricula, data_certidao: null } }
     render(<Detalhe numero="1" api={apiFalsa({ detalhe })} />)
+    await aba("Leilão e documentos")
     expect(
       await screen.findByText(/data da certidão não encontrada no texto — confira no PDF/),
     ).toBeInTheDocument()
@@ -105,7 +129,8 @@ describe("Detalhe", () => {
       achados_por_fonte: [DETALHE.achados_por_fonte[0]!, { ...penhora, resultado: "achou" as const, ligada: true }],
     }
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
-    const regras = within(await screen.findByRole("region", { name: "Regras" }))
+    await aba("Regras")
+    const regras = painel("Regras")
     const pagina = regras.getByText("página da Caixa").closest("tr") as HTMLElement
     expect(within(pagina).getByText("passou")).toBeInTheDocument()
     expect(within(pagina).queryByText("red flag")).toBeNull()
@@ -121,6 +146,7 @@ describe("Detalhe", () => {
 
   it("edital: campo vazio diz que não achou e o site ganha https", async () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    await aba("Leilão e documentos")
     expect(await screen.findByText("01/02/2027 10:00")).toBeInTheDocument()
     expect(screen.getAllByText("não encontrado no edital")).toHaveLength(2)
     expect(screen.getByRole("link", { name: "www.leiloeiro-exemplo.test/leilao" })).toHaveAttribute(
@@ -131,6 +157,7 @@ describe("Detalhe", () => {
 
   it("link do edital no site da Caixa", async () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    await aba("Leilão e documentos")
     expect(await screen.findByRole("link", { name: "edital (PDF da Caixa)" })).toHaveAttribute(
       "href",
       "https://venda-imoveis.caixa.gov.br/editais/EL00000000CPAEX.PDF",
@@ -145,9 +172,16 @@ describe("Detalhe", () => {
       edital: { ...DETALHE.edital!, site: "javascript://%0aalert(1)", url_caixa: "vbscript:x" },
     }
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
+    // O botão do cabeçalho também vira texto.
+    expect(await screen.findByText("página da Caixa ↗")).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "página da Caixa ↗" })).toBeNull()
+    for (const a of screen.queryAllByRole("link")) {
+      expect(a.getAttribute("href") ?? "").not.toMatch(/^(javascript|data|vbscript):/i)
+    }
+    await aba("Leilão e documentos")
     expect(await screen.findByText("javascript://%0aalert(1)")).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "javascript://%0aalert(1)" })).toBeNull()
-    const documentos = within(screen.getByRole("region", { name: "Leilão e documentos" }))
+    const documentos = painel("Leilão e documentos")
     expect(documentos.getByText("página da Caixa")).toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "página da Caixa" })).toBeNull()
     expect(screen.queryByRole("link", { name: "matrícula no site da Caixa" })).toBeNull()
@@ -159,12 +193,14 @@ describe("Detalhe", () => {
 
   it("sem edital guardado diz isso", async () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: { ...DETALHE, edital: null } })} />)
+    await aba("Leilão e documentos")
     expect(await screen.findByText("Nenhum edital lido para este imóvel.")).toBeInTheDocument()
   })
 
   it("links para a página da Caixa e a matrícula; a guardada abre pela API", async () => {
     const api = apiFalsa({ detalhe: DETALHE })
     render(<Detalhe numero={NUMERO} api={api} />)
+    await aba("Leilão e documentos")
     expect(await screen.findByRole("link", { name: "página da Caixa" })).toHaveAttribute("href", DETALHE.link)
     expect(screen.getByRole("link", { name: "matrícula no site da Caixa" })).toHaveAttribute(
       "href",
@@ -177,6 +213,7 @@ describe("Detalhe", () => {
   it("sem matrícula guardada não mostra o botão", async () => {
     const detalhe = { ...DETALHE, matricula: { ...DETALHE.matricula, status: null, disponivel_local: false } }
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
+    await aba("Leilão e documentos")
     await screen.findByRole("link", { name: "matrícula no site da Caixa" })
     expect(screen.queryByRole("button", { name: "abrir a matrícula guardada" })).toBeNull()
   })
@@ -190,9 +227,12 @@ describe("Detalhe", () => {
 
   it("mostra histórico, fotos e anotações", async () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    await aba("Histórico de preço")
     expect(await screen.findByText("entrou")).toBeInTheDocument()
     expect(screen.getByText(/160\.000,00/)).toBeInTheDocument()
+    await aba("Fotos")
     expect(screen.getByRole("img")).toHaveAttribute("src", DETALHE.fotos[0])
+    await aba("Anotações")
     expect(screen.getByText("passei na frente, parece vazio")).toBeInTheDocument()
     expect(screen.getByText("desocupado")).toBeInTheDocument()
   })
@@ -201,13 +241,16 @@ describe("Detalhe", () => {
     const detalhe = { ...DETALHE, estado: "saiu_da_lista" as const, motivos_de_interesse: [] }
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
     expect(await screen.findByText("Saiu da lista")).toBeInTheDocument()
+    await aba("Histórico de preço")
     expect(screen.getByText("entrou")).toBeInTheDocument()
+    await aba("Anotações")
     expect(screen.getByText("passei na frente, parece vazio")).toBeInTheDocument()
   })
 
   it("anota com data, texto e ocupação", async () => {
     const api = apiFalsa({ detalhe: DETALHE })
     render(<Detalhe numero={NUMERO} api={api} hoje="2026-12-12" />)
+    await aba("Anotações")
     await userEvent.type(await screen.findByLabelText("Anotação"), "liguei para o condomínio")
     await userEvent.selectOptions(screen.getByLabelText("Ocupação"), "ocupado")
     await userEvent.click(screen.getByRole("button", { name: "Anotar" }))
@@ -224,6 +267,7 @@ describe("Detalhe", () => {
       new ErroApi("o servidor respondeu com erro 422", 422, [{ campo: "data", mensagem: "a data não pode ser futura" }]),
     )
     render(<Detalhe numero={NUMERO} api={api} hoje="2026-12-12" />)
+    await aba("Anotações")
     await userEvent.type(await screen.findByLabelText("Anotação"), "x")
     await userEvent.click(screen.getByRole("button", { name: "Anotar" }))
     expect(await screen.findByText("a data não pode ser futura")).toBeInTheDocument()
@@ -239,9 +283,11 @@ describe("Detalhe", () => {
       new ErroApi("o servidor respondeu com erro 422", 422, [{ campo: "corpo", mensagem: "valor em formato estranho" }]),
     )
     render(<Detalhe numero={NUMERO} api={api} hoje="2026-12-12" />)
+    await aba("Anotações")
     await userEvent.type(await screen.findByLabelText("Anotação"), "x")
     await userEvent.click(screen.getByRole("button", { name: "Anotar" }))
     expect(await screen.findByText(/corpo inválido/)).toBeInTheDocument()
+    await aba("Preço e caixa")
     await userEvent.type(screen.getByLabelText("Valor de mercado"), "1")
     await userEvent.click(screen.getByRole("button", { name: "salvar valor" }))
     expect(await screen.findByText(/valor em formato estranho/)).toBeInTheDocument()
@@ -254,6 +300,7 @@ describe("Detalhe", () => {
     expect(api.acompanhar).toHaveBeenCalledWith(NUMERO, true)
     await userEvent.click(screen.getByRole("button", { name: "verificar de novo" }))
     expect(api.reverificar).toHaveBeenCalledWith(NUMERO)
+    await aba("Preço e caixa")
     await userEvent.type(screen.getByLabelText("Valor de mercado"), "200000")
     await userEvent.click(screen.getByRole("button", { name: "salvar valor" }))
     expect(api.gravarValorMercado).toHaveBeenCalledWith(NUMERO, "200000")
@@ -263,7 +310,8 @@ describe("Detalhe", () => {
     const detalhe = { ...DETALHE, valor_mercado: "200000.00", desconto_real: "25.00", acompanhado: true }
     const api = apiFalsa({ detalhe })
     render(<Detalhe numero={NUMERO} api={api} />)
-    const preco = within(await screen.findByRole("region", { name: "Preço e desconto" }))
+    await aba("Preço e caixa")
+    const preco = painel("Preço e caixa")
     expect(preco.getByText(/desconto real: 25,00%/)).toBeInTheDocument()
     expect(preco.getByText("20,00%")).toBeInTheDocument()
     expect(preco.getByText(/valor de mercado anotado por você: R\$\s200\.000,00/)).toBeInTheDocument()
@@ -277,8 +325,9 @@ describe("Detalhe", () => {
   it("valor de mercado aceita o jeito brasileiro e mostra o valor ao lado", async () => {
     const api = apiFalsa({ detalhe: DETALHE })
     render(<Detalhe numero={NUMERO} api={api} />)
+    await aba("Preço e caixa")
     await userEvent.type(await screen.findByLabelText("Valor de mercado"), "250.000")
-    const preco = within(screen.getByRole("region", { name: "Preço e desconto" }))
+    const preco = painel("Preço e caixa")
     expect(preco.getByText(/R\$\s250\.000,00/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: "salvar valor" }))
     expect(api.gravarValorMercado).toHaveBeenCalledWith(NUMERO, "250000")
@@ -287,7 +336,9 @@ describe("Detalhe", () => {
   it("valor de mercado com ponto nos centavos é recusado na própria página", async () => {
     const api = apiFalsa({ detalhe: DETALHE })
     render(<Detalhe numero={NUMERO} api={api} />)
+    await aba("Preço e caixa")
     const campo = await screen.findByLabelText("Valor de mercado")
+    expect(campo).toHaveAttribute("id", "valor-mercado")
     await userEvent.type(campo, "2.5")
     await userEvent.click(screen.getByRole("button", { name: "salvar valor" }))
     expect(await screen.findByText(MENSAGEM_DINHEIRO)).toBeInTheDocument()
@@ -319,5 +370,107 @@ describe("Detalhe", () => {
     render(<Detalhe numero={NUMERO} api={api} />)
     await userEvent.click(await screen.findByRole("button", { name: "enviar por e-mail" }))
     expect(await screen.findByText("nenhuma verificação para enviar")).toBeInTheDocument()
+  })
+
+  it("mostra a faixa de red flag com a origem e os alertas abaixo", async () => {
+    const financiamento = {
+      regra: "nao_aceita_financiamento" as const,
+      fonte: "página da Caixa",
+      nota: "não aceita financiamento habitacional",
+    }
+    const detalhe = { ...DETALHE, estado: "red_flag" as const, red_flags: [financiamento], alertas: ["gravame"] }
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
+    const faixa = await screen.findByRole("alert")
+    expect(faixa).toHaveTextContent("red flag: não aceita financiamento")
+    expect(within(faixa).getByText("página da Caixa (não aceita financiamento habitacional)")).toBeInTheDocument()
+    const alerta = screen.getByText("alerta: gravame")
+    expect(alerta).toHaveClass("text-destructive")
+    // Logo abaixo da faixa.
+    expect(faixa.compareDocumentPosition(alerta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getAllByRole("alert")).toHaveLength(1)
+  })
+
+  it("alerta sem red flag aparece em vermelho sem a faixa", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: { ...DETALHE, alertas: ["gravame"] } })} />)
+    expect(await screen.findByText("alerta: gravame")).toHaveClass("text-destructive")
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.queryByText(/^red flag:/)).toBeNull()
+  })
+
+  it("cabeçalho mostra cidade, endereço, preço grande e os links", async () => {
+    const detalhe = { ...DETALHE, cidade: "Porto Alegre", uf: "RS", rotulo_preco: "lance mínimo" }
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
+    expect(await screen.findByRole("heading", { level: 1, name: "Porto Alegre – RS" })).toBeInTheDocument()
+    expect(screen.getByText(/RUA EXEMPLO, N\. 10/)).toBeInTheDocument()
+    const preco = screen.getByText(/150\.000,00/)
+    expect(preco).toHaveClass("text-3xl", "font-extrabold", "tabular-nums")
+    expect(screen.getByText("lance mínimo")).toBeInTheDocument()
+    expect(screen.getByText("o lance final pode ser maior")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "página da Caixa ↗" })).toHaveAttribute("href", DETALHE.link)
+    expect(screen.getByRole("link", { name: "Google Maps ↗" })).toHaveAttribute(
+      "href",
+      DETALHE.localizacao.google_maps,
+    )
+    expect(screen.getByRole("link", { name: "← Imóveis" })).toHaveAttribute("href", "#/")
+    expect(screen.getByRole("button", { name: "acompanhar" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "verificar de novo" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "enviar por e-mail" })).toBeInTheDocument()
+  })
+
+  it("selo bate com o que você pediu só quando passou na etapa 1", async () => {
+    const { unmount } = render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    expect(await screen.findByText("✓ bate com o que você pediu")).toHaveClass("bg-marca-suave")
+    unmount()
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: { ...DETALHE, passou_na_etapa1: false } })} />)
+    await screen.findByRole("heading", { level: 1 })
+    expect(screen.queryByText("✓ bate com o que você pediu")).toBeNull()
+  })
+
+  it("selo de novidade aparece no cabeçalho", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: { ...DETALHE, novidade: "novo" } })} />)
+    expect(await screen.findByText("NOVO")).toBeInTheDocument()
+  })
+
+  it("abas guardam tudo o que o detalhe mostrava", async () => {
+    const detalhe = {
+      ...DETALHE,
+      motivos: ["preço"],
+      informativos: ["informativo de exemplo"],
+    }
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
+    // A aba inicial é "Por que".
+    expect(await screen.findByRole("tab", { name: "Por que" })).toHaveAttribute("aria-selected", "true")
+    const porQue = painel("Por que")
+    expect(porQue.getByText("Por que interessa")).toBeInTheDocument()
+    expect(porQue.getByText("cabe no seu caixa com sobra de R$ 700,00")).toBeInTheDocument()
+    expect(porQue.getByText("Por que não passou no funil")).toBeInTheDocument()
+    expect(porQue.getByText("O que continua com você")).toBeInTheDocument()
+    expect(porQue.getByText("informativo de exemplo")).toBeInTheDocument()
+    await aba("Preço e caixa")
+    expect(painel("Preço e caixa").getByText("Reserva para dívidas")).toBeInTheDocument()
+    expect(painel("Preço e caixa").getByText("Sobra")).toBeInTheDocument()
+    expect(painel("Preço e caixa").getByLabelText("Valor de mercado")).toHaveAttribute("id", "valor-mercado")
+    await aba("Localização")
+    expect(painel("Localização").getByRole("button", { name: "nunca mais esta cidade" })).toBeInTheDocument()
+    await aba("Regras")
+    expect(painel("Regras").getByText("nota de exemplo")).toBeInTheDocument()
+    await aba("Leilão e documentos")
+    expect(painel("Leilão e documentos").getByText("EL00000000CPAEX")).toBeInTheDocument()
+    await aba("Histórico de preço")
+    expect(painel("Histórico de preço").getByText("entrou")).toBeInTheDocument()
+    await aba("Anotações")
+    expect(painel("Anotações").getByText("passei na frente, parece vazio")).toBeInTheDocument()
+    await aba("Fotos")
+    expect(painel("Fotos").getByRole("img", { name: "foto 1 do imóvel em Vila Aurora – SP" })).toHaveAttribute(
+      "src",
+      DETALHE.fotos[0],
+    )
+  })
+
+  it("aba Fotos só existe com foto", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: { ...DETALHE, fotos: ["javascript:alert(1)"] } })} />)
+    await screen.findByRole("tab", { name: "Por que" })
+    expect(screen.queryByRole("tab", { name: "Fotos" })).toBeNull()
+    expect(screen.queryByRole("img")).toBeNull()
   })
 })
