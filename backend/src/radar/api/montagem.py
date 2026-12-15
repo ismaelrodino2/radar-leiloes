@@ -55,6 +55,7 @@ from radar.core.localizacao import (
     texto_precisao,
 )
 from radar.core.municipios import UFS, Municipios
+from radar.core.ordem import falta_caixa, quase_passou
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Regra
 from radar.core.regras_localizacao import TEXTO_NAO_MEDIDO, link_google_maps
@@ -87,6 +88,7 @@ def montar_item(
     regras: ConfiguracaoRegras,
     novidade: Novidade | None = None,
     fotos: Sequence[str] = (),
+    novo_na_lista: bool = False,
 ) -> ImovelSaida:
     resultado = item.resultado
     imovel = resultado.imovel
@@ -124,6 +126,9 @@ def montar_item(
         motivo_sem_ponto=_motivo_sem_ponto(localizacao, imovel.uf),
         passou_na_etapa1=resultado.passou,
         texto_precisao=texto_precisao(localizacao) if localizacao else None,
+        quase_passou=quase_passou(item),
+        falta_caixa=_texto_ou_none(falta_caixa(item)),
+        novo_na_lista=novo_na_lista,
     )
 
 
