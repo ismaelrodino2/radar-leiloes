@@ -107,6 +107,8 @@ ATRIBUICAO_MAPAS = (
     "cópias do IPEA (geobr, censobr, padronizacao_cnefe) quando o IBGE não responde."
 )
 
+UFS_COM_MAPA = frozenset({"RS"})  # os mapas carregados (schema `mapas`) são só do RS
+
 # Os cortes e os pontos padrão ainda não passaram pela calibração com lugares de referência
 # (spec 6.6). Enquanto for falso, toda nota mostrada leva o aviso; a calibração troca, com teste.
 NOTA_CALIBRADA = False

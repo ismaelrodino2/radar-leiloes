@@ -87,7 +87,7 @@ export interface ItemImovel {
 }
 
 export type PrecisaoPonto = "numero" | "numero_vizinho" | "rua"
-export type MotivoSemPonto = "nao_achado" | "nao_medido"
+export type MotivoSemPonto = "nao_achado" | "nao_medido" | "sem_mapa_do_estado"
 
 /** A abertura do Radar: os melhores e o que mudou desde a abertura anterior. */
 export interface Inicio {

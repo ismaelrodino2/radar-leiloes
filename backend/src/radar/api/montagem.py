@@ -48,6 +48,7 @@ from radar.core.localizacao import (
     ROTULO_FAIXA,
     ROTULO_SINAL,
     SINAL_DA_FAIXA,
+    UFS_COM_MAPA,
     AvaliacaoLocalizacao,
     Faixa,
     ParametrosLocalizacao,
@@ -140,7 +141,7 @@ def montar_item(
         fotos=list(fotos),
         ponto=_ponto(localizacao),
         precisao_ponto=_precisao_ponto(localizacao),
-        motivo_sem_ponto=_motivo_sem_ponto(localizacao),
+        motivo_sem_ponto=_motivo_sem_ponto(localizacao, imovel.uf),
         passou_na_etapa1=resultado.passou,
         texto_precisao=texto_precisao(localizacao) if localizacao else None,
     )
@@ -161,12 +162,17 @@ def _precisao_ponto(
 
 
 def _motivo_sem_ponto(
-    localizacao: AvaliacaoLocalizacao | None,
-) -> Literal["nao_achado", "nao_medido"] | None:
-    """Sem medição válida (nunca medido, ou medido para outro endereço): "nao_medido"."""
-    if localizacao is None:
-        return "nao_medido"
-    return None if localizacao.ponto is not None else "nao_achado"
+    localizacao: AvaliacaoLocalizacao | None, uf: str
+) -> Literal["nao_achado", "nao_medido", "sem_mapa_do_estado"] | None:
+    """Por que não há ponto. Estado sem mapa carregado nem foi procurado: não é "não achado".
+
+    Sem medição válida (nunca medida, ou medida para outro endereço): "nao_medido".
+    """
+    if localizacao is not None and localizacao.ponto is not None:
+        return None
+    if uf not in UFS_COM_MAPA:
+        return "sem_mapa_do_estado"
+    return "nao_medido" if localizacao is None else "nao_achado"
 
 
 def _localizacao(item: ImovelAvaliado) -> LocalizacaoSaida:
