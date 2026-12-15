@@ -4,8 +4,9 @@ from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 
-def criar_engine(url: str, somente_leitura: bool = False) -> Engine:
-    engine = create_engine(url, pool_pre_ping=True, connect_args={"timeout": 5})
+def criar_engine(url: str, somente_leitura: bool = False, timeout_s: float = 5) -> Engine:
+    """`timeout_s` é o do socket do pg8000: vale para a conexão e para cada consulta."""
+    engine = create_engine(url, pool_pre_ping=True, connect_args={"timeout": timeout_s})
     if somente_leitura:
 
         @event.listens_for(engine, "connect")

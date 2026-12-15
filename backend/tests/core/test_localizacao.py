@@ -5,10 +5,12 @@ import pytest
 
 from radar.core import localizacao
 from radar.core.localizacao import (
+    ATRIBUICAO_MAPAS,
     AVISO_NOTA_PROVISORIA,
     PONTOS_PADRAO,
     ROTULO_FAIXA,
     ROTULO_SINAL,
+    TEXTO_ENDERECOS_IPEA,
     AvaliacaoLocalizacao,
     Faixa,
     Medicao,
@@ -23,6 +25,7 @@ from radar.core.localizacao import (
     avaliar_localizacao,
     aviso_calibracao,
     conferir_calibracao,
+    texto_precisao,
 )
 
 CIDADE_PARADA = SinaisCidade(Decimal("0"), Decimal("5"), Decimal("1"))
@@ -306,3 +309,30 @@ def test_rotulos_seguem_os_cortes() -> None:
     assert ROTULO_FAIXA[Faixa.RENDA_MUITO_ALTA] == "1,5 ou mais da mediana da cidade"
     assert ROTULO_FAIXA[Faixa.RENDA_MEDIA] == "0,8 a 1,1 da mediana"
     assert ROTULO_FAIXA[Faixa.RENDA_MUITO_BAIXA] == "menos de 0,5 da mediana"
+
+
+def test_endereco_da_copia_do_ipea_avisa_a_precisao_reduzida() -> None:
+    medicao = Medicao(PrecisaoEndereco.NUMERO, Ponto(-51.2, -30.0), sinais(), True)
+    a = avaliar_localizacao(medicao)
+    assert a.enderecos_reserva
+    assert texto_precisao(a) == f"Endereço achado pelo número. {TEXTO_ENDERECOS_IPEA}"
+    assert TEXTO_ENDERECOS_IPEA == (
+        "Endereços da cópia do IPEA (precisão reduzida): o ponto pode ser o da quadra, "
+        "não o do número."
+    )
+
+
+def test_endereco_do_ibge_nao_leva_aviso_de_copia() -> None:
+    a = avaliar()
+    assert not a.enderecos_reserva
+    assert texto_precisao(a) == "Endereço achado pelo número."
+
+
+def test_nao_achado_na_copia_nao_fala_de_precisao_reduzida() -> None:
+    a = avaliar_localizacao(Medicao(PrecisaoEndereco.NAO_ACHADO, None, None, True))
+    assert texto_precisao(a) == "Não verificado: endereço não achado no mapa."
+
+
+def test_atribuicao_cita_o_ipea() -> None:
+    assert "IPEA" in ATRIBUICAO_MAPAS
+    assert "geobr" in ATRIBUICAO_MAPAS

@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
-from radar.adapters.mapas.carga import NOMES_FONTES
+from radar.adapters.mapas.carga import NOMES_FONTES, PREFIXO_IPEA
 from radar.adapters.mapas.consultas import versao_mapas
 from radar.adapters.mapas.conversao import ConversaoFalhou
 from radar.adapters.mapas.download import (
@@ -19,16 +19,17 @@ from radar.adapters.mapas.download import (
     StatusDownloadMapa,
     baixar_fontes,
     criar_cliente_mapas,
+    falhou,
 )
 from radar.adapters.mapas.referencias import ReferenciasInvalidas, ler_referencias
 from radar.core.localizacao import (
     ATRIBUICAO_MAPAS,
-    TEXTO_PRECISAO,
     AvaliacaoLocalizacao,
     Opiniao,
     PrecisaoEndereco,
     avaliar_localizacao,
     conferir_calibracao,
+    texto_precisao,
 )
 from radar.core.resumo import AVISO_TRIAGEM
 from radar.servicos.localizacao import ResumoLocalizacao, localizar, medir_endereco
@@ -38,6 +39,8 @@ RAIZ_BACKEND = Path(__file__).resolve().parents[3]
 DADOS_PADRAO = RAIZ_BACKEND.parent / "dados"
 REFERENCIAS_PADRAO = DADOS_PADRAO / "localizacao" / "referencias.toml"
 MENSAGEM_BANCO = "Não consegui falar com o banco. Ele está no ar (docker compose up -d)?"
+# A carga agrupa milhões de endereços numa consulta só: o timeout padrão (5 s) cortaria.
+TIMEOUT_CARGA_S = 60 * 60
 SEM_MAPAS = "Mapas não carregados: rode `radar mapas baixar` e `radar mapas carregar`."
 
 mapas_app = typer.Typer(no_args_is_help=True, help="Mapas públicos e nota de localização.")
@@ -69,7 +72,7 @@ def _pontos(valor: int) -> str:
 def linhas_da_avaliacao(nome: str, avaliacao: AvaliacaoLocalizacao) -> list[str]:
     """O detalhe aberto da nota: cada sinal com o número medido e os pontos."""
     if avaliacao.nota is None:
-        return [f"{nome}: sem nota", f"  {TEXTO_PRECISAO[avaliacao.precisao]}"]
+        return [f"{nome}: sem nota", f"  {texto_precisao(avaliacao)}"]
     rotulos = [f"nota {avaliacao.nota}"]
     if avaliacao.fraca:
         rotulos.append("localização fraca")
@@ -77,7 +80,7 @@ def linhas_da_avaliacao(nome: str, avaliacao: AvaliacaoLocalizacao) -> list[str]
         rotulos.append("nota parcial")
     linhas = [f"{nome}: {', '.join(rotulos)}"]
     linhas += [f"  {_pontos(p.pontos):>3}  {p.texto}" for p in avaliacao.parcelas]
-    linhas.append(f"  {TEXTO_PRECISAO[avaliacao.precisao]}")
+    linhas.append(f"  {texto_precisao(avaliacao)}")
     return linhas
 
 
@@ -168,11 +171,14 @@ def localizar_comando(
     typer.echo(texto_resumo_localizacao(resumo))
 
 
+_COM_COPIA = (StatusDownloadMapa.COPIA, StatusDownloadMapa.CONTINUA_COPIA)
+
+
 @mapas_app.command("baixar")
 def baixar(
     dados_dir: Annotated[Path, typer.Option(help="Pasta dos dados coletados.")] = DADOS_PADRAO,
 ) -> None:
-    """Baixa os mapas públicos (IBGE, UFRGS, OpenStreetMap) para dados/mapas/."""
+    """Baixa os mapas públicos (IBGE, UFRGS, OpenStreetMap; IPEA se o IBGE não responde)."""
     pasta = dados_dir / "mapas"
     typer.echo(
         f"Vou baixar cerca de 1 GB de mapas públicos para {pasta}, um arquivo por vez "
@@ -180,10 +186,15 @@ def baixar(
     )
     with criar_cliente_mapas() as cliente:
         resultado = baixar_fontes(cliente, pasta, datetime.now(UTC), FONTES)
-    for fonte, status, erro in resultado:
-        detalhe = erro if status is StatusDownloadMapa.ERRO else fonte.arquivo
-        typer.echo(f"{fonte.nome}: {status.value} ({detalhe})")
-    if any(status is StatusDownloadMapa.ERRO for _, status, _ in resultado):
+    for fonte, status, mensagem in resultado:
+        typer.echo(f"{fonte.nome}: {status.value} ({mensagem or fonte.arquivo})")
+    if any(s in _COM_COPIA for _, s, _ in resultado):
+        typer.echo(
+            "Usei cópias do IPEA porque o IBGE não respondeu. Quando o IBGE volta, "
+            "`radar mapas baixar` troca as cópias pelos originais (rode `radar mapas carregar` "
+            "depois)."
+        )
+    if falhou(resultado):
         raise typer.Exit(code=1)
 
 
@@ -203,7 +214,7 @@ def carregar(
         )
     with _erros():
         ambiente = carregar_ambiente()
-        engine = criar_engine(ambiente.database_url)
+        engine = criar_engine(ambiente.database_url, timeout_s=TIMEOUT_CARGA_S)
         try:
             linhas = carregar_mapas(
                 engine,
@@ -214,6 +225,13 @@ def carregar(
             )
         finally:
             engine.dispose()
-    for fonte, quantas in linhas.items():
-        typer.echo(f"{fonte}: {_quantos(quantas, 'linha', 'linhas')}")
+    for fonte, carregada in linhas.items():
+        typer.echo(
+            f"{fonte}: {_quantos(carregada.linhas, 'linha', 'linhas')} ({carregada.arquivo})"
+        )
+    if any(PREFIXO_IPEA in c.arquivo for c in linhas.values()):
+        typer.echo(
+            "Algumas fontes vieram da cópia do IPEA (o IBGE não respondeu). Os endereços da cópia "
+            "têm precisão reduzida, e a nota avisa disso."
+        )
     typer.echo("Mapas carregados. Rode `radar localizar` para medir os imóveis com os mapas novos.")

@@ -322,3 +322,17 @@ def test_migracao_0015_preenche_rs(url_teste: str, engine: Engine) -> None:
             conexao.execute(text("TRUNCATE lugares_evitados"))
     with engine.connect() as conexao:
         assert _diferencas(conexao) == []
+
+
+def test_migracao_0016_marca_da_copia_do_ipea_sobe_e_desce(url_teste: str, engine: Engine) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    try:
+        command.downgrade(configuracao, "0015")
+        colunas = {c["name"] for c in inspect(engine).get_columns("medicoes_localizacao")}
+        assert "enderecos_reserva" not in colunas
+        command.upgrade(configuracao, "head")
+        colunas = {c["name"] for c in inspect(engine).get_columns("medicoes_localizacao")}
+        assert "enderecos_reserva" in colunas
+    finally:
+        command.upgrade(configuracao, "head")

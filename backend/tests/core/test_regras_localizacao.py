@@ -108,6 +108,13 @@ def test_fraca_aproximada_nao_verificado(precisao: PrecisaoEndereco, parcial: bo
     assert a.nota == "localização fraca, medida aproximada: nota -3"
 
 
+def test_fraca_com_endereco_da_copia_do_ipea_nao_verificado() -> None:
+    avaliacao = replace(_avaliacao(-3, NUMERO, parcial=False), enderecos_reserva=True)
+    a = achado_localizacao(avaliacao, -2)
+    assert a.resultado is ResultadoRegra.NAO_VERIFICADO
+    assert a.nota == "localização fraca, medida aproximada: nota -3"
+
+
 def test_acima_do_limite_passa() -> None:
     a = achado_localizacao(_avaliacao(1, NUMERO, parcial=False), -2)
     assert a == Achado(Regra.LOCALIZACAO_FRACA, ResultadoRegra.PASSOU, Fonte.MAPAS, "nota 1")

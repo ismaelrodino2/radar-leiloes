@@ -1361,6 +1361,7 @@ def gravar_medicao(
             cidade_crescimento_pp=cidade.crescimento_vs_uf_pp if cidade else None,
             cidade_uso_ocasional_pct=cidade.uso_ocasional_pct if cidade else None,
             cidade_renda_relativa=cidade.renda_vs_mediana_uf if cidade else None,
+            enderecos_reserva=medicao.enderecos_reserva,
             versao_mapas=versao_mapas,
             medido_em=agora,
         )
@@ -1383,7 +1384,7 @@ def medicoes(sessao: Session, numeros: Collection[str] | None = None) -> dict[st
 def _medicao(m: MedicaoLocalizacaoModelo) -> Medicao:
     precisao = PrecisaoEndereco(m.precisao)
     if precisao is PrecisaoEndereco.NAO_ACHADO or m.lon is None or m.lat is None:
-        return Medicao(precisao, None, None)
+        return Medicao(precisao, None, None, m.enderecos_reserva)
     numeros_cidade = (m.cidade_crescimento_pp, m.cidade_uso_ocasional_pct, m.cidade_renda_relativa)
     cidade = None if all(v is None for v in numeros_cidade) else SinaisCidade(*numeros_cidade)
     return Medicao(
@@ -1397,6 +1398,7 @@ def _medicao(m: MedicaoLocalizacaoModelo) -> Medicao:
             urbano=m.urbano,
             cidade=cidade,
         ),
+        m.enderecos_reserva,
     )
 
 
