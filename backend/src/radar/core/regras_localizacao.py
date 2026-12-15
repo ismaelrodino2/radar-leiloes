@@ -97,7 +97,8 @@ def achado_localizacao(avaliacao: AvaliacaoLocalizacao | None, limite: int) -> A
             )
         sufixo = " (parcial)" if avaliacao.parcial else ""
         return achado(ResultadoRegra.PASSOU, f"nota {nota}{sufixo}")
-    if avaliacao.parcial or avaliacao.precisao not in _PRECISAS:
+    # Endereço da cópia do IPEA é aproximado (quadra ou setor): não reprova sozinho.
+    if avaliacao.parcial or avaliacao.precisao not in _PRECISAS or avaliacao.enderecos_reserva:
         return achado(
             ResultadoRegra.NAO_VERIFICADO, f"localização fraca, medida aproximada: nota {nota}"
         )

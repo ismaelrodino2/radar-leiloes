@@ -11,18 +11,23 @@ from sqlalchemy import Engine, text
 
 from radar.adapters.mapas.carga import (
     LinhaCnefe,
+    LinhaRenda,
     carregar_comercio,
     carregar_enchente,
     carregar_enderecos,
     carregar_favelas,
+    carregar_favelas_wkb,
     carregar_municipios,
     carregar_renda_setores,
     carregar_setores,
     ler_cnefe,
     ler_ibge_agregado,
     ler_renda,
+    ler_renda_completa,
     registrar_fonte,
+    renda_municipios_pelos_setores,
 )
+from tests.mapas_exemplo import wkb_quadrado
 
 QUADRADO_A = '"POLYGON((0 0,0 1,1 1,1 0,0 0))"'
 QUADRADO_B = '"POLYGON((1 0,1 1,2 1,2 0,1 0))"'
@@ -66,6 +71,61 @@ def test_carregar_de_novo_troca_o_conteudo(mapas_vazios: Engine, tmp_path: Path)
         assert c.execute(text("SELECT codigo FROM mapas.setores")).scalars().all() == [
             "430000000000009"
         ]
+
+
+def test_codigo_de_setor_gravado_como_numero_real(mapas_vazios: Engine, tmp_path: Path) -> None:
+    reais = escrever(
+        tmp_path / "setores_ipea.csv",
+        "WKT,codigo,municipio,situacao\n"
+        f"{QUADRADO_A},430003405000001.0,4300034.0,Urbana\n"
+        f"{QUADRADO_B},4.30003405000002e+14,4300034,\n",
+    )
+    with mapas_vazios.begin() as c:
+        assert carregar_setores(c, reais) == 2
+        linhas = c.execute(
+            text("SELECT codigo, municipio, urbano FROM mapas.setores ORDER BY codigo")
+        ).all()
+    assert linhas == [
+        ("430003405000001", "4300034", True),
+        ("430003405000002", "4300034", None),
+    ]
+
+
+def test_renda_completa_do_csv_do_ibge(tmp_path: Path) -> None:
+    arquivo = tmp_path / "renda.zip"
+    with zipfile.ZipFile(arquivo, "w") as z:
+        z.writestr(
+            "renda.csv",
+            "CD_SETOR;V06001;V06004\n430000000000001;103;1.987,92\n430000000000002;6;X\n",
+        )
+    assert list(ler_renda_completa(arquivo)) == [
+        LinhaRenda("430000000000001", 103, Decimal("1987.92")),
+        LinhaRenda("430000000000002", 6, None),
+    ]
+
+
+def test_renda_da_cidade_pela_media_ponderada_dos_setores() -> None:
+    linhas = [
+        LinhaRenda("430003405000001", 100, Decimal("2000")),
+        LinhaRenda("430003405000002", 300, Decimal("1000")),
+        LinhaRenda("430003405000003", 50, None),  # sigilo: fora da soma e do peso
+        LinhaRenda("430003405000004", None, Decimal("9000")),  # sem peso: fora
+        LinhaRenda("431490205000001", 10, Decimal("3333.333")),
+        LinhaRenda("431490205000002", 0, None),
+    ]
+    assert dict(renda_municipios_pelos_setores(linhas)) == {
+        "4300034": Decimal("1250.00"),
+        "4314902": Decimal("3333.33"),
+    }
+
+
+def test_favelas_do_ipea_em_wkb(mapas_vazios: Engine) -> None:
+    with mapas_vazios.begin() as c:
+        assert carregar_favelas_wkb(c, [wkb_quadrado(-51.2, -30.0).hex()]) == 1
+        srid, x = c.execute(
+            text("SELECT ST_SRID(geom), round(ST_XMin(geom)::numeric, 4) FROM mapas.favelas")
+        ).one()
+    assert (srid, x) == (4326, Decimal("-51.2000"))
 
 
 def test_renda_em_sigilo_vira_nula(tmp_path: Path) -> None:
@@ -127,6 +187,15 @@ def test_geometria_com_nome_do_gpkg(mapas_vazios: Engine, tmp_path: Path) -> Non
     cobertura = escrever(tmp_path / "bacia.csv", 'geom,nome\n"POLYGON((0 0,0 5,5 5,5 0,0 0))",x\n')
     with mapas_vazios.begin() as c:
         assert carregar_enchente(c, manchas, cobertura) == (1, 1)
+
+
+def test_endereco_sem_localidade_fica_com_localidade_vazia(mapas_vazios: Engine) -> None:
+    # A cópia do IPEA tem endereços sem localidade.
+    sem = LinhaCnefe("4316907", "travessa dos remadores", 2202, "", -53.79, -29.66)
+    with mapas_vazios.begin() as c:
+        assert carregar_enderecos(c, [sem]) == 1
+        localidade = c.execute(text("SELECT localidade FROM mapas.enderecos")).scalar()
+    assert localidade == ""
 
 
 def test_shopping_pesa_dez(mapas_vazios: Engine, tmp_path: Path) -> None:

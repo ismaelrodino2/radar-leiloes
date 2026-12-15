@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from radar.adapters.banco.repositorio import gravar_medicao, imoveis_ativos, medicoes_gravadas
 from radar.adapters.mapas.consultas import (
     candidatos,
+    enderecos_da_reserva,
     fontes_carregadas,
     medir,
     municipio_por_nome,
@@ -44,7 +45,9 @@ def medir_endereco(
     )
     if achado is None:
         return NAO_ACHADO
-    return Medicao(precisao, achado, medir(conexao, achado, municipio))
+    return Medicao(
+        precisao, achado, medir(conexao, achado, municipio), enderecos_da_reserva(conexao)
+    )
 
 
 # Sem estas, não há como achar o endereço nem a cidade: nada é medido.

@@ -13,7 +13,7 @@ import zipfile
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import IO, Any
 
@@ -21,6 +21,8 @@ from sqlalchemy import Connection, text
 
 from radar.core.geocodificacao import chave_cidade, chave_logradouro
 
+# Arquivo em `mapas.fontes` de uma fonte que veio da cópia do IPEA, não do IBGE.
+PREFIXO_IPEA = "IPEA: "
 NOMES_FONTES = ("enderecos", "municipios", "setores", "renda", "favelas", "enchente", "comercio")
 
 # Polígono do mapa pode vir inválido (auto-interseção): ST_MakeValid conserta.
@@ -84,6 +86,11 @@ def registrar_fonte(
     )
 
 
+def _codigo_sql(coluna: str) -> str:
+    # A cópia do IPEA grava os códigos como número real (430003405000001.0): voltam a ser texto.
+    return f"trunc({coluna}::numeric)::bigint::text"
+
+
 def carregar_setores(conexao: Connection, csv_wkt: Path) -> int:
     """Colunas `WKT,codigo,municipio,situacao`; urbano é a situação que começa com "urbana"."""
     _copiar_csv(conexao, csv_wkt, "_setores")
@@ -91,7 +98,8 @@ def carregar_setores(conexao: Connection, csv_wkt: Path) -> int:
     return conexao.execute(
         text(
             "INSERT INTO mapas.setores (codigo, municipio, urbano, geom) "
-            "SELECT t.codigo, t.municipio, lower(t.situacao) LIKE 'urban%', "
+            f"SELECT {_codigo_sql('t.codigo')}, {_codigo_sql('t.municipio')}, "
+            "lower(t.situacao) LIKE 'urban%', "
             f"ST_Multi(ST_CollectionExtract({_POLIGONO}, 3)) FROM _setores t"
         )
     ).rowcount
@@ -125,6 +133,15 @@ SEPARADOR_RENDA = ";"
 COLUNA_CODIGO_SETOR = "CD_SETOR"
 COLUNA_CODIGO_MUNICIPIO = "CD_MUN"
 COLUNA_RENDA_MEDIA = "V06004"
+# Pessoas responsáveis por domicílio: o peso do setor na média da cidade.
+COLUNA_RESPONSAVEIS = "V06001"
+
+
+@dataclass(frozen=True)
+class LinhaRenda:
+    codigo: str
+    responsaveis: int | None
+    renda: Decimal | None
 
 
 def ler_renda(
@@ -133,6 +150,38 @@ def ler_renda(
     """Código e renda média do CSV do IBGE; valor em sigilo ("X", vazio) vira `None`."""
     for linha in _csv_do_zip(zip_csv, ENCODING_RENDA, SEPARADOR_RENDA):
         yield linha[coluna_codigo].strip(), _decimal(linha.get(coluna_renda) or "")
+
+
+def ler_renda_completa(zip_csv: Path) -> Iterator[LinhaRenda]:
+    """Código, responsáveis e renda média dos setores, do CSV do IBGE."""
+    for linha in _csv_do_zip(zip_csv, ENCODING_RENDA, SEPARADOR_RENDA):
+        yield LinhaRenda(
+            linha[COLUNA_CODIGO_SETOR].strip(),
+            _inteiro(linha.get(COLUNA_RESPONSAVEIS) or ""),
+            _decimal(linha.get(COLUNA_RENDA_MEDIA) or ""),
+        )
+
+
+_CENTAVO = Decimal("0.01")
+
+
+def renda_municipios_pelos_setores(
+    linhas: Iterable[LinhaRenda],
+) -> Iterator[tuple[str, Decimal | None]]:
+    """Renda média da cidade pela média dos setores, ponderada pelos responsáveis.
+
+    É uma aproximação da média que o IBGE publica por município: os setores em sigilo ficam de
+    fora. Entra quando o arquivo de municípios do IBGE não veio.
+    """
+    somas: dict[str, tuple[Decimal, int]] = {}
+    for linha in linhas:
+        if linha.renda is None or not linha.responsaveis:
+            continue
+        municipio = linha.codigo[:7]
+        total, pessoas = somas.get(municipio, (Decimal(0), 0))
+        somas[municipio] = (total + linha.renda * linha.responsaveis, pessoas + linha.responsaveis)
+    for municipio, (total, pessoas) in somas.items():
+        yield municipio, (total / pessoas).quantize(_CENTAVO, ROUND_HALF_UP)
 
 
 def atualizar_medianas(conexao: Connection) -> None:
@@ -181,6 +230,18 @@ def _carregar_geometrias(conexao: Connection, tabela: str, csvs: Sequence[Path])
 def carregar_favelas(conexao: Connection, csvs: Sequence[Path]) -> int:
     """Favelas e comunidades urbanas: polígonos e as pequenas não setorizadas."""
     return _carregar_geometrias(conexao, "favelas", csvs)
+
+
+def carregar_favelas_wkb(conexao: Connection, wkb_hex: Iterable[str]) -> int:
+    """Favelas da cópia do IPEA: WKB em SIRGAS 2000 (EPSG 4674), convertido para WGS 84."""
+    _copiar_linhas(conexao, "_favelas_wkb", ("wkb",), ((w,) for w in wkb_hex))
+    conexao.execute(text("DELETE FROM mapas.favelas"))
+    return conexao.execute(
+        text(
+            "INSERT INTO mapas.favelas (geom) SELECT ST_MakeValid(ST_Transform("
+            "ST_GeomFromWKB(decode(t.wkb, 'hex'), 4674), 4326)) FROM _favelas_wkb t"
+        )
+    ).rowcount
 
 
 def carregar_enchente(conexao: Connection, manchas: Path, cobertura: Path) -> tuple[int, int]:
@@ -277,7 +338,8 @@ def carregar_enderecos(conexao: Connection, linhas: Iterable[LinhaCnefe]) -> int
     return conexao.execute(
         text(
             "INSERT INTO mapas.enderecos (municipio, logradouro, numero, localidade, lon, lat) "
-            "SELECT municipio, logradouro, NULLIF(numero, '')::integer, localidade, "
+            # No COPY, texto vazio vira NULL; endereço sem localidade fica com "".
+            "SELECT municipio, logradouro, NULLIF(numero, '')::integer, COALESCE(localidade, ''), "
             "avg(lon::float8), avg(lat::float8) FROM _enderecos GROUP BY 1, 2, 3, 4"
         )
     ).rowcount

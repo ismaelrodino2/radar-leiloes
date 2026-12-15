@@ -76,3 +76,16 @@ def test_sessao_somente_leitura_recusa_escrita(url_teste: str, engine: Engine) -
             conexao.execute(text("DELETE FROM coletas"))
     finally:
         leitura.dispose()
+
+
+def test_timeout_do_socket_e_configuravel(url_teste: str) -> None:
+    # A carga dos mapas roda consultas de minutos; o resto do Radar fica com 5 s.
+    curto, longo = criar_engine(url_teste, timeout_s=1), criar_engine(url_teste, timeout_s=5)
+    try:
+        with pytest.raises(DBAPIError), curto.connect() as c:
+            c.execute(text("SELECT pg_sleep(1.5)"))
+        with longo.connect() as c:
+            c.execute(text("SELECT pg_sleep(1.5)"))
+    finally:
+        curto.dispose()
+        longo.dispose()

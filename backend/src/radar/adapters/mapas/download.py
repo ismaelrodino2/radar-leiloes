@@ -2,6 +2,10 @@
 
 Um arquivo por vez, com o User-Agent do projeto e pausa entre downloads. O arquivo é gravado em
 `.tmp` e só troca o antigo no fim: uma conexão que cai no meio não estraga o que já havia.
+
+Quando o IBGE não responde, as fontes dele que têm cópia no GitHub do IPEA baixam a cópia
+(spec `2026-12-14-ipea-reserva-design.md`). O original é tentado de novo a cada rodada, enquanto
+faltar, e a cópia é apagada quando todos os originais que ela substitui estão na pasta.
 """
 
 import time
@@ -25,6 +29,19 @@ _FAVELAS = (
     "Favelas_e_comunidades_urbanas_Resultados_do_universo/arquivos_vetoriais"
 )
 _AGREGADOS = "https://servicodados.ibge.gov.br/api/v3/agregados"
+_GITHUB = "https://github.com"
+
+# Cópias do Censo 2022 publicadas pelo IPEA (geobr, censobr e padronizacao_cnefe).
+CNEFE_IPEA = "municipio_logradouro_numero_cep_localidade.parquet"
+SETORES_IPEA = "43census_tract_2022.gpkg"
+RENDA_IPEA = "2022_tracts_responsavelrenda_v1.0.0.parquet"
+FAVELAS_IPEA = "favelas_2022.parquet"
+
+
+@dataclass(frozen=True)
+class CopiaMapa:
+    url: str
+    arquivo: str
 
 
 @dataclass(frozen=True)
@@ -34,6 +51,15 @@ class FonteMapa:
     arquivo: str
     # `None`: baixa uma vez (retrato fixo, como o Censo); senão, renova depois de tantos dias.
     renovar_dias: int | None
+    # A cópia que entra quando o original não vem.
+    reserva: CopiaMapa | None = None
+    # Sem cópia: o que acontece quando o original não vem (a falta não faz o comando falhar).
+    sem_copia: str | None = None
+
+
+_COPIA_FAVELAS = CopiaMapa(
+    f"{_GITHUB}/ipea/geobr_prep_data/releases/download/v2.0.0/{FAVELAS_IPEA}", FAVELAS_IPEA
+)
 
 
 FONTES: tuple[FonteMapa, ...] = (
@@ -43,24 +69,33 @@ FONTES: tuple[FonteMapa, ...] = (
         "Censo_Demografico_2022/Arquivos_CNEFE/CSV/UF/43_RS.zip",
         "43_RS.zip",
         None,
+        CopiaMapa(
+            f"{_GITHUB}/ipeaGIT/padronizacao_cnefe/releases/download/v0.5.0/{CNEFE_IPEA}",
+            CNEFE_IPEA,
+        ),
     ),
     FonteMapa(
         "renda_setores",
         f"{_RENDA}/Agregados_por_setores_renda_responsavel_BR_20260508_csv.zip",
         "Agregados_por_setores_renda_responsavel_BR_20260508_csv.zip",
         None,
+        CopiaMapa(
+            f"{_GITHUB}/ipea/censobr_prep_data/releases/download/v1.0.0/{RENDA_IPEA}", RENDA_IPEA
+        ),
     ),
     FonteMapa(
         "renda_municipios",
         f"{_RENDA}/Agregados_por_municipios_renda_responsavel_BR_20260508_csv.zip",
         "Agregados_por_municipios_renda_responsavel_BR_20260508_csv.zip",
         None,
+        sem_copia="a carga calcula a renda da cidade pelos setores (aproximação)",
     ),
     FonteMapa(
         "dicionario_renda",
         f"{_RENDA}/dicionario_de_dados_renda_responsavel_20260508.xlsx",
         "dicionario_de_dados_renda_responsavel_20260508.xlsx",
         None,
+        sem_copia="é só o dicionário dos dados; não faz falta para carregar",
     ),
     FonteMapa(
         "setores",
@@ -69,13 +104,21 @@ FONTES: tuple[FonteMapa, ...] = (
         "RS_setores_CD2022.gpkg",
         "RS_setores_CD2022.gpkg",
         None,
+        CopiaMapa(f"{_GITHUB}/ipeaGIT/geobr/releases/download/v1.7.0/{SETORES_IPEA}", SETORES_IPEA),
     ),
-    FonteMapa("favelas", f"{_FAVELAS}/poligonos_FCUs_shp.zip", "poligonos_FCUs_shp.zip", None),
+    FonteMapa(
+        "favelas",
+        f"{_FAVELAS}/poligonos_FCUs_shp.zip",
+        "poligonos_FCUs_shp.zip",
+        None,
+        _COPIA_FAVELAS,
+    ),
     FonteMapa(
         "favelas_nao_setorizadas",
         f"{_FAVELAS}/FCUs_nao_setorizadas_shp_20260410.zip",
         "FCUs_nao_setorizadas_shp_20260410.zip",
         None,
+        _COPIA_FAVELAS,
     ),
     FonteMapa(
         "enchente",
@@ -108,7 +151,18 @@ FONTES: tuple[FonteMapa, ...] = (
 class StatusDownloadMapa(StrEnum):
     BAIXADO = "baixado"
     JA_TINHA = "já tinha"
+    COPIA = "baixado da cópia do IPEA"
+    CONTINUA_COPIA = "continua a cópia do IPEA"
+    SEM_COPIA = "sem cópia"
     ERRO = "erro"
+
+
+ResultadoDownload = list[tuple[FonteMapa, StatusDownloadMapa, str | None]]
+
+
+def falhou(resultado: ResultadoDownload) -> bool:
+    """Faltou uma fonte necessária: nem o original nem a cópia vieram."""
+    return any(status is StatusDownloadMapa.ERRO for _, status, _ in resultado)
 
 
 def criar_cliente_mapas(transport: httpx.BaseTransport | None = None) -> httpx.Client:
@@ -130,23 +184,85 @@ def _em_dia(destino: Path, fonte: FonteMapa, agora: datetime) -> bool:
     return agora - modificado < timedelta(days=fonte.renovar_dias)
 
 
-def _baixar(cliente: httpx.Client, fonte: FonteMapa, destino: Path) -> str | None:
-    """Baixa para `.tmp` e troca no fim; devolve a mensagem de erro, ou `None`."""
+@dataclass(frozen=True)
+class _Falha:
+    mensagem: str
+    # O servidor não conectou ou não respondeu a tempo (um 404 não conta).
+    servidor_fora: bool
+
+
+def _mensagem(erro: Exception) -> str:
+    # O Windows quebra a mensagem do erro de conexão em várias linhas: vira uma só.
+    return " ".join(str(erro).split()) or erro.__class__.__name__
+
+
+def _baixar(cliente: httpx.Client, url: str, destino: Path) -> _Falha | None:
+    """Baixa para `.tmp` e troca no fim; devolve a falha, ou `None`."""
     temporario = destino.with_name(destino.name + ".tmp")
     try:
-        with cliente.stream("GET", fonte.url) as resposta:
+        with cliente.stream("GET", url) as resposta:
             if resposta.status_code != 200:
-                return f"o servidor respondeu {resposta.status_code}"
+                return _Falha(f"o servidor respondeu {resposta.status_code}", False)
             destino.parent.mkdir(parents=True, exist_ok=True)
             with temporario.open("wb") as arquivo:
                 for pedaco in resposta.iter_bytes():
                     arquivo.write(pedaco)
         temporario.replace(destino)
         return None
+    except (httpx.ConnectError, httpx.TimeoutException) as erro:
+        return _Falha(_mensagem(erro), True)
     except (httpx.HTTPError, OSError) as erro:
-        return str(erro) or erro.__class__.__name__
+        return _Falha(_mensagem(erro), False)
     finally:
         temporario.unlink(missing_ok=True)
+
+
+class _Rodada:
+    """Os downloads de uma rodada: a pausa entre eles e os servidores que não responderam."""
+
+    def __init__(
+        self, cliente: httpx.Client, pausa_s: float, dormir: Callable[[float], None]
+    ) -> None:
+        self.cliente, self.pausa_s, self.dormir = cliente, pausa_s, dormir
+        self.tentou = False
+        self.fora: set[str] = set()
+
+    def baixar(self, url: str, destino: Path) -> _Falha | None:
+        servidor = httpx.URL(url).host
+        if servidor in self.fora:
+            return _Falha(f"{servidor} não respondeu antes, nesta rodada", True)
+        if self.tentou:
+            self.dormir(self.pausa_s)
+        self.tentou = True
+        falha = _baixar(self.cliente, url, destino)
+        if falha and falha.servidor_fora:
+            self.fora.add(servidor)
+        return falha
+
+
+def _sem_original(
+    rodada: _Rodada, fonte: FonteMapa, pasta: Path, falha: _Falha
+) -> tuple[StatusDownloadMapa, str]:
+    if fonte.reserva is None:
+        if fonte.sem_copia is not None:
+            return StatusDownloadMapa.SEM_COPIA, fonte.sem_copia
+        return StatusDownloadMapa.ERRO, falha.mensagem
+    copia = pasta / fonte.reserva.arquivo
+    motivo = f"IBGE: {falha.mensagem}"
+    if copia.exists():
+        return StatusDownloadMapa.CONTINUA_COPIA, f"{motivo}. Cópia: {fonte.reserva.arquivo}"
+    falha_copia = rodada.baixar(fonte.reserva.url, copia)
+    if falha_copia:
+        return StatusDownloadMapa.ERRO, f"{motivo}. Cópia do IPEA: {falha_copia.mensagem}"
+    return StatusDownloadMapa.COPIA, f"{motivo}. Cópia: {fonte.reserva.arquivo}"
+
+
+def _apagar_copias_sem_uso(pasta: Path, fontes: Sequence[FonteMapa]) -> None:
+    """Apaga a cópia cujos originais estão todos na pasta: ela não serve mais."""
+    for copia in {f.reserva.arquivo for f in fontes if f.reserva}:
+        originais = [f for f in fontes if f.reserva and f.reserva.arquivo == copia]
+        if all((pasta / f.arquivo).exists() for f in originais):
+            (pasta / copia).unlink(missing_ok=True)
 
 
 def baixar_fontes(
@@ -156,18 +272,22 @@ def baixar_fontes(
     fontes: Sequence[FonteMapa] = FONTES,
     pausa_s: float = 5,
     dormir: Callable[[float], None] = time.sleep,
-) -> list[tuple[FonteMapa, StatusDownloadMapa, str | None]]:
-    resultado: list[tuple[FonteMapa, StatusDownloadMapa, str | None]] = []
-    tentou = False
+) -> ResultadoDownload:
+    """Baixa o que falta ou venceu. O terceiro item é a mensagem (erro, cópia ou o que falta)."""
+    resultado: ResultadoDownload = []
+    rodada = _Rodada(cliente, pausa_s, dormir)
     for fonte in fontes:
         destino = pasta / fonte.arquivo
         if _em_dia(destino, fonte, agora):
             resultado.append((fonte, StatusDownloadMapa.JA_TINHA, None))
             continue
-        if tentou:
-            dormir(pausa_s)
-        tentou = True
-        erro = _baixar(cliente, fonte, destino)
-        status = StatusDownloadMapa.ERRO if erro else StatusDownloadMapa.BAIXADO
-        resultado.append((fonte, status, erro))
+        falha = rodada.baixar(fonte.url, destino)
+        if falha is None:
+            resultado.append((fonte, StatusDownloadMapa.BAIXADO, None))
+        elif destino.exists():
+            # Fonte que renova (OSM): o arquivo vencido continua valendo.
+            resultado.append((fonte, StatusDownloadMapa.ERRO, falha.mensagem))
+        else:
+            resultado.append((fonte, *_sem_original(rodada, fonte, pasta, falha)))
+    _apagar_copias_sem_uso(pasta, fontes)
     return resultado

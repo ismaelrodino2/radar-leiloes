@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
+from radar.adapters.mapas.carga import PREFIXO_IPEA
 from radar.core.geocodificacao import Candidato, chave_cidade
 from radar.core.localizacao import Ponto, SinaisCidade, SinaisLocalizacao
 from radar.core.municipios import UFS
@@ -21,6 +22,14 @@ _CENTESIMO = Decimal("0.01")
 
 def fontes_carregadas(conexao: Connection) -> set[str]:
     return set(conexao.execute(text("SELECT nome FROM mapas.fontes")).scalars())
+
+
+def enderecos_da_reserva(conexao: Connection) -> bool:
+    """Os endereços carregados vieram da cópia do IPEA (precisão reduzida)?"""
+    arquivo = conexao.execute(
+        text("SELECT arquivo FROM mapas.fontes WHERE nome = 'enderecos'")
+    ).scalar()
+    return arquivo is not None and str(arquivo).startswith(PREFIXO_IPEA)
 
 
 def versao_mapas(conexao: Connection) -> str | None:

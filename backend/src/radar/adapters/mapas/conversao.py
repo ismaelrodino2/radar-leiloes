@@ -56,6 +56,19 @@ CONVERSOES: tuple[Conversao, ...] = (
             "FROM RS_setores_CD2022",
         ),
     ),
+    # Cópia do IPEA (geobr): códigos como número real, que a carga devolve a texto.
+    Conversao(
+        "setores_ipea",
+        "43census_tract_2022.gpkg",
+        "convertidos/setores_ipea.csv",
+        (
+            "-dialect",
+            "OGRSQL",
+            "-sql",
+            "SELECT code_tract AS codigo, code_muni AS municipio, situacao "
+            'FROM "43census_tract_2022"',
+        ),
+    ),
     Conversao("favelas", "poligonos_FCUs_shp.zip", "convertidos/favelas.csv", _RECORTE),
     Conversao(
         "favelas_nao_setorizadas",

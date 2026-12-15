@@ -103,7 +103,8 @@ USO_OCASIONAL_MINIMO_PCT = Decimal("20")
 RENDA_CIDADE_MINIMA = Decimal("1.2")
 
 ATRIBUICAO_MAPAS = (
-    "Mapas: © colaboradores do OpenStreetMap (ODbL); IBGE, Censo 2022; IPH/UFRGS (CC BY 4.0)."
+    "Mapas: © colaboradores do OpenStreetMap (ODbL); IBGE, Censo 2022; IPH/UFRGS (CC BY 4.0); "
+    "cópias do IPEA (geobr, censobr, padronizacao_cnefe) quando o IBGE não responde."
 )
 
 # Os cortes e os pontos padrão ainda não passaram pela calibração com lugares de referência
@@ -186,6 +187,9 @@ class Medicao:
     precisao: PrecisaoEndereco
     ponto: Ponto | None
     sinais: SinaisLocalizacao | None
+    # O endereço foi achado na cópia do IPEA, que guarda pontos de quadra e de setor pequeno
+    # (precisão reduzida), e não no CNEFE do IBGE.
+    enderecos_reserva: bool = False
 
 
 @dataclass(frozen=True)
@@ -212,6 +216,7 @@ class AvaliacaoLocalizacao:
     # A nota se cada sinal que falta caísse na pior faixa dele (nunca acima da nota). Diz se uma
     # nota parcial acima do limite ainda pode ficar fraca. `None` = igual à nota.
     pior_nota: int | None = None
+    enderecos_reserva: bool = False
 
 
 TEXTO_PRECISAO: Mapping[PrecisaoEndereco, str] = MappingProxyType(
@@ -222,6 +227,17 @@ TEXTO_PRECISAO: Mapping[PrecisaoEndereco, str] = MappingProxyType(
         PrecisaoEndereco.NAO_ACHADO: "Não verificado: endereço não achado no mapa.",
     }
 )
+TEXTO_ENDERECOS_IPEA = (
+    "Endereços da cópia do IPEA (precisão reduzida): o ponto pode ser o da quadra, não o do número."
+)
+
+
+def texto_precisao(avaliacao: AvaliacaoLocalizacao) -> str:
+    """Como o endereço foi achado, com o aviso quando ele veio da cópia do IPEA."""
+    texto = TEXTO_PRECISAO[avaliacao.precisao]
+    if avaliacao.enderecos_reserva and avaliacao.precisao is not PrecisaoEndereco.NAO_ACHADO:
+        return f"{texto} {TEXTO_ENDERECOS_IPEA}"
+    return texto
 
 
 def _decimal_curto(valor: Decimal) -> str:
@@ -336,7 +352,9 @@ def avaliar_localizacao(
     """Nota = soma dos pontos das faixas. Sem endereço achado, não há nota."""
     parametros = parametros or ParametrosLocalizacao()
     if medicao.precisao is PrecisaoEndereco.NAO_ACHADO or medicao.sinais is None:
-        return AvaliacaoLocalizacao(medicao.precisao, None, (), False, False)
+        return AvaliacaoLocalizacao(
+            medicao.precisao, None, (), False, False, enderecos_reserva=medicao.enderecos_reserva
+        )
     parcelas: list[Parcela] = []
     for sinal, resultado in _faixas(medicao.sinais):
         if resultado is None:
@@ -357,6 +375,7 @@ def avaliar_localizacao(
         bool(faltam),
         nota <= parametros.limite,
         pior_nota,
+        medicao.enderecos_reserva,
     )
 
 
