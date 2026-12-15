@@ -86,22 +86,25 @@ test("Radar sem servidor avisa que ele está fora do ar", async ({ contexto, idE
   await expect(aba.getByText("servidor do radar fora do ar").first()).toBeVisible()
 })
 
-// A sonda do mapa de fundo precisa de internet: só roda com RADAR_E2E_REDE=1.
+// A sonda do mapa de fundo precisa de internet: só roda com RADAR_E2E_REDE=1. Página de extensão não
+// manda Referer e o OpenStreetMap, nesse caso, devolve uma imagem de "acesso bloqueado" com HTTP 200
+// (que também carrega como <img>!). Por isso a sonda compara com o que o OSM devolve sem Referer: o
+// pedido da página, com a regra do Referer, tem de trazer outro pedaço.
 test("o mapa de fundo carrega numa página da extensão", async ({ contexto, idExtensao }) => {
   test.skip(process.env.RADAR_E2E_REDE !== "1", "precisa de internet; rode com RADAR_E2E_REDE=1")
   const aba = await contexto.newPage()
   await aba.goto(`chrome-extension://${idExtensao}/radar.html`)
-  const largura = await aba.evaluate(
-    (url) =>
-      new Promise<number>((resolver) => {
-        const imagem = new Image()
-        imagem.onload = () => resolver(imagem.naturalWidth)
-        imagem.onerror = () => resolver(0)
-        imagem.src = url
-      }),
-    urlDoTile(0, 0, 0),
-  )
-  expect(largura).toBeGreaterThan(0)
+  const url = urlDoTile(12, 1465, 2407)
+  const daPagina = await aba.evaluate(async (u) => {
+    const resposta = await fetch(u)
+    return { status: resposta.status, bytes: Array.from(new Uint8Array(await (await resposta.blob()).arrayBuffer())) }
+  }, url)
+  // Sem Referer (a API do Playwright não passa pelas regras do navegador): é o pedido que o OSM bloqueia.
+  const semReferer = await contexto.request.get(url)
+  const bloqueado = [...(await semReferer.body())]
+  expect(daPagina.status).toBe(200)
+  expect(daPagina.bytes.length).toBeGreaterThan(0)
+  expect(daPagina.bytes).not.toEqual(bloqueado)
 })
 
 // O mapa com a API e o fundo de mentira: nada de internet, nada de servidor de verdade.

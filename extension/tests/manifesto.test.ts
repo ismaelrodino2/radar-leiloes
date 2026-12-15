@@ -51,11 +51,29 @@ describe("link radar.localhost", () => {
   })
 
   it("bloqueia o pedido a radar.localhost, que não tem servidor", () => {
-    expect(regras).toHaveLength(1)
-    expect(regras[0].action).toEqual({ type: "block" })
-    expect(regras[0].condition).toEqual({
+    const bloqueio = regras.find((r: { id: number }) => r.id === 1)
+    expect(bloqueio.action).toEqual({ type: "block" })
+    expect(bloqueio.condition).toEqual({
       urlFilter: "|http://radar.localhost/",
       resourceTypes: ["main_frame"],
+    })
+  })
+
+  // Página de extensão não manda Referer, e o OpenStreetMap devolve uma imagem de "acesso bloqueado"
+  // (HTTP 200) a quem não se identifica. A regra põe o endereço do projeto como Referer, só nos
+  // pedidos dos pedaços do mapa; é a identificação que a política de uso do OSM pede.
+  it("identifica o projeto nos pedidos do mapa de fundo do OpenStreetMap", () => {
+    expect(manifesto.host_permissions).toContain("https://tile.openstreetmap.org/*")
+    const regra = regras.find((r: { id: number }) => r.id === 2)
+    expect(regra.action).toEqual({
+      type: "modifyHeaders",
+      requestHeaders: [
+        { header: "referer", operation: "set", value: "https://github.com/ismaelrodino2/radar-leiloes" },
+      ],
+    })
+    expect(regra.condition).toEqual({
+      urlFilter: "||tile.openstreetmap.org/",
+      resourceTypes: ["image", "xmlhttprequest"],
     })
   })
 })
