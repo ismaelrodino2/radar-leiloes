@@ -9,7 +9,8 @@ import type { ApiPagina, EstadoImovel, FiltroImoveis, Inicio, ItemImovel } from 
 import { Carregando, Desconto, NotaLocalizacao, Preco, SeloEstado, Sobra, mensagemDe } from "../componentes"
 import { ESTADOS_EM_ORDEM, formatarCidade, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
 import { Destaques } from "../inicio"
-import { hashDe, irPara } from "../rotas"
+import { VisaoMapa } from "../mapa/VisaoMapa"
+import { hashDe, irPara, useRota } from "../rotas"
 import { Erro } from "./Erro"
 
 type Aba = "todos" | EstadoImovel
@@ -121,6 +122,8 @@ function Observacoes({ item }: { item: ItemImovel }) {
 
 export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero }), aoAbrir = avisarWorker }: Props) {
   const inicio = useInicio(api, aoAbrir)
+  const rota = useRota()
+  const noMapa = rota.tela === "lista" && rota.ver === "mapa"
   const idTodos = useId()
   const [aba, setAba] = useState<Aba>("todos")
   const [soAcompanhados, setSoAcompanhados] = useState(false)
@@ -149,7 +152,7 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
 
   if (erro) return <Erro erro={erro} />
 
-  const comDestaques = aba === "todos" && !soAcompanhados
+  const comDestaques = aba === "todos" && !soAcompanhados && !noMapa
 
   return (
     <div className="space-y-8 p-6">
@@ -170,6 +173,15 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
             </TabsList>
           </Tabs>
           <div className="flex flex-wrap items-center gap-4">
+            <Tabs
+              value={noMapa ? "mapa" : "tabela"}
+              onValueChange={(v) => irPara(v === "mapa" ? { tela: "lista", ver: "mapa" } : { tela: "lista" })}
+            >
+              <TabsList aria-label="Visão">
+                <TabsTrigger value="tabela">Tabela</TabsTrigger>
+                <TabsTrigger value="mapa">Mapa</TabsTrigger>
+              </TabsList>
+            </Tabs>
             <BotaoEmail api={api} />
             <div className="flex items-center gap-2">
               <Switch
@@ -185,6 +197,8 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
           <Carregando />
         ) : itens.length === 0 ? (
           <p className="text-muted-foreground">Nenhum imóvel aqui.</p>
+        ) : noMapa ? (
+          <VisaoMapa itens={itens} abrir={abrir} />
         ) : (
           // Linhas compactas e mais apagadas: o destaque fica no topo; o vermelho continua só no risco.
           <div className="rounded-xl border bg-card px-2">

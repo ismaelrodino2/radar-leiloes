@@ -1,10 +1,28 @@
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ErroApi } from "../../src/api"
+import type { PropsMapaLeaflet } from "../../src/radar/mapa/MapaLeaflet"
 import { Lista } from "../../src/radar/telas/Lista"
 import { apiFalsa } from "./apiFalsa"
 import { ITEM, ITEM_FOLGA } from "./dados"
+
+// O Leaflet não roda em jsdom: o dublê mostra um botão por grupo.
+vi.mock("../../src/radar/mapa/MapaLeaflet", () => ({
+  MapaLeaflet: ({ grupos }: PropsMapaLeaflet) => (
+    <div data-testid="mapa">
+      {grupos.map((g) => (
+        <button key={g.chave}>{`grupo de ${g.itens.length}`}</button>
+      ))}
+    </div>
+  ),
+}))
+
+const NO_MAPA = { ponto: { lat: -30.0, lon: -51.2 }, precisao_ponto: "numero" as const, motivo_sem_ponto: null }
+
+afterEach(() => {
+  window.location.hash = ""
+})
 
 describe("Lista", () => {
   it("mostra a sobra em vermelho quando cabe só pela folga", async () => {
@@ -198,5 +216,57 @@ describe("Lista", () => {
     expect(aviso).not.toHaveClass("text-destructive")
     expect(screen.queryByRole("region", { name: "Os melhores agora" })).toBeNull()
     expect(aoAbrir).not.toHaveBeenCalled()
+  })
+  it("alterna para o mapa, o hash guarda a visão e a tabela volta", async () => {
+    render(<Lista api={apiFalsa({ imoveis: [{ ...ITEM, ...NO_MAPA }] })} />)
+    await screen.findByText("Vila Aurora – SP")
+    await userEvent.click(screen.getByRole("tab", { name: "Mapa" }))
+    expect(await screen.findByTestId("mapa")).toBeInTheDocument()
+    expect(window.location.hash).toBe("#/?ver=mapa")
+    expect(screen.queryByRole("table")).toBeNull()
+    await userEvent.click(screen.getByRole("tab", { name: "Tabela" }))
+    expect(await screen.findByRole("table")).toBeInTheDocument()
+    expect(screen.queryByTestId("mapa")).toBeNull()
+    expect(window.location.hash).toBe("#/")
+  })
+
+  it("abre a página já no mapa quando o hash pede", async () => {
+    window.location.hash = "#/?ver=mapa"
+    render(<Lista api={apiFalsa({ imoveis: [{ ...ITEM, ...NO_MAPA }] })} />)
+    expect(await screen.findByTestId("mapa")).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Mapa" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("os filtros da lista valem no mapa", async () => {
+    window.location.hash = "#/?ver=mapa"
+    const api = apiFalsa({ imoveis: [{ ...ITEM, ...NO_MAPA }] })
+    render(<Lista api={api} />)
+    await screen.findByTestId("mapa")
+    await userEvent.click(screen.getByRole("tab", { name: "Red flag" }))
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({ estado: "red_flag" })
+    await userEvent.click(screen.getByLabelText("só acompanhados"))
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({ estado: "red_flag", acompanhados: true })
+    expect(await screen.findByTestId("mapa")).toBeInTheDocument()
+  })
+
+  it("trocar de visão não zera os filtros", async () => {
+    render(<Lista api={apiFalsa({ imoveis: [{ ...ITEM, ...NO_MAPA }] })} />)
+    await screen.findByText("Vila Aurora – SP")
+    await userEvent.click(screen.getByRole("tab", { name: "Red flag" }))
+    await userEvent.click(screen.getByRole("tab", { name: "Mapa" }))
+    await screen.findByTestId("mapa")
+    await userEvent.click(screen.getByRole("tab", { name: "Tabela" }))
+    await screen.findByRole("table")
+    expect(screen.getByRole("tab", { name: "Red flag" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("no mapa os destaques do topo ficam escondidos", async () => {
+    const melhor = { ...ITEM, ...NO_MAPA, novidade: "novo" as const }
+    const api = apiFalsa({ imoveis: [melhor], inicio: { desde: "2026-12-14T10:00:00Z", melhores: [melhor], novidades: [] } })
+    render(<Lista api={api} />)
+    expect(await screen.findByRole("region", { name: "Os melhores agora" })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("tab", { name: "Mapa" }))
+    await screen.findByTestId("mapa")
+    expect(screen.queryByRole("region", { name: "Os melhores agora" })).toBeNull()
   })
 })

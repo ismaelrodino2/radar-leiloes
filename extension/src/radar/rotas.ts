@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react"
 
-export type Rota = { tela: "lista" } | { tela: "imovel"; numero: string } | { tela: "configuracoes" }
+export type Rota = { tela: "lista"; ver?: "mapa" } | { tela: "imovel"; numero: string } | { tela: "configuracoes" }
 
 export function lerRota(hash: string): Rota {
-  const caminho = hash.replace(/^#/, "")
+  const [caminho = "", consulta = ""] = hash.replace(/^#/, "").split("?")
   const imovel = /^\/imovel\/([^/]+)$/.exec(caminho)
   if (imovel?.[1]) {
     try {
@@ -13,13 +13,15 @@ export function lerRota(hash: string): Rota {
     }
   }
   if (caminho === "/configuracoes") return { tela: "configuracoes" }
+  // A visão do mapa fica no hash para o botão voltar do detalhe voltar ao mapa; valor desconhecido é ignorado.
+  if (new URLSearchParams(consulta).get("ver") === "mapa") return { tela: "lista", ver: "mapa" }
   return { tela: "lista" }
 }
 
 export function hashDe(rota: Rota): string {
   if (rota.tela === "imovel") return `#/imovel/${encodeURIComponent(rota.numero)}`
   if (rota.tela === "configuracoes") return "#/configuracoes"
-  return "#/"
+  return rota.ver === "mapa" ? "#/?ver=mapa" : "#/"
 }
 
 export function irPara(rota: Rota): void {
