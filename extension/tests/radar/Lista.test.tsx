@@ -128,6 +128,100 @@ describe("Lista", () => {
     expect(api.listarImoveis).toHaveBeenLastCalledWith({ estado: "red_flag", acompanhados: true })
   })
 
+  it('a aba "Quase passou" pede quase_passou=true, fica entre "Cabe no caixa" e "Não verificado" e "Todos" não manda o parâmetro', async () => {
+    const api = apiFalsa({ imoveis: [ITEM] })
+    render(<Lista api={api} />)
+    await screen.findByText("Vila Aurora – SP")
+    const nomes = screen.getAllByRole("tab").map((t) => t.textContent)
+    const quase = nomes.indexOf("Quase passou")
+    expect(quase).toBe(nomes.indexOf("Cabe no caixa") + 1)
+    expect(nomes[quase + 1]).toBe("Não verificado")
+    await userEvent.click(screen.getByRole("tab", { name: "Quase passou" }))
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({ quase_passou: true })
+    await userEvent.click(screen.getByRole("tab", { name: "Todos" }))
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({})
+  })
+
+  it('o seletor "Ordenar por" tem as quatro opções com Relevância marcada e, ao trocar, pede a ordem escolhida', async () => {
+    const api = apiFalsa({ imoveis: [ITEM] })
+    render(<Lista api={api} />)
+    await screen.findByText("Vila Aurora – SP")
+    const seletor = screen.getByLabelText("Ordenar por")
+    expect(within(seletor).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Relevância",
+      "Novos primeiro",
+      "Menor caixa necessário",
+      "Maior desconto",
+    ])
+    expect(seletor).toHaveValue("relevancia")
+    await userEvent.selectOptions(seletor, "menor_caixa")
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({ ordem: "menor_caixa" })
+    await userEvent.selectOptions(seletor, "novos")
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({ ordem: "novos" })
+    await userEvent.selectOptions(seletor, "relevancia")
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({})
+  })
+
+  it('trocar a ordem volta ao "Carregando..."', async () => {
+    const api = apiFalsa({ imoveis: [ITEM] })
+    render(<Lista api={api} />)
+    await screen.findByText("Vila Aurora – SP")
+    api.listarImoveis.mockImplementationOnce(() => new Promise(() => {}))
+    await userEvent.selectOptions(screen.getByLabelText("Ordenar por"), "maior_desconto")
+    expect(screen.getByText("Carregando...")).toBeInTheDocument()
+    expect(screen.queryByText("Vila Aurora – SP")).toBeNull()
+  })
+
+  it('a chave "só novos" pede novos=true e some ao desligar', async () => {
+    const api = apiFalsa({ imoveis: [ITEM] })
+    render(<Lista api={api} />)
+    await screen.findByText("Vila Aurora – SP")
+    await userEvent.click(screen.getByLabelText("só novos"))
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({ novos: true })
+    await userEvent.click(screen.getByLabelText("só novos"))
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({})
+  })
+
+  it('o selo "novo" aparece no imóvel com novo_na_lista e não nos outros', async () => {
+    const novo = { ...ITEM, novo_na_lista: true }
+    const velho = { ...ITEM, numero: "1000000000002", cidade: "Serra Inventada", novo_na_lista: false }
+    render(<Lista api={apiFalsa({ imoveis: [novo, velho] })} />)
+    const linhaNovo = (await screen.findByText("Vila Aurora – SP")).closest("tr") as HTMLElement
+    const linhaVelho = screen.getByText("Serra Inventada – SP").closest("tr") as HTMLElement
+    const selo = within(linhaNovo).getByText("novo")
+    expect(selo).not.toHaveClass("text-destructive")
+    expect(within(linhaVelho).queryByText("novo")).toBeNull()
+  })
+
+  it('o motivo caixa mostra "falta R$ 2.500,00 no caixa" quando o servidor manda falta_caixa', async () => {
+    const quase = {
+      ...ITEM,
+      estado: "fora_do_funil" as const,
+      motivos: ["caixa"],
+      quase_passou: true,
+      falta_caixa: "2500.00",
+    }
+    const outro = { ...ITEM, numero: "1000000000002", cidade: "Serra Inventada", motivos: ["cidade"], quase_passou: true }
+    render(<Lista api={apiFalsa({ imoveis: [quase, outro] })} />)
+    const linha = (await screen.findByText("Vila Aurora – SP")).closest("tr") as HTMLElement
+    const falta = within(linha).getByText("falta R$ 2.500,00 no caixa")
+    expect(falta).not.toHaveClass("text-destructive")
+    const linhaOutro = screen.getByText("Serra Inventada – SP").closest("tr") as HTMLElement
+    expect(within(linhaOutro).queryByText(/falta R\$/)).toBeNull()
+  })
+
+  it('lista vazia na aba "Quase passou" diz que nenhum passou em tudo menos um critério', async () => {
+    render(<Lista api={apiFalsa({ imoveis: [] })} />)
+    await userEvent.click(await screen.findByRole("tab", { name: "Quase passou" }))
+    expect(await screen.findByText("Nenhum imóvel passou em tudo menos um critério")).toBeInTheDocument()
+  })
+
+  it('lista vazia com "só novos" diz que nada é novo desde a última abertura', async () => {
+    render(<Lista api={apiFalsa({ imoveis: [] })} />)
+    await userEvent.click(await screen.findByLabelText("só novos"))
+    expect(await screen.findByText("Nada novo desde a última abertura")).toBeInTheDocument()
+  })
+
   it("ao trocar de aba some a lista anterior e aparece o carregando", async () => {
     const api = apiFalsa({ imoveis: [ITEM] })
     render(<Lista api={api} />)

@@ -1,11 +1,11 @@
-import { useEffect, useId, useRef, useState } from "react"
+import { Fragment, useEffect, useId, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { BotaoEmail } from "../BotaoEmail"
-import type { ApiPagina, EstadoImovel, FiltroImoveis, Inicio, ItemImovel } from "../api"
+import type { ApiPagina, EstadoImovel, FiltroImoveis, Inicio, ItemImovel, OrdemImoveis } from "../api"
 import { Carregando, Desconto, NotaLocalizacao, Preco, SeloEstado, Sobra, mensagemDe } from "../componentes"
 import { ESTADOS_EM_ORDEM, formatarCidade, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
 import { Destaques } from "../inicio"
@@ -13,7 +13,14 @@ import { VisaoMapa } from "../mapa/VisaoMapa"
 import { hashDe, irPara, useRota } from "../rotas"
 import { Erro } from "./Erro"
 
-type Aba = "todos" | EstadoImovel
+type Aba = "todos" | "quase_passou" | EstadoImovel
+
+const ORDENS: { valor: OrdemImoveis; rotulo: string }[] = [
+  { valor: "relevancia", rotulo: "Relevância" },
+  { valor: "novos", rotulo: "Novos primeiro" },
+  { valor: "menor_caixa", rotulo: "Menor caixa necessário" },
+  { valor: "maior_desconto", rotulo: "Maior desconto" },
+]
 
 const CABECALHO = "h-8 text-xs font-medium text-muted-foreground"
 
@@ -104,6 +111,9 @@ function Observacoes({ item }: { item: ItemImovel }) {
           {rotuloMotivo(m)}
         </Badge>
       ))}
+      {item.falta_caixa !== null && (
+        <span className="text-xs text-muted-foreground">falta {formatarReais(item.falta_caixa)} no caixa</span>
+      )}
       {item.alertas.map((a) => (
         <Badge key={a} variant="outline" className="border-destructive text-destructive">
           {rotuloMotivo(a)}
@@ -120,6 +130,13 @@ function Observacoes({ item }: { item: ItemImovel }) {
   )
 }
 
+/** Por que a lista está vazia, conforme o filtro que a esvaziou. */
+function mensagemVazia(aba: Aba, soNovos: boolean): string {
+  if (soNovos) return "Nada novo desde a última abertura"
+  if (aba === "quase_passou") return "Nenhum imóvel passou em tudo menos um critério"
+  return "Nenhum imóvel aqui."
+}
+
 export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero }), aoAbrir = avisarWorker }: Props) {
   const inicio = useInicio(api, aoAbrir)
   const rota = useRota()
@@ -127,14 +144,19 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
   const idTodos = useId()
   const [aba, setAba] = useState<Aba>("todos")
   const [soAcompanhados, setSoAcompanhados] = useState(false)
+  const [soNovos, setSoNovos] = useState(false)
+  const [ordem, setOrdem] = useState<OrdemImoveis>("relevancia")
   const [itens, setItens] = useState<ItemImovel[] | null>(null)
   const [erro, setErro] = useState<unknown>(null)
 
   useEffect(() => {
     let valendo = true
     const filtro: FiltroImoveis = {}
-    if (aba !== "todos") filtro.estado = aba
+    if (aba === "quase_passou") filtro.quase_passou = true
+    else if (aba !== "todos") filtro.estado = aba
     if (soAcompanhados) filtro.acompanhados = true
+    if (soNovos) filtro.novos = true
+    if (ordem !== "relevancia") filtro.ordem = ordem
     api.listarImoveis(filtro).then(
       (lista) => valendo && setItens(lista),
       (e: unknown) => valendo && setErro(e),
@@ -142,7 +164,7 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
     return () => {
       valendo = false
     }
-  }, [api, aba, soAcompanhados])
+  }, [api, aba, soAcompanhados, soNovos, ordem])
 
   /** Troca o filtro e volta ao "Carregando...": a lista da aba anterior não fica na tela. */
   function filtrar(mudar: () => void) {
@@ -152,7 +174,7 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
 
   if (erro) return <Erro erro={erro} />
 
-  const comDestaques = aba === "todos" && !soAcompanhados && !noMapa
+  const comDestaques = aba === "todos" && !soAcompanhados && !soNovos && !noMapa
 
   return (
     <div className="space-y-8 p-6">
@@ -166,9 +188,10 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
             <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto flex-wrap">
               <TabsTrigger value="todos">Todos</TabsTrigger>
               {ESTADOS_EM_ORDEM.map((e) => (
-                <TabsTrigger key={e} value={e}>
-                  {rotuloEstado(e)}
-                </TabsTrigger>
+                <Fragment key={e}>
+                  <TabsTrigger value={e}>{rotuloEstado(e)}</TabsTrigger>
+                  {e === "cabe_no_caixa" && <TabsTrigger value="quase_passou">Quase passou</TabsTrigger>}
+                </Fragment>
               ))}
             </TabsList>
           </Tabs>
@@ -182,6 +205,21 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
                 <TabsTrigger value="mapa">Mapa</TabsTrigger>
               </TabsList>
             </Tabs>
+            <div className="flex items-center gap-2">
+              <Label htmlFor="ordenar-por">Ordenar por</Label>
+              <select
+                id="ordenar-por"
+                value={ordem}
+                onChange={(e) => filtrar(() => setOrdem(e.target.value as OrdemImoveis))}
+                className="h-8 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                {ORDENS.map((o) => (
+                  <option key={o.valor} value={o.valor}>
+                    {o.rotulo}
+                  </option>
+                ))}
+              </select>
+            </div>
             <BotaoEmail api={api} />
             <div className="flex items-center gap-2">
               <Switch
@@ -191,12 +229,16 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
               />
               <Label htmlFor="so-acompanhados">só acompanhados</Label>
             </div>
+            <div className="flex items-center gap-2">
+              <Switch id="so-novos" checked={soNovos} onCheckedChange={(v) => filtrar(() => setSoNovos(v))} />
+              <Label htmlFor="so-novos">só novos</Label>
+            </div>
           </div>
         </div>
         {itens === null ? (
           <Carregando />
         ) : itens.length === 0 ? (
-          <p className="text-muted-foreground">Nenhum imóvel aqui.</p>
+          <p className="text-muted-foreground">{mensagemVazia(aba, soNovos)}</p>
         ) : noMapa ? (
           <VisaoMapa itens={itens} abrir={abrir} />
         ) : (
@@ -230,6 +272,11 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
                       <a className="underline" href={hashDe({ tela: "imovel", numero: item.numero })}>
                         {item.numero}
                       </a>
+                      {item.novo_na_lista && (
+                        <span className="mr-1 inline-block rounded-full bg-marca-suave px-2 text-[11px] font-bold text-marca-texto">
+                          novo
+                        </span>
+                      )}
                       {item.acompanhado && <div>acompanhado</div>}
                     </TableCell>
                     <TableCell>
