@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from radar.adapters.banco.repositorio import (
     criar_anotacao,
     evitar_lugar,
+    fotos_das_ultimas_visitas,
     gravar_configuracao,
     gravar_valor_mercado,
     ler_configuracao,
@@ -32,12 +33,15 @@ from radar.api.esquemas import (
     AnotacaoEntrada,
     ConfiguracaoEntrada,
     ConfiguracaoSaida,
+    ContagemSaida,
     DetalheImovelSaida,
     EnvioSaida,
     ImovelSaida,
+    InicioSaida,
     ItemFilaSaida,
     LugarEvitadoEntrada,
     LugarEvitadoSaida,
+    MelhorOportunidadeSaida,
     MunicipioSaida,
     PerfilEntrada,
     Saude,
@@ -52,6 +56,7 @@ from radar.api.montagem import (
     montar_configuracao,
     montar_detalhe,
     montar_item,
+    texto_decimal,
 )
 from radar.core.configuracao import Configuracao
 from radar.core.estado import EstadoImovel
@@ -62,10 +67,16 @@ from radar.core.pagina import Link
 from radar.core.regras import aplicar_perfil
 from radar.core.regras_localizacao import LugarEvitado
 from radar.core.texto import normalizar_texto
-from radar.servicos.avaliacao import avaliar_ativos, avaliar_com_estado, detalhar_imovel
+from radar.servicos.avaliacao import (
+    ImovelAvaliado,
+    avaliar_ativos,
+    avaliar_com_estado,
+    detalhar_imovel,
+)
 from radar.servicos.documentos import baixar_edital, caminho_da_matricula
 from radar.servicos.email import enviar_verificacao
 from radar.servicos.fila import montar_fila
+from radar.servicos.inicio import abrir_radar, contar_oportunidades, novidades_atuais
 from radar.servicos.verificacao import ImovelDesconhecido, VisitaRecebida, registrar_visita
 
 MENSAGEM_TOKEN = "token ausente ou inválido"
@@ -256,7 +267,10 @@ def criar_app(
     ) -> list[ImovelSaida]:
         with fabrica() as sessao:
             configuracao = _exigir_configuracao(sessao)
-            avaliados = avaliar_com_estado(sessao, configuracao, datetime.now(UTC))
+            agora = datetime.now(UTC)
+            avaliados = avaliar_com_estado(sessao, configuracao, agora)
+            novas = novidades_atuais(sessao, avaliados, agora)
+            fotos = fotos_das_ultimas_visitas(sessao)
         alvo = normalizar_texto(cidade) if cidade is not None else None
         escolhidos = [
             a
@@ -266,7 +280,52 @@ def criar_app(
             and (acompanhados is None or a.acompanhado is acompanhados)
         ]
         escolhidos.sort(key=chave_de_ordem)
-        return [montar_item(a, configuracao.regras) for a in escolhidos]
+        return [
+            montar_item(
+                a,
+                configuracao.regras,
+                novas.get(a.resultado.imovel.numero),
+                fotos.get(a.resultado.imovel.numero, ()),
+            )
+            for a in escolhidos
+        ]
+
+    @app.post("/inicio", dependencies=[exigir_token])
+    def inicio() -> InicioSaida:
+        with fabrica.begin() as sessao:
+            configuracao = _exigir_configuracao(sessao)
+            dados = abrir_radar(sessao, configuracao, datetime.now(UTC))
+        regras = configuracao.regras
+
+        def saida(itens: list[ImovelAvaliado]) -> list[ImovelSaida]:
+            return [
+                montar_item(
+                    a,
+                    regras,
+                    dados.marcas.get(a.resultado.imovel.numero),
+                    dados.fotos.get(a.resultado.imovel.numero, ()),
+                )
+                for a in itens
+            ]
+
+        return InicioSaida(
+            desde=dados.desde, melhores=saida(dados.melhores), novidades=saida(dados.novidades)
+        )
+
+    @app.get("/inicio/contagem", dependencies=[exigir_token])
+    def contagem() -> ContagemSaida:
+        with fabrica() as sessao:
+            configuracao = _exigir_configuracao(sessao)
+            novas = contar_oportunidades(sessao, configuracao, datetime.now(UTC))
+        if not novas:
+            return ContagemSaida(oportunidades_novas=0, melhor=None)
+        imovel = novas[0].resultado.imovel
+        return ContagemSaida(
+            oportunidades_novas=len(novas),
+            melhor=MelhorOportunidadeSaida(
+                cidade=imovel.cidade, uf=imovel.uf, sobra=texto_decimal(novas[0].resultado.sobra)
+            ),
+        )
 
     def detalhe_atualizado(sessao: Session, numero: str) -> DetalheImovelSaida:
         configuracao = _exigir_configuracao(sessao)
@@ -274,7 +333,8 @@ def criar_app(
         if detalhe is None:
             raise HTTPException(status_code=404, detail="imóvel desconhecido")
         local = caminho_da_matricula(sessao, dados_dir, numero)
-        return montar_detalhe(detalhe, configuracao.regras, local, confianca_minima)
+        novidade = novidades_atuais(sessao, [detalhe.avaliado], datetime.now(UTC)).get(numero)
+        return montar_detalhe(detalhe, configuracao.regras, local, confianca_minima, novidade)
 
     @app.get("/imoveis/{numero}", dependencies=[exigir_token])
     def imovel(numero: str) -> DetalheImovelSaida:
