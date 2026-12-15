@@ -148,6 +148,11 @@ def test_item_da_lista_traz_os_campos_em_texto(fabrica: FabricaSessao, tmp_path:
         "novidade": None,
         "queda_percentual": None,
         "fotos": [],
+        "ponto": None,
+        "precisao_ponto": None,
+        "motivo_sem_ponto": "nao_medido",
+        "passou_na_etapa1": True,
+        "texto_precisao": None,
     }
     assert item["link"].startswith("https://venda-imoveis.caixa.gov.br/")
 
