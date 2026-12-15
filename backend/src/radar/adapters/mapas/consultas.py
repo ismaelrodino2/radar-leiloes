@@ -11,6 +11,7 @@ from sqlalchemy import Connection, text
 
 from radar.core.geocodificacao import Candidato, chave_cidade
 from radar.core.localizacao import Ponto, SinaisCidade, SinaisLocalizacao
+from radar.core.municipios import UFS
 
 DISTANCIA_COMERCIO_M = 1000
 _PONTO = "ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)"
@@ -28,10 +29,17 @@ def versao_mapas(conexao: Connection) -> str | None:
     return None if carregada is None else str(carregada.isoformat())
 
 
-def municipio_por_nome(conexao: Connection, cidade: str) -> str | None:
+def municipio_por_nome(conexao: Connection, uf: str, cidade: str) -> str | None:
+    """Código IBGE da cidade dentro da UF: o prefixo do código é o da UF (43 = RS)."""
+    prefixo = UFS.get(uf)
+    if prefixo is None:
+        return None
     return conexao.execute(
-        text("SELECT codigo FROM mapas.municipios WHERE chave = :chave"),
-        {"chave": chave_cidade(cidade)},
+        text(
+            "SELECT codigo FROM mapas.municipios "
+            "WHERE chave = :chave AND codigo LIKE :prefixo || '%'"
+        ),
+        {"chave": chave_cidade(cidade), "prefixo": prefixo},
     ).scalar()
 
 

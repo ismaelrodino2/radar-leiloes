@@ -80,7 +80,12 @@ def _sessao(fabrica: sessionmaker[Session]) -> Iterator[Session]:
 
 
 def _identificacao(imovel: Imovel) -> dict[str, Any]:
-    return {"numero": imovel.numero, "cidade": imovel.cidade, "bairro": imovel.bairro}
+    return {
+        "numero": imovel.numero,
+        "cidade": imovel.cidade,
+        "uf": imovel.uf,
+        "bairro": imovel.bairro,
+    }
 
 
 def _achado_da_visita(achado: Achado) -> dict[str, Any]:
@@ -272,6 +277,7 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
             {
                 "quando": _horario(r.iniciada_em),
                 "origem": r.origem.value,
+                "uf": r.uf,
                 "resultado": r.resultado.value,
                 "status_http": r.status_http,
                 "entraram": r.entraram,

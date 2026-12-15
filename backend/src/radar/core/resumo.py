@@ -1,6 +1,6 @@
 """O e-mail diário: o que entra, em que ordem e com que texto. Sem SMTP nem I/O."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -40,6 +40,7 @@ class SaudeRadar:
 class ItemResumo:
     numero: str
     cidade: str
+    uf: str
     bairro: str
     preco: Decimal
     rotulo_preco: str
@@ -152,6 +153,7 @@ def _item(avaliado: ImovelAvaliado, motivo: str) -> ItemResumo:
     return ItemResumo(
         numero=imovel.numero,
         cidade=imovel.cidade,
+        uf=imovel.uf,
         bairro=imovel.bairro,
         preco=imovel.preco,
         rotulo_preco="lance mínimo" if sfi else "preço",
@@ -271,12 +273,10 @@ def red_flags_atuais(
     )
 
 
-def saude_do_radar(
-    ultima: RegistroColeta | None, ultima_ok: RegistroColeta | None, agora: datetime
-) -> SaudeRadar:
-    """A última coleta e a última que deu certo; falha ou atraso de 26 h viram alerta."""
-    if ultima is None:
-        return SaudeRadar("Ainda não houve nenhuma coleta.", alerta=False)
+def _problema_do_estado(
+    ultima: RegistroColeta, ultima_ok: RegistroColeta | None, agora: datetime
+) -> str | None:
+    """O texto do problema daquele estado, ou None quando a coleta está em dia."""
     if ultima.resultado is ResultadoColeta.FALHA:
         detalhe = f" (status {ultima.status_http})" if ultima.status_http is not None else ""
         certa = (
@@ -284,15 +284,41 @@ def saude_do_radar(
             if ultima_ok is not None
             else "nenhuma coleta deu certo ainda"
         )
-        return SaudeRadar(f"Atenção: a última coleta falhou{detalhe}; {certa}.", alerta=True)
-    quando = _horario(ultima.iniciada_em)
+        return f"a última coleta falhou{detalhe}; {certa}."
     if agora - ultima.iniciada_em > COLETA_ATRASADA:
-        return SaudeRadar(
-            f"Atenção: a última coleta que deu certo foi em {quando}, há mais de 26 horas.",
-            alerta=True,
+        quando = _horario(ultima.iniciada_em)
+        return f"a última coleta que deu certo foi em {quando}, há mais de 26 horas."
+    return None
+
+
+def saude_do_radar(
+    por_estado: Mapping[str, tuple[RegistroColeta | None, RegistroColeta | None]],
+    agora: datetime,
+) -> SaudeRadar:
+    """Por estado, a última coleta e a última que deu certo; falha ou atraso de 26 h viram alerta.
+
+    Estado sem nenhuma coleta fica de fora. Com problema, o texto só traz os estados com
+    problema, cada um com a UF na frente.
+    """
+    coletados = {uf: par for uf, par in por_estado.items() if par[0] is not None}
+    if not coletados:
+        return SaudeRadar("Ainda não houve nenhuma coleta.", alerta=False)
+    problemas: list[str] = []
+    for uf, (ultima, ultima_ok) in coletados.items():
+        assert ultima is not None
+        problema = _problema_do_estado(ultima, ultima_ok, agora)
+        if problema is not None:
+            problemas.append(f"{uf}: {problema}")
+    if problemas:
+        return SaudeRadar(f"Atenção: {' '.join(problemas)}", alerta=True)
+    partes = []
+    for uf, (ultima, _) in coletados.items():
+        assert ultima is not None
+        mudanca = (
+            "com mudança" if ultima.resultado is ResultadoColeta.NOVA_VERSAO else "sem mudança"
         )
-    mudanca = "com mudança" if ultima.resultado is ResultadoColeta.NOVA_VERSAO else "sem mudança"
-    return SaudeRadar(f"Última coleta: {quando}, {mudanca}.", alerta=False)
+        partes.append(f"{uf} {_horario(ultima.iniciada_em)}, {mudanca}")
+    return SaudeRadar(f"Última coleta: {'; '.join(partes)}.", alerta=False)
 
 
 def _plural(n: int, singular: str, plural: str) -> str:
@@ -313,7 +339,7 @@ def _assunto(resumo: ResumoDiario) -> str:
 
 def _linhas_do_item(item: ItemResumo) -> list[str]:
     linhas = [
-        f"{item.numero} · {item.cidade}, {item.bairro}",
+        f"{item.numero} · {item.cidade} – {item.uf}, {item.bairro}",
         f"{item.rotulo_preco} {formatar_reais(item.preco)} · "
         f"caixa necessário {formatar_reais(item.caixa_necessario)}",
     ]
@@ -350,7 +376,7 @@ def _html_do_item(item: ItemResumo) -> str:
     if item.localizacao:
         motivo += f"<br>{escape(item.localizacao)}"
     return (
-        f"<li><strong>{escape(item.numero)}</strong> · {escape(item.cidade)}, "
+        f"<li><strong>{escape(item.numero)}</strong> · {escape(item.cidade)} – {escape(item.uf)}, "
         f"{escape(item.bairro)}<br>{escape(item.rotulo_preco)} {formatar_reais(item.preco)} · "
         f"caixa necessário {formatar_reais(item.caixa_necessario)}{motivo}"
         f'<br><a href="{escape(item.link)}">Abrir na Caixa</a></li>'

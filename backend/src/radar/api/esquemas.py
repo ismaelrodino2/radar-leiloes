@@ -13,14 +13,16 @@ from pydantic import (
 )
 
 from radar.adapters.configuracao import (
-    ModeloCustos,
     ModeloLocalizacao,
     ModeloPreferencias,
+    _Dinheiro,
+    _Percentual,
     ate_dois_decimais,
 )
 from radar.core.achados import Fonte, ResultadoRegra
 from radar.core.anotacoes import Ocupacao
 from radar.core.estado import EstadoImovel, StatusVisita
+from radar.core.municipios import UFS
 from radar.core.regras import Perfil, Regra
 
 
@@ -79,6 +81,7 @@ class RedFlagSaida(BaseModel):
 class ImovelSaida(BaseModel):
     numero: str
     cidade: str
+    uf: str
     bairro: str
     modalidade: str
     preco: str
@@ -219,13 +222,32 @@ class LocalizacaoEntrada(ModeloLocalizacao):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
 
-class ConfiguracaoEntrada(BaseModel):
-    """Mesmas regras do TOML: os modelos de preferências e custos são os do adaptador."""
+class PreferenciasEntrada(ModeloPreferencias):
+    """As do TOML, com `estados` em códigos do IBGE (a página troca os nomes pelos códigos)."""
+
+    # Vem de volta no corpo que a página recebeu do GET; é derivado, então é ignorado.
+    ufs_disponiveis: list[str] = Field(default_factory=list, exclude=True)
+
+
+class CustosEntrada(BaseModel):
+    """Os custos do TOML, com o ITBI por município em código do IBGE -> percentual."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    preferencias: ModeloPreferencias
-    custos: ModeloCustos
+    itbi_percentual_padrao: _Percentual
+    itbi_por_municipio: dict[str, _Percentual] = Field(default_factory=dict)
+    registro_percentual: _Percentual
+    comissao_leiloeiro_percentual: _Percentual
+    manutencao_mensal: _Dinheiro
+
+
+class ConfiguracaoEntrada(BaseModel):
+    """Mesmas regras do TOML, mas as cidades chegam como códigos do IBGE."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    preferencias: PreferenciasEntrada
+    custos: CustosEntrada
     regras: RegrasEntrada
     # Sem ela (a extensão de antes do plano 12), valem os parâmetros gravados.
     localizacao: LocalizacaoEntrada | None = None
@@ -239,13 +261,22 @@ _TextoDeLugar = Annotated[
 class LugarEvitadoEntrada(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    uf: str
     cidade: _TextoDeLugar
     # null = a cidade inteira.
     bairro: _TextoDeLugar | None = None
 
+    @field_validator("uf")
+    @classmethod
+    def _uf_existe(cls, valor: str) -> str:
+        if valor not in UFS:
+            raise ValueError("UF desconhecida")
+        return valor
+
 
 class LugarEvitadoSaida(BaseModel):
     id: int
+    uf: str
     cidade: str
     bairro: str | None
     criado_em: str
@@ -291,9 +322,24 @@ class AnotacaoEntrada(BaseModel):
         return valor
 
 
+class MunicipioSaida(BaseModel):
+    codigo: str
+    nome: str
+
+
+class ItbiMunicipioSaida(BaseModel):
+    codigo: str
+    nome: str
+    uf: str
+    percentual: str
+
+
 class PreferenciasSaida(BaseModel):
     caixa_disponivel: str
-    cidades: list[str]
+    # Por UF escolhida, as cidades escolhidas; lista vazia = todas as cidades do estado.
+    estados: dict[str, list[MunicipioSaida]]
+    # As 27 UFs, em ordem alfabética (a Caixa publica um CSV por UF). Ignorado na volta.
+    ufs_disponiveis: list[str]
     preco_minimo: str
     preco_maximo: str
     desconto_minimo: str
@@ -303,7 +349,7 @@ class PreferenciasSaida(BaseModel):
 
 class CustosSaida(BaseModel):
     itbi_percentual_padrao: str
-    itbi_por_cidade: dict[str, str]
+    itbi_por_municipio: list[ItbiMunicipioSaida]
     registro_percentual: str
     comissao_leiloeiro_percentual: str
     manutencao_mensal: str

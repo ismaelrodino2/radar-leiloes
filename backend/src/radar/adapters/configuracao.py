@@ -1,4 +1,6 @@
+import re
 import tomllib
+from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Annotated, Any, Self
@@ -13,6 +15,7 @@ from pydantic import (
 )
 
 from radar.core.localizacao import PONTOS_PADRAO, Faixa, ParametrosLocalizacao
+from radar.core.municipios import UFS, Municipio, Municipios
 from radar.core.preferencias import ParametrosCusto, Preferencias
 
 MENSAGEM_CENTAVOS = "use no máximo 2 casas decimais (centavos)"
@@ -44,16 +47,90 @@ class ConfiguracaoInvalida(Exception):
     """A mensagem já vem pronta para mostrar ao usuário."""
 
 
+class ItemInvalido(ValueError):
+    """Uma cidade ou um estado que a lista do IBGE não conhece; `caminho` diz onde está."""
+
+    def __init__(self, caminho: tuple[str | int, ...], mensagem: str) -> None:
+        super().__init__(mensagem)
+        self.caminho = caminho
+
+
+_CODIGO = re.compile(r"\d{7}")
+_CHAVE_ITBI = re.compile(r"^(?P<nome>.+?)\s+-\s*(?P<uf>[A-Za-z]{2})$")
+
+
+def _resolver(municipios: Municipios, uf: str, valor: str) -> Municipio | None:
+    valor = valor.strip()
+    if _CODIGO.fullmatch(valor):
+        achado = municipios.por_codigo(valor)
+        return achado if achado is not None and achado.uf == uf else None
+    return municipios.por_nome(uf, valor)
+
+
+def resolver_estados(
+    estados: Mapping[str, Sequence[str]], municipios: Municipios
+) -> dict[str, frozenset[Municipio]]:
+    """Cada item é um código de 7 dígitos ou um nome, sempre dentro da UF em que foi escrito."""
+    if not estados:
+        raise ItemInvalido(("estados",), "escolha pelo menos um estado")
+    resolvidos: dict[str, frozenset[Municipio]] = {}
+    for uf, itens in estados.items():
+        if uf not in UFS:
+            raise ItemInvalido(("estados", uf), f"{uf}: estado desconhecido")
+        escolhidos: set[Municipio] = set()
+        for indice, valor in enumerate(itens):
+            achado = _resolver(municipios, uf, valor)
+            if achado is None:
+                raise ItemInvalido(
+                    ("estados", uf, indice), f"{valor}: não existe em {uf} na lista do IBGE"
+                )
+            escolhidos.add(achado)
+        resolvidos[uf] = frozenset(escolhidos)
+    return resolvidos
+
+
+def resolver_itbi(itbi: Mapping[str, Decimal], municipios: Municipios) -> dict[Municipio, Decimal]:
+    """A chave é "Nome - UF" ou o código do IBGE."""
+    resolvidos: dict[Municipio, Decimal] = {}
+    for chave, percentual in itbi.items():
+        texto = chave.strip()
+        achado: Municipio | None
+        if _CODIGO.fullmatch(texto):
+            achado = municipios.por_codigo(texto)
+        else:
+            partes = _CHAVE_ITBI.match(texto)
+            achado = None
+            if partes is not None:
+                achado = municipios.por_nome(partes["uf"].upper(), partes["nome"])
+        if achado is None:
+            raise ItemInvalido(
+                ("itbi_por_cidade", chave),
+                f'{chave}: não existe na lista do IBGE (escreva "Nome - UF" ou o código)',
+            )
+        resolvidos[achado] = percentual
+    return resolvidos
+
+
 class ModeloPreferencias(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     caixa_disponivel: _Dinheiro
-    cidades: list[str]
+    estados: dict[str, list[str]]
     preco_minimo: _Dinheiro
     preco_maximo: _Dinheiro
     desconto_minimo: _Percentual
     financiar: bool
     percentual_financiado: _Percentual
+
+    @model_validator(mode="before")
+    @classmethod
+    def _formato_antigo(cls, dados: Any) -> Any:
+        if isinstance(dados, dict) and "cidades" in dados:
+            raise ValueError(
+                "o campo cidades mudou: use a tabela [preferencias.estados], com uma lista "
+                'de cidades por UF (ex.: RS = ["Porto Alegre"])'
+            )
+        return dados
 
     @model_validator(mode="after")
     def _faixa_de_preco(self) -> Self:
@@ -126,7 +203,9 @@ def carregar_localizacao(caminho: Path) -> ParametrosLocalizacao | None:
         raise ConfiguracaoInvalida(_mensagem(caminho, "localizacao", e)) from e
 
 
-def carregar_configuracao(caminho: Path) -> tuple[Preferencias, ParametrosCusto]:
+def carregar_configuracao(
+    caminho: Path, municipios: Municipios
+) -> tuple[Preferencias, ParametrosCusto]:
     dados = _ler_toml(caminho)
     try:
         prefs = ModeloPreferencias.model_validate(_tabela(dados, "preferencias"))
@@ -137,10 +216,18 @@ def carregar_configuracao(caminho: Path) -> tuple[Preferencias, ParametrosCusto]
     except ValidationError as e:
         raise ConfiguracaoInvalida(_mensagem(caminho, "custos", e)) from e
 
+    try:
+        estados = resolver_estados(prefs.estados, municipios)
+        itbi = resolver_itbi(cust.itbi_por_cidade, municipios)
+    except ItemInvalido as e:
+        tabela = "preferencias" if e.caminho[0] == "estados" else "custos"
+        campo = ".".join([tabela, *(str(parte) for parte in e.caminho)])
+        raise ConfiguracaoInvalida(f"{caminho}: configuração inválida\n  - {campo}: {e}") from e
+
     return (
         Preferencias(
             caixa_disponivel=prefs.caixa_disponivel,
-            cidades=frozenset(prefs.cidades),
+            estados=estados,
             preco_minimo=prefs.preco_minimo,
             preco_maximo=prefs.preco_maximo,
             desconto_minimo=prefs.desconto_minimo,
@@ -149,7 +236,7 @@ def carregar_configuracao(caminho: Path) -> tuple[Preferencias, ParametrosCusto]
         ),
         ParametrosCusto(
             itbi_percentual_padrao=cust.itbi_percentual_padrao,
-            itbi_por_cidade=dict(cust.itbi_por_cidade),
+            itbi_por_municipio=itbi,
             registro_percentual=cust.registro_percentual,
             comissao_leiloeiro_percentual=cust.comissao_leiloeiro_percentual,
             manutencao_mensal=cust.manutencao_mensal,

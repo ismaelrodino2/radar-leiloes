@@ -395,7 +395,7 @@ def test_nao_baixa_matricula_de_lugar_evitado(
     evitado = _linha(NUMERO_3).replace("SÃO JOÃO", "BAIRRO EVITADO")
     _preparar(fabrica, tmp_path, [LINHA_OK, evitado])
     with fabrica.begin() as s:
-        evitar_lugar(s, "Porto Alegre", "Bairro Evitado", AGORA)
+        evitar_lugar(s, "RS", "Porto Alegre", "Bairro Evitado", AGORA)
     cliente = _cliente_por_url({url_matricula("RS", NUMERO_1): httpx.Response(200, content=PDF)})
     r = baixar_matriculas_pendentes(fabrica, cliente, tmp_path, AGORA, dormir=lambda s: None)
     assert (r.baixados, r.pendentes) == (1, 0)

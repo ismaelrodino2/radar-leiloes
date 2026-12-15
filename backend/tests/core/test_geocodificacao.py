@@ -65,9 +65,19 @@ def test_cidade_com_apostrofo_casa() -> None:
     assert chave_cidade("SANTANA DO LIVRAMENTO") == chave_cidade("Sant'Ana do Livramento - RS")
 
 
+def test_cidade_com_apostrofo_e_espaco_casa() -> None:
+    assert chave_cidade("SANT' ANA DO EXEMPLO") == chave_cidade("Sant'Ana do Exemplo")
+    assert chave_cidade("SANT’ ANA DO EXEMPLO") == "santana do exemplo"
+
+
 def test_cidade_com_hifen_e_acento() -> None:
     assert chave_cidade("XANGRI-LA") == chave_cidade("Xangri-lá")
     assert chave_cidade("NAO-ME-TOQUE") == chave_cidade("Não-Me-Toque")
+
+
+def test_chave_cidade_qualquer_uf() -> None:
+    assert chave_cidade("Vila Aurora - SP") == chave_cidade("Vila Aurora - RS") == "vila aurora"
+    assert chave_cidade("Xangri-lá") == "xangri la"
 
 
 def test_distancia_de_um_milesimo_de_grau() -> None:

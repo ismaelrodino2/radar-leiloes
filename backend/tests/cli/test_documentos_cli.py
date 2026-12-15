@@ -9,7 +9,7 @@ from rich.console import Console
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import gravar_documento
-from radar.adapters.download_caixa import URL_CSV_RS, criar_cliente
+from radar.adapters.download_caixa import criar_cliente, url_csv
 from radar.cli.main import ROTULO_INFORMATIVO, _imprimir_resumo_matriculas, app
 from radar.core.achados import Informativo
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento, url_matricula
@@ -104,7 +104,7 @@ def test_coletar_sem_arquivo_baixa_as_matriculas(
     _mock(
         monkeypatch,
         {
-            URL_CSV_RS: httpx.Response(200, content=montar_csv(LINHA_OK)),
+            url_csv("RS"): httpx.Response(200, content=montar_csv(LINHA_OK)),
             url_matricula("RS", NUMERO): httpx.Response(200, content=PDF),
         },
     )

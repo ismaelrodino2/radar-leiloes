@@ -3,10 +3,11 @@ import { ErroApi } from "../../api"
 import { Button } from "@/components/ui/button"
 import type { ApiPagina, LugarEvitado } from "../api"
 import { mensagemDe, Secao } from "../componentes"
-import { formatarDia } from "../formato"
+import { formatarCidade, formatarDia } from "../formato"
 
 function nome(lugar: LugarEvitado): string {
-  return lugar.bairro === null ? `${lugar.cidade} (cidade inteira)` : `${lugar.cidade}, bairro ${lugar.bairro}`
+  const cidade = formatarCidade(lugar.cidade, lugar.uf)
+  return lugar.bairro === null ? `${cidade} (cidade inteira)` : `${cidade}, bairro ${lugar.bairro}`
 }
 
 /** A lista "nunca mais": fica só no banco; aqui só se vê e se remove. */

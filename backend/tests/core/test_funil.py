@@ -15,7 +15,17 @@ from radar.core.localizacao import (
 )
 from radar.core.regras import Perfil, Regra, aplicar_perfil
 from radar.core.regras_localizacao import DadosLocalizacao, LugarEvitado
-from tests.fabricas import MEDICAO_FRACA, custos, imovel, preferencias, regras
+from tests.fabricas import (
+    CANOAS,
+    MEDICAO_FRACA,
+    PORTO_ALEGRE,
+    SAO_LEOPOLDO,
+    custos,
+    imovel,
+    preferencias,
+    regras,
+)
+from tests.municipios_exemplo import MUNICIPIOS_EXEMPLO
 
 
 def _um(i: Imovel, **prefs: Any) -> ResultadoEtapa1:
@@ -33,12 +43,34 @@ def test_cidade_fora_da_lista() -> None:
 
 
 def test_cidade_casa_sem_caixa_acento_ou_espacos() -> None:
-    assert _um(imovel(), cidades=frozenset({" porto alegre "})).passou
-    assert _um(imovel(cidade="SÃO LEOPOLDO"), cidades=frozenset({"Sao Leopoldo"})).passou
+    assert _um(imovel(), estados={"RS": frozenset({PORTO_ALEGRE})}).passou
+    assert _um(imovel(cidade="SÃO LEOPOLDO"), estados={"RS": frozenset({SAO_LEOPOLDO})}).passou
 
 
 def test_lista_de_cidades_vazia_aceita_todas() -> None:
-    assert _um(imovel(cidade="CANOAS"), cidades=frozenset()).passou
+    assert _um(imovel(cidade="CANOAS"), estados={"RS": frozenset()}).passou
+
+
+def test_estado_fora_da_lista() -> None:
+    r = _um(imovel(uf="MG", cidade="SAO TESTE"), estados={"RS": frozenset()})
+    assert MotivoReprovacao.ESTADO in r.motivos
+    assert MotivoReprovacao.CIDADE not in r.motivos
+
+
+def test_estado_sem_cidades_aceita_todas() -> None:
+    r = _um(imovel(uf="SP", cidade="QUALQUER"), estados={"SP": frozenset()})
+    assert r.passou
+
+
+def test_mesmo_nome_outro_estado() -> None:
+    vila_rs = MUNICIPIOS_EXEMPLO.por_codigo("4399001")
+    serra_sp = MUNICIPIOS_EXEMPLO.por_codigo("3599002")
+    r = _um(
+        imovel(uf="SP", cidade="VILA AURORA"),
+        estados={"RS": frozenset({vila_rs}), "SP": frozenset({serra_sp})},
+    )
+    assert MotivoReprovacao.CIDADE in r.motivos
+    assert MotivoReprovacao.ESTADO not in r.motivos
 
 
 def test_limites_de_preco_incluidos() -> None:
@@ -144,7 +176,7 @@ def test_motivos_antigos_vem_antes_das_regras() -> None:
 
 
 def test_so_pela_folga_fica_falso_em_quem_foi_reprovado_por_outro_motivo() -> None:
-    prefs = preferencias(caixa_disponivel=Decimal("56000"), cidades=frozenset({"CANOAS"}))
+    prefs = preferencias(caixa_disponivel=Decimal("56000"), estados={"RS": frozenset({CANOAS})})
     r = aplicar_etapa1([imovel()], prefs, custos(), aplicar_perfil(Perfil.AGRESSIVO))[0]
     assert r.motivos == (MotivoReprovacao.CIDADE,)
     assert not r.so_pela_folga
@@ -228,7 +260,7 @@ def _dados(
 
 
 def test_lugar_evitado_ligado_reprova() -> None:
-    dados = _dados(lugares=[LugarEvitado(1, "Porto Alegre", None, _QUANDO)])
+    dados = _dados(lugares=[LugarEvitado(1, "RS", "Porto Alegre", None, _QUANDO)])
     [r] = aplicar_etapa1(
         [imovel()], preferencias(), custos(), aplicar_perfil(Perfil.AGRESSIVO), localizacao=dados
     )
@@ -236,7 +268,7 @@ def test_lugar_evitado_ligado_reprova() -> None:
 
 
 def test_lugar_evitado_desligado_vira_alerta() -> None:
-    dados = _dados(lugares=[LugarEvitado(1, "Porto Alegre", "Centro", _QUANDO)])
+    dados = _dados(lugares=[LugarEvitado(1, "RS", "Porto Alegre", "Centro", _QUANDO)])
     regras_ = replace(aplicar_perfil(Perfil.AGRESSIVO), ligadas=frozenset())
     [r] = aplicar_etapa1([imovel()], preferencias(), custos(), regras_, localizacao=dados)
     assert r.passou and alertas(r, regras_.ligadas) == (Regra.LUGAR_EVITADO,)

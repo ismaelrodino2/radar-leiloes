@@ -24,6 +24,7 @@ from radar.adapters.banco.repositorio import (
     pedir_reverificacao,
     remover_lugar_evitado,
 )
+from radar.adapters.configuracao import ItemInvalido
 from radar.adapters.download_caixa import criar_cliente
 from radar.api.esquemas import (
     AchadoSaida,
@@ -37,6 +38,7 @@ from radar.api.esquemas import (
     ItemFilaSaida,
     LugarEvitadoEntrada,
     LugarEvitadoSaida,
+    MunicipioSaida,
     PerfilEntrada,
     Saude,
     SimulacaoSaida,
@@ -54,6 +56,7 @@ from radar.api.montagem import (
 from radar.core.configuracao import Configuracao
 from radar.core.estado import EstadoImovel
 from radar.core.localizacao import ParametrosLocalizacao
+from radar.core.municipios import UFS, Municipios
 from radar.core.notificacao import Notificador
 from radar.core.pagina import Link
 from radar.core.regras import aplicar_perfil
@@ -143,6 +146,21 @@ def _erro_de_validacao(_: Request, erro: RequestValidationError) -> JSONResponse
     return JSONResponse(status_code=422, content={"detail": detalhes})
 
 
+def _item_invalido(_: Request, erro: ItemInvalido) -> JSONResponse:
+    """422 no campo do item: `("estados", "MG", 0)` vira `preferencias.estados.MG.0` e a chave do
+    ITBI vira `custos.itbi_por_municipio.<código>`."""
+    primeiro, *resto = erro.caminho
+    mensagem = str(erro)
+    if primeiro == "estados":
+        campo = ".".join(["preferencias", "estados", *(str(p) for p in resto)])
+    else:
+        campo = ".".join(["custos", "itbi_por_municipio", *(str(p) for p in resto)])
+        mensagem = f"{resto[0]}: código não existe na lista do IBGE"
+    return JSONResponse(
+        status_code=422, content={"detail": [{"campo": campo, "mensagem": mensagem}]}
+    )
+
+
 def _exigir_token(token: str) -> Callable[..., None]:
     esperado = token.encode("utf-8")
 
@@ -171,6 +189,7 @@ def _localizacao_gravada(sessao: Session) -> ParametrosLocalizacao:
 def _lugar(lugar: LugarEvitado, novo: bool = False) -> LugarEvitadoSaida:
     return LugarEvitadoSaida(
         id=lugar.id,
+        uf=lugar.uf,
         cidade=lugar.cidade,
         bairro=lugar.bairro,
         criado_em=lugar.criado_em.isoformat(),
@@ -192,12 +211,14 @@ def criar_app(
     dados_dir: Path,
     notificador: Notificador,
     link_radar: str | None,
+    municipios: Municipios,
     confianca_minima: Decimal = Decimal("0.7"),
 ) -> FastAPI:
     """App local da extensão. Sem CORS de propósito: páginas comuns não leem as respostas.
 
     `dados_dir` é a pasta onde os editais baixados em segundo plano são guardados;
     `notificador` e `link_radar` servem ao e-mail sob demanda (sem link: `None`);
+    `municipios` é a lista do IBGE (valida os códigos das cidades e sugere as da UF);
     `confianca_minima` é o limiar abaixo do qual a leitura por IA tem confiança baixa.
     """
     if not token:
@@ -205,6 +226,7 @@ def criar_app(
     app = FastAPI(title="radar-leiloes", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.fabrica = fabrica
     app.add_exception_handler(RequestValidationError, _erro_de_validacao)  # type: ignore[arg-type]
+    app.add_exception_handler(ItemInvalido, _item_invalido)  # type: ignore[arg-type]
     exigir_token = Depends(_exigir_token(token))
 
     def baixar_edital_em_segundo_plano(numero: str, codigo: str) -> None:
@@ -306,9 +328,15 @@ def criar_app(
     @app.put("/configuracao", dependencies=[exigir_token])
     def gravar(corpo: ConfiguracaoEntrada) -> ConfiguracaoSaida:
         with fabrica.begin() as sessao:
-            nova = configuracao_de(corpo, _localizacao_gravada(sessao))
+            nova = configuracao_de(corpo, _localizacao_gravada(sessao), municipios)
             gravar_configuracao(sessao, nova, datetime.now(UTC))
         return montar_configuracao(nova)
+
+    @app.get("/municipios/{uf}", dependencies=[exigir_token])
+    def municipios_do_estado(uf: str) -> list[MunicipioSaida]:
+        if uf not in UFS:
+            raise HTTPException(status_code=404, detail="estado desconhecido")
+        return [MunicipioSaida(codigo=m.codigo, nome=m.nome) for m in municipios.do_estado(uf)]
 
     @app.post("/configuracao/perfil", dependencies=[exigir_token])
     def perfil(corpo: PerfilEntrada) -> ConfiguracaoSaida:
@@ -323,7 +351,9 @@ def criar_app(
     def simular(corpo: ConfiguracaoEntrada) -> SimulacaoSaida:
         # Só lê: avalia os imóveis ativos com a configuração enviada e não grava nada.
         with fabrica() as sessao:
-            avaliacao = avaliar_ativos(sessao, configuracao_de(corpo, _localizacao_gravada(sessao)))
+            avaliacao = avaliar_ativos(
+                sessao, configuracao_de(corpo, _localizacao_gravada(sessao), municipios)
+            )
         if avaliacao is None:
             return SimulacaoSaida(passam=0, total=0)
         passam = sum(1 for r in avaliacao.resultados if r.passou)
@@ -338,7 +368,9 @@ def criar_app(
     def evitar(corpo: LugarEvitadoEntrada) -> LugarEvitadoSaida:
         # "nunca mais este bairro/esta cidade": o mesmo lugar duas vezes devolve o que já existe.
         with fabrica.begin() as sessao:
-            lugar, novo = evitar_lugar(sessao, corpo.cidade, corpo.bairro, datetime.now(UTC))
+            lugar, novo = evitar_lugar(
+                sessao, corpo.uf, corpo.cidade, corpo.bairro, datetime.now(UTC)
+            )
             return _lugar(lugar, novo)
 
     @app.delete("/lugares-evitados/{id_}", dependencies=[exigir_token], status_code=204)

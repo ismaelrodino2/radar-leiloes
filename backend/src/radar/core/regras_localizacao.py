@@ -28,9 +28,10 @@ _PRECISAS = frozenset({PrecisaoEndereco.NUMERO, PrecisaoEndereco.NUMERO_VIZINHO}
 
 @dataclass(frozen=True)
 class LugarEvitado:
-    """Cidade (bairro `None`) ou bairro de uma cidade que o usuário marcou "nunca"."""
+    """Cidade (bairro `None`) ou bairro de uma cidade de uma UF que o usuário marcou "nunca"."""
 
     id: int
+    uf: str
     cidade: str
     bairro: str | None
     criado_em: datetime
@@ -49,7 +50,9 @@ def lugar_evitado_do_imovel(imovel: Imovel, lugares: Sequence[LugarEvitado]) -> 
     """O lugar da lista que pega o imóvel; a cidade inteira vence o bairro."""
     cidade = chave_cidade(imovel.cidade)
     bairro = chave_cidade(imovel.bairro)
-    da_cidade = [lugar for lugar in lugares if chave_cidade(lugar.cidade) == cidade]
+    da_cidade = [
+        lugar for lugar in lugares if lugar.uf == imovel.uf and chave_cidade(lugar.cidade) == cidade
+    ]
     for lugar in da_cidade:
         if lugar.bairro is None:
             return lugar

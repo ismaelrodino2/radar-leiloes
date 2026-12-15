@@ -13,8 +13,8 @@ from radar.adapters.banco.repositorio import (
     quedas_de_preco,
     registrar_envio,
     sairam_desde,
+    ultima_coleta,
     ultima_coleta_ok,
-    ultimas_coletas,
     ultimas_visitas,
     ultimo_envio_ok,
 )
@@ -80,8 +80,11 @@ def _um_por_numero[T](itens: Iterable[T], numero: Callable[[T], str]) -> list[T]
 
 
 def _saude(sessao: Session, agora: datetime) -> SaudeRadar:
+    """A saúde de cada estado escolhido; sem configuração, não há estado para olhar."""
+    configuracao = ler_configuracao(sessao)
+    ufs = sorted(configuracao.preferencias.estados) if configuracao is not None else []
     return saude_do_radar(
-        next(iter(ultimas_coletas(sessao, 1)), None), ultima_coleta_ok(sessao), agora
+        {uf: (ultima_coleta(sessao, uf), ultima_coleta_ok(sessao, uf)) for uf in ufs}, agora
     )
 
 

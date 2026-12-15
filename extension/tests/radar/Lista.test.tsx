@@ -13,7 +13,7 @@ describe("Lista", () => {
 
   it("mostra preço, caixa, sobra, desconto com o aviso e o estado", async () => {
     render(<Lista api={apiFalsa({ imoveis: [ITEM] })} />)
-    const linha = (await screen.findByText("PORTO ALEGRE")).closest("tr") as HTMLElement
+    const linha = (await screen.findByText("Vila Aurora – SP")).closest("tr") as HTMLElement
     const l = within(linha)
     expect(l.getByText(/150\.000,00/)).toBeInTheDocument()
     expect(l.getByText(/60\.300,00/)).toBeInTheDocument()
@@ -28,7 +28,7 @@ describe("Lista", () => {
     const fraco = { ...ITEM, nota_localizacao: -3, localizacao_fraca: true, nota_provisoria: true }
     render(<Lista api={apiFalsa({ imoveis: [fraco] })} />)
     expect(await screen.findByRole("columnheader", { name: "Localização" })).toBeInTheDocument()
-    const linha = within(screen.getByText("PORTO ALEGRE").closest("tr") as HTMLElement)
+    const linha = within(screen.getByText("Vila Aurora – SP").closest("tr") as HTMLElement)
     expect(linha.getByText("\u22123")).toHaveClass("text-destructive")
     expect(linha.getByText("provisória")).toBeInTheDocument()
   })
@@ -59,7 +59,7 @@ describe("Lista", () => {
       desconto_real: "25.00",
     }
     render(<Lista api={apiFalsa({ imoveis: [item] })} />)
-    const linha = (await screen.findByText("PORTO ALEGRE")).closest("tr") as HTMLElement
+    const linha = (await screen.findByText("Vila Aurora – SP")).closest("tr") as HTMLElement
     const l = within(linha)
     expect(l.getByText("Red flag")).toHaveClass("text-destructive")
     expect(l.getByText("caixa")).toBeInTheDocument()
@@ -77,7 +77,7 @@ describe("Lista", () => {
       red_flags: [{ regra: "ocupado" as const, fonte: "anotação sua", nota: "anotação de 12/12/2026" }],
     }
     render(<Lista api={apiFalsa({ imoveis: [item] })} />)
-    const linha = (await screen.findByText("PORTO ALEGRE")).closest("tr") as HTMLElement
+    const linha = (await screen.findByText("Vila Aurora – SP")).closest("tr") as HTMLElement
     const motivo = within(linha).getByText("red flag: ocupado")
     expect(motivo).toHaveClass("text-destructive")
     expect(motivo).toHaveAttribute("title", "anotação sua (anotação de 12/12/2026)")
@@ -91,7 +91,7 @@ describe("Lista", () => {
       red_flags: [{ regra: "nao_aceita_financiamento" as const, fonte: "descrição do CSV", nota: null }],
     }
     render(<Lista api={apiFalsa({ imoveis: [item] })} />)
-    const linha = (await screen.findByText("PORTO ALEGRE")).closest("tr") as HTMLElement
+    const linha = (await screen.findByText("Vila Aurora – SP")).closest("tr") as HTMLElement
     const l = within(linha)
     expect(l.getByText("cidade")).not.toHaveClass("text-destructive")
     expect(l.getByText("red flag: não aceita financiamento")).toHaveClass("text-destructive")
@@ -101,7 +101,7 @@ describe("Lista", () => {
   it("abas por estado e filtro de acompanhados pedem a lista ao servidor", async () => {
     const api = apiFalsa({ imoveis: [ITEM] })
     render(<Lista api={api} />)
-    await screen.findByText("PORTO ALEGRE")
+    await screen.findByText("Vila Aurora – SP")
     expect(api.listarImoveis).toHaveBeenLastCalledWith({})
     await userEvent.click(screen.getByRole("tab", { name: "Red flag" }))
     expect(api.listarImoveis).toHaveBeenLastCalledWith({ estado: "red_flag" })
@@ -112,17 +112,17 @@ describe("Lista", () => {
   it("ao trocar de aba some a lista anterior e aparece o carregando", async () => {
     const api = apiFalsa({ imoveis: [ITEM] })
     render(<Lista api={api} />)
-    await screen.findByText("PORTO ALEGRE")
+    await screen.findByText("Vila Aurora – SP")
     api.listarImoveis.mockImplementationOnce(() => new Promise(() => {}))
     await userEvent.click(screen.getByRole("tab", { name: "Red flag" }))
     expect(screen.getByText("Carregando...")).toBeInTheDocument()
-    expect(screen.queryByText("PORTO ALEGRE")).toBeNull()
+    expect(screen.queryByText("Vila Aurora – SP")).toBeNull()
   })
 
   it("clicar na linha abre o detalhe", async () => {
     const abrir = vi.fn()
     render(<Lista api={apiFalsa({ imoveis: [ITEM] })} abrir={abrir} />)
-    await userEvent.click(await screen.findByText("PORTO ALEGRE"))
+    await userEvent.click(await screen.findByText("Vila Aurora – SP"))
     expect(abrir).toHaveBeenCalledWith("1000000000001")
   })
 

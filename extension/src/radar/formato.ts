@@ -19,6 +19,11 @@ export const AVISO_LANCE = "o lance final pode ser maior"
 export const RODAPE = "Estudo e triagem, não assessoria jurídica nem financeira."
 export const NAO_ENCONTRADO_NO_EDITAL = "não encontrado no edital"
 
+/** "Vila Aurora – SP": a mesma cidade pode existir em dois estados. */
+export function formatarCidade(cidade: string, uf: string): string {
+  return `${cidade} \u2013 ${uf}`
+}
+
 export function formatarReais(valor: string): string {
   return REAIS.format(Number(valor))
 }
@@ -84,6 +89,7 @@ export function rotuloRegra(regra: Regra): string {
 
 /** Motivo de reprovação: uma regra ganha o nome legível; os outros ("preço", "caixa"...) já vêm legíveis. */
 export function rotuloMotivo(motivo: string): string {
+  if (motivo === "estado") return "estado fora da lista"
   return motivo in REGRAS ? REGRAS[motivo as Regra] : motivo
 }
 

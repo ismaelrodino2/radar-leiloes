@@ -23,6 +23,7 @@ def test_coletas_mostra_tentativas(fabrica: sessionmaker[Session], url_teste: st
                 ResultadoColeta.FALHA,
                 status_http=302,
                 erro="status 302",
+                uf="SC",
             ),
         )
         registrar_coleta(
@@ -35,6 +36,7 @@ def test_coletas_mostra_tentativas(fabrica: sessionmaker[Session], url_teste: st
                 entraram=3,
                 sairam=1,
                 alterados=2,
+                uf="RS",
             ),
         )
     r = runner.invoke(app, ["coletas"], env=_env(url_teste))
@@ -42,6 +44,7 @@ def test_coletas_mostra_tentativas(fabrica: sessionmaker[Session], url_teste: st
     assert "302" in r.output and "nova versão" in r.output and "falha" in r.output
     assert "Downloads nos últimos 7 dias: 2, bloqueados (3xx): 1" in r.output
     assert "None" not in r.output
+    assert "UF" in r.output and "SC" in r.output and "RS" in r.output
 
 
 def test_historico_mostra_a_queda_de_preco(

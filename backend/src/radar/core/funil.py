@@ -8,8 +8,10 @@ from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra, combi
 from radar.core.caixa import CaixaNecessario, calcular_caixa_necessario
 from radar.core.descricao import ler_descricao
 from radar.core.documentos import StatusDocumento
+from radar.core.geocodificacao import chave_cidade
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.localizacao import AvaliacaoLocalizacao, avaliar_localizacao
+from radar.core.municipios import Municipio
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Regra
 from radar.core.regras_localizacao import (
@@ -17,12 +19,12 @@ from radar.core.regras_localizacao import (
     achado_localizacao,
     achado_lugar_evitado,
 )
-from radar.core.texto import normalizar_texto
 
 _CENTAVO = Decimal("0.01")
 
 
 class MotivoReprovacao(StrEnum):
+    ESTADO = "estado"
     CIDADE = "cidade"
     PRECO = "preço"
     DESCONTO = "desconto"
@@ -88,6 +90,18 @@ def _achado_matricula(status: StatusDocumento | None) -> Achado | None:
     return None
 
 
+def _motivo_de_local(
+    imovel: Imovel, estados: Mapping[str, frozenset[Municipio]]
+) -> MotivoReprovacao | None:
+    """ESTADO: UF não escolhida. CIDADE: UF escolhida com cidades e a do imóvel fora delas."""
+    escolhidos = estados.get(imovel.uf)
+    if escolhidos is None:
+        return MotivoReprovacao.ESTADO
+    if escolhidos and chave_cidade(imovel.cidade) not in {chave_cidade(m.nome) for m in escolhidos}:
+        return MotivoReprovacao.CIDADE
+    return None
+
+
 def aplicar_etapa1(
     imoveis: Iterable[Imovel],
     preferencias: Preferencias,
@@ -101,7 +115,6 @@ def aplicar_etapa1(
     Sem `localizacao` (o `funil --arquivo`, que não lê o banco), as regras de localização não dão
     achado nenhum.
     """
-    cidades = {normalizar_texto(c) for c in preferencias.cidades}
     limite = preferencias.caixa_disponivel * (1 + regras.folga_caixa_percentual / 100)
     resultados: list[ResultadoEtapa1] = []
     for imovel in imoveis:
@@ -109,8 +122,9 @@ def aplicar_etapa1(
         sobra = (preferencias.caixa_disponivel - caixa.total).quantize(_CENTAVO, ROUND_HALF_UP)
         descricao = ler_descricao(imovel.descricao)
         motivos: list[Motivo] = []
-        if cidades and normalizar_texto(imovel.cidade) not in cidades:
-            motivos.append(MotivoReprovacao.CIDADE)
+        motivo_de_local = _motivo_de_local(imovel, preferencias.estados)
+        if motivo_de_local is not None:
+            motivos.append(motivo_de_local)
         if not preferencias.preco_minimo <= imovel.preco <= preferencias.preco_maximo:
             motivos.append(MotivoReprovacao.PRECO)
         if imovel.desconto < preferencias.desconto_minimo:

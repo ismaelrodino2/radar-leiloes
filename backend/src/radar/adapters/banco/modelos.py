@@ -38,6 +38,7 @@ class VersaoCsvModelo(Base):
     data_geracao: Mapped[str | None] = mapped_column(String(20))
     arquivo: Mapped[str] = mapped_column(String(255))
     criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    uf: Mapped[str] = mapped_column(String(2))
 
 
 class ColetaModelo(Base):
@@ -53,6 +54,7 @@ class ColetaModelo(Base):
     sairam: Mapped[int | None] = mapped_column(Integer)
     alterados: Mapped[int | None] = mapped_column(Integer)
     erro: Mapped[str | None] = mapped_column(Text)
+    uf: Mapped[str | None] = mapped_column(String(2))
 
 
 class CamposImovel:
@@ -102,14 +104,16 @@ class ConfiguracaoModelo(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     caixa_disponivel: Mapped[Decimal] = mapped_column(Numeric)
-    cidades: Mapped[list[str]] = mapped_column(JSON)
+    # {"RS": [{"codigo": "4314902", "nome": "Porto Alegre"}]}; lista vazia = todas.
+    estados: Mapped[dict[str, Any]] = mapped_column(JSON)
     preco_minimo: Mapped[Decimal] = mapped_column(Numeric)
     preco_maximo: Mapped[Decimal] = mapped_column(Numeric)
     desconto_minimo: Mapped[Decimal] = mapped_column(Numeric)
     financiar: Mapped[bool] = mapped_column(Boolean)
     percentual_financiado: Mapped[Decimal] = mapped_column(Numeric)
     itbi_percentual_padrao: Mapped[Decimal] = mapped_column(Numeric)
-    itbi_por_cidade: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # [{"codigo", "nome", "uf", "percentual"}]
+    itbi_por_municipio: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
     registro_percentual: Mapped[Decimal] = mapped_column(Numeric)
     comissao_leiloeiro_percentual: Mapped[Decimal] = mapped_column(Numeric)
     manutencao_mensal: Mapped[Decimal] = mapped_column(Numeric)
@@ -129,10 +133,11 @@ class LugarEvitadoModelo(Base):
 
     __tablename__ = "lugares_evitados"
     __table_args__ = (
-        UniqueConstraint("chave_cidade", "chave_bairro", name="uq_lugares_evitados_chave"),
+        UniqueConstraint("uf", "chave_cidade", "chave_bairro", name="uq_lugares_evitados_chave"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    uf: Mapped[str] = mapped_column(String(2))
     cidade: Mapped[str] = mapped_column(Text)
     bairro: Mapped[str | None] = mapped_column(Text)
     chave_cidade: Mapped[str] = mapped_column(Text)

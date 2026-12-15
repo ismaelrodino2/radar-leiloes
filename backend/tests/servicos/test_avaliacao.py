@@ -48,6 +48,7 @@ from tests.fabricas import (
     regras,
     visita,
 )
+from tests.municipios_exemplo import MUNICIPIOS_EXEMPLO
 
 AGORA = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
 HORA = timedelta(minutes=60)
@@ -55,7 +56,14 @@ HORA = timedelta(minutes=60)
 
 def test_avalia_so_os_ativos(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     executar_coleta(
-        fabrica, lambda: montar_csv(LINHA_OK), OrigemColeta.ARQUIVO, tmp_path, AGORA, HORA
+        fabrica,
+        lambda: montar_csv(LINHA_OK),
+        OrigemColeta.ARQUIVO,
+        tmp_path,
+        AGORA,
+        HORA,
+        None,
+        MUNICIPIOS_EXEMPLO,
     )
     with fabrica() as s:
         av = avaliar_ativos(s, Configuracao(preferencias(), custos(), regras()))
@@ -76,7 +84,14 @@ LINHA_LEILAO = LINHA_OK.replace("Venda Direta Online", "Leilão SFI")
 
 def _coletar(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     executar_coleta(
-        fabrica, lambda: montar_csv(LINHA_LEILAO), OrigemColeta.ARQUIVO, tmp_path, AGORA, HORA
+        fabrica,
+        lambda: montar_csv(LINHA_LEILAO),
+        OrigemColeta.ARQUIVO,
+        tmp_path,
+        AGORA,
+        HORA,
+        None,
+        MUNICIPIOS_EXEMPLO,
     )
 
 
@@ -155,7 +170,14 @@ def test_quem_saiu_da_lista_nao_recebe_leilao_encerrado(
     outra = LINHA_LEILAO.replace("1000000000001", "1000000000002")
     _coletar(fabrica, tmp_path)
     executar_coleta(
-        fabrica, lambda: montar_csv(outra), OrigemColeta.ARQUIVO, tmp_path, AGORA + 2 * HORA, HORA
+        fabrica,
+        lambda: montar_csv(outra),
+        OrigemColeta.ARQUIVO,
+        tmp_path,
+        AGORA + 2 * HORA,
+        HORA,
+        None,
+        MUNICIPIOS_EXEMPLO,
     )
     dados = DadosEdital(
         datetime(2026, 11, 1, 10, 0, tzinfo=SP),
@@ -220,6 +242,8 @@ def test_imovel_que_virou_venda_direta_nao_recebe_dados_nem_rotulo_do_leilao_vel
         tmp_path,
         AGORA + 2 * HORA,
         HORA,
+        None,
+        MUNICIPIOS_EXEMPLO,
     )
     a = _avaliar(fabrica, AGORA + 3 * HORA)
     assert Informativo.LEILAO_ENCERRADO not in a.resultado.informativos
@@ -359,6 +383,8 @@ def test_detalhe_de_quem_saiu_da_lista_nao_tem_motivos_de_interesse(
         tmp_path,
         AGORA + HORA,
         HORA,
+        None,
+        MUNICIPIOS_EXEMPLO,
     )
     d = _detalhar(fabrica)
     assert d.avaliado.estado is EstadoImovel.SAIU_DA_LISTA
@@ -428,7 +454,14 @@ def _configurar_e_coletar(fabrica: sessionmaker[Session], tmp_path: Path) -> Con
     with fabrica.begin() as s:
         gravar_configuracao(s, configuracao, AGORA)
     executar_coleta(
-        fabrica, lambda: montar_csv(LINHA_OK), OrigemColeta.ARQUIVO, tmp_path, AGORA, HORA
+        fabrica,
+        lambda: montar_csv(LINHA_OK),
+        OrigemColeta.ARQUIVO,
+        tmp_path,
+        AGORA,
+        HORA,
+        None,
+        MUNICIPIOS_EXEMPLO,
     )
     return configuracao
 
@@ -436,7 +469,7 @@ def _configurar_e_coletar(fabrica: sessionmaker[Session], tmp_path: Path) -> Con
 def test_lugar_evitado_tira_do_funil(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     configuracao = _configurar_e_coletar(fabrica, tmp_path)
     with fabrica.begin() as s:
-        evitar_lugar(s, "Porto Alegre", "São João", AGORA)
+        evitar_lugar(s, "RS", "Porto Alegre", "São João", AGORA)
     with fabrica() as s:
         [av] = avaliar_com_estado(s, configuracao, AGORA)
         ativos = avaliar_ativos(s, configuracao)

@@ -1,6 +1,6 @@
 # radar-leiloes
 
-Radar pessoal de imóveis da Caixa no Rio Grande do Sul. Ele coleta a lista, filtra com regras determinísticas, confere a fundo só os poucos imóveis que sobram e avisa por e-mail. É um projeto de estudo e de portfólio.
+Radar pessoal de imóveis da Caixa nos estados e nas cidades que você escolher. Ele coleta a lista, filtra com regras determinísticas, confere a fundo só os poucos imóveis que sobram e avisa por e-mail. É um projeto de estudo e de portfólio.
 
 > Estudo e triagem, não assessoria jurídica nem financeira. Nada aqui substitui ler o edital, tirar a matrícula atualizada no cartório e consultar um profissional.
 
@@ -95,4 +95,4 @@ O que o radar nunca faz, mesmo que fosse possível:
 - mostrar dado de imóvel que não veio da fonte, ou chutar um campo que a fonte não deu;
 - rodar IA sobre a lista inteira.
 
-Por enquanto cobre só a Caixa no RS, e roda na máquina de quem o usa: não há login, multiusuário nem deploy na nuvem.
+Por enquanto cobre só a Caixa (você escolhe os estados e as cidades da lista do IBGE; os mapas de localização existem só para o RS), e roda na máquina de quem o usa: não há login, multiusuário nem deploy na nuvem.

@@ -26,7 +26,7 @@ describe("iniciar", () => {
     await act(async () => {
       raiz = await iniciar(elemento(), async () => ({ url: "http://x", token: "t" }), () => api)
     })
-    expect(await screen.findByText("PORTO ALEGRE")).toBeInTheDocument()
+    expect(await screen.findByText("Vila Aurora – SP")).toBeInTheDocument()
   })
 
   it("falha ao ler a conexão mostra a tela de erro, não uma página em branco", async () => {

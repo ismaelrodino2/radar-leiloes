@@ -1,5 +1,6 @@
 """API da localização (plano 12): lugares evitados, a nota no detalhe e os parâmetros da nota."""
 
+import copy
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from tests.fabricas import (
     HASH_LINHA_OK,
     LINHA_OK,
     MEDICAO_FRACA,
+    MUNICIPIOS_API,
     _configurar,
     _preparar,
 )
@@ -38,6 +40,7 @@ def _cliente(fabrica: FabricaSessao) -> TestClient:
             Path("dados-nao-usado"),
             NotificadorArquivo(Path("dados-nao-usado")),
             None,
+            MUNICIPIOS_API,
         )
     )
 
@@ -49,13 +52,27 @@ def _configuracao(c: TestClient) -> dict[str, Any]:
     return corpo
 
 
+def _envio(cfg: dict[str, Any]) -> dict[str, Any]:
+    """O corpo do PUT a partir do que o GET devolveu: a página troca nomes por códigos."""
+    corpo = copy.deepcopy(cfg)
+    pref, custos = corpo["preferencias"], corpo["custos"]
+    pref["estados"] = {uf: [m["codigo"] for m in cs] for uf, cs in pref["estados"].items()}
+    custos["itbi_por_municipio"] = {
+        m["codigo"]: m["percentual"] for m in custos["itbi_por_municipio"]
+    }
+    return corpo
+
+
 # Lugares evitados
 
 
 def test_lugares_sem_token_da_401(fabrica: FabricaSessao) -> None:
     c = _cliente(fabrica)
     assert c.get("/lugares-evitados").status_code == 401
-    assert c.post("/lugares-evitados", json={"cidade": "X", "bairro": None}).status_code == 401
+    assert (
+        c.post("/lugares-evitados", json={"uf": "RS", "cidade": "X", "bairro": None}).status_code
+        == 401
+    )
     assert c.delete("/lugares-evitados/1").status_code == 401
 
 
@@ -63,18 +80,18 @@ def test_evitar_duas_vezes_da_um_so(fabrica: FabricaSessao) -> None:
     c = _cliente(fabrica)
     r1 = c.post(
         "/lugares-evitados",
-        json={"cidade": "Sant'Ana Inventada", "bairro": "Vila São Tal"},
+        json={"uf": "RS", "cidade": "Sant'Ana Inventada", "bairro": "Vila São Tal"},
         headers=AUTH,
     )
     assert r1.status_code == 200, r1.text
     corpo = r1.json()
-    assert set(corpo) == {"id", "cidade", "bairro", "criado_em", "novo"}
+    assert set(corpo) == {"id", "uf", "cidade", "bairro", "criado_em", "novo"}
     # "desfazer" só para o lugar novo: o DELETE do que já existia apagaria uma marcação antiga.
     assert corpo["novo"] is True
     assert (corpo["cidade"], corpo["bairro"]) == ("Sant'Ana Inventada", "Vila São Tal")
     r2 = c.post(
         "/lugares-evitados",
-        json={"cidade": " SANTANA INVENTADA ", "bairro": "VILA SAO TAL"},
+        json={"uf": "RS", "cidade": " SANTANA INVENTADA ", "bairro": "VILA SAO TAL"},
         headers=AUTH,
     )
     assert r2.json() == corpo | {"novo": False}
@@ -84,7 +101,9 @@ def test_evitar_duas_vezes_da_um_so(fabrica: FabricaSessao) -> None:
 def test_remover_e_remover_de_novo(fabrica: FabricaSessao) -> None:
     c = _cliente(fabrica)
     id_ = c.post(
-        "/lugares-evitados", json={"cidade": "Cidade Inventada", "bairro": None}, headers=AUTH
+        "/lugares-evitados",
+        json={"uf": "RS", "cidade": "Cidade Inventada", "bairro": None},
+        headers=AUTH,
     ).json()["id"]
     assert c.delete(f"/lugares-evitados/{id_}", headers=AUTH).status_code == 204
     r = c.delete(f"/lugares-evitados/{id_}", headers=AUTH)
@@ -94,7 +113,7 @@ def test_remover_e_remover_de_novo(fabrica: FabricaSessao) -> None:
 
 def test_cidade_vazia_da_422_em_portugues(fabrica: FabricaSessao) -> None:
     r = _cliente(fabrica).post(
-        "/lugares-evitados", json={"cidade": "   ", "bairro": None}, headers=AUTH
+        "/lugares-evitados", json={"uf": "RS", "cidade": "   ", "bairro": None}, headers=AUTH
     )
     assert r.status_code == 422
     assert r.json()["detail"] == [
@@ -107,9 +126,31 @@ def test_evitar_a_cidade_tira_o_imovel_do_funil(fabrica: FabricaSessao, tmp_path
     c = _cliente(fabrica)
     [antes] = c.get("/imoveis", headers=AUTH).json()
     assert antes["estado"] == "cabe_no_caixa"
-    c.post("/lugares-evitados", json={"cidade": "Porto Alegre", "bairro": None}, headers=AUTH)
+    c.post(
+        "/lugares-evitados",
+        json={"uf": "RS", "cidade": "Porto Alegre", "bairro": None},
+        headers=AUTH,
+    )
     [depois] = c.get("/imoveis", headers=AUTH).json()
     assert depois["estado"] == "fora_do_funil" and depois["motivos"] == ["lugar_evitado"]
+
+
+def test_post_sem_uf_422(fabrica: FabricaSessao) -> None:
+    r = _cliente(fabrica).post(
+        "/lugares-evitados", json={"cidade": "Cidade Inventada", "bairro": None}, headers=AUTH
+    )
+    assert r.status_code == 422
+    assert [e["campo"] for e in r.json()["detail"]] == ["uf"]
+
+
+def test_post_com_uf_invalida_422(fabrica: FabricaSessao) -> None:
+    r = _cliente(fabrica).post(
+        "/lugares-evitados",
+        json={"uf": "XX", "cidade": "Cidade Inventada", "bairro": None},
+        headers=AUTH,
+    )
+    assert r.status_code == 422
+    assert [e["campo"] for e in r.json()["detail"]] == ["uf"]
 
 
 # A nota no detalhe e na lista
@@ -202,7 +243,7 @@ def test_put_com_o_corpo_do_get_mantem_a_nota(fabrica: FabricaSessao) -> None:
     c = _cliente(fabrica)
     cfg = _configuracao(c)
     # A página manda de volta o que recebeu, com as faixas (derivadas: ignoradas).
-    r = c.put("/configuracao", json=cfg, headers=AUTH)
+    r = c.put("/configuracao", json=_envio(cfg), headers=AUTH)
     assert r.status_code == 200, r.text
     assert r.json()["localizacao"] == cfg["localizacao"]
 
@@ -212,7 +253,7 @@ def test_ponto_fora_do_intervalo_aponta_a_faixa(fabrica: FabricaSessao) -> None:
     c = _cliente(fabrica)
     cfg = _configuracao(c)
     cfg["localizacao"]["pontos"]["vila_dentro"] = 9
-    r = c.post("/configuracao/simular", json=cfg, headers=AUTH)
+    r = c.post("/configuracao/simular", json=_envio(cfg), headers=AUTH)
     assert r.status_code == 422
     assert [e["campo"] for e in r.json()["detail"]] == ["localizacao.pontos.vila_dentro"]
 
@@ -222,12 +263,12 @@ def test_put_sem_localizacao_mantem_a_gravada(fabrica: FabricaSessao) -> None:
     c = _cliente(fabrica)
     cfg = _configuracao(c)
     cfg["localizacao"] = {"limite": -3, "pontos": {"enchente_dentro": 0}}
-    r = c.put("/configuracao", json=cfg, headers=AUTH)
+    r = c.put("/configuracao", json=_envio(cfg), headers=AUTH)
     assert r.status_code == 200, r.text
     assert r.json()["localizacao"]["pontos"]["enchente_dentro"] == 0
     # A extensão de hoje manda só preferências, custos e regras.
     sem = {k: v for k, v in _configuracao(c).items() if k != "localizacao"}
-    assert c.put("/configuracao", json=sem, headers=AUTH).status_code == 200
+    assert c.put("/configuracao", json=_envio(sem), headers=AUTH).status_code == 200
     loc = _configuracao(c)["localizacao"]
     assert loc["limite"] == -3 and loc["pontos"]["enchente_dentro"] == 0
 
@@ -237,7 +278,7 @@ def test_pontos_com_faixa_desconhecida_da_422(fabrica: FabricaSessao) -> None:
     c = _cliente(fabrica)
     cfg = _configuracao(c)
     cfg["localizacao"] = {"limite": -2, "pontos": {"faixa_inventada": 1}}
-    r = c.put("/configuracao", json=cfg, headers=AUTH)
+    r = c.put("/configuracao", json=_envio(cfg), headers=AUTH)
     assert r.status_code == 422
     assert r.json()["detail"][0]["campo"].startswith("localizacao.pontos")
 
@@ -249,6 +290,6 @@ def test_simular_usa_a_localizacao_enviada(fabrica: FabricaSessao, tmp_path: Pat
     c = _cliente(fabrica)
     cfg = _configuracao(c)
     cfg["regras"]["ligadas"] = [*cfg["regras"]["ligadas"], "localizacao_fraca"]
-    assert c.post("/configuracao/simular", json=cfg, headers=AUTH).json()["passam"] == 0
+    assert c.post("/configuracao/simular", json=_envio(cfg), headers=AUTH).json()["passam"] == 0
     cfg["localizacao"] = {"limite": -4, "pontos": {}}
-    assert c.post("/configuracao/simular", json=cfg, headers=AUTH).json()["passam"] == 1
+    assert c.post("/configuracao/simular", json=_envio(cfg), headers=AUTH).json()["passam"] == 1
