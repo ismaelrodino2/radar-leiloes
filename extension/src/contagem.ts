@@ -1,6 +1,8 @@
 import type { ApiRadar } from "./tipos"
 
 export const COR_BADGE = "#059669"
+// Vermelho padrão do Chrome: o "!" do desafio nunca herda o verde da contagem.
+export const COR_DESAFIO = "#d90000"
 export const ALARME_CONTAGEM = "contagem"
 export const MINUTOS_CONTAGEM = 30
 
@@ -32,4 +34,9 @@ export async function atualizarContagem(api: Pick<ApiRadar, "contarOportunidades
   } catch {
     await badge.porTexto("")
   }
+}
+
+export async function marcarDesafio(badge: Badge): Promise<void> {
+  await badge.porCor(COR_DESAFIO)
+  await badge.porTexto("!")
 }

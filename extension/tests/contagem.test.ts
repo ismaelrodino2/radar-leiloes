@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { atualizarContagem, COR_BADGE, type Badge } from "../src/contagem"
+import { atualizarContagem, COR_BADGE, COR_DESAFIO, marcarDesafio, type Badge } from "../src/contagem"
 import type { Contagem } from "../src/tipos"
 
 function badgeFalso(inicial = "") {
@@ -50,5 +50,17 @@ describe("atualizarContagem", () => {
     }
     await expect(atualizarContagem(api, badge)).resolves.toBeUndefined()
     expect(estado.texto).toBe("")
+  })
+})
+
+describe("marcarDesafio", () => {
+  it("põe o ! e tira o verde que um número anterior deixou", async () => {
+    const { estado, badge } = badgeFalso("3")
+    estado.cor = COR_BADGE
+    await marcarDesafio(badge)
+    expect(estado.texto).toBe("!")
+    expect(estado.cor).toBe("#d90000")
+    expect(estado.cor).not.toBe(COR_BADGE)
+    expect(COR_DESAFIO).toBe("#d90000")
   })
 })

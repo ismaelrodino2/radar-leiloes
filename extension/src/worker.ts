@@ -1,6 +1,6 @@
 import { criarApiRadar } from "./api"
 import { lerConfiguracao } from "./config"
-import { ALARME_CONTAGEM, atualizarContagem, badgeDoChrome, MINUTOS_CONTAGEM } from "./contagem"
+import { ALARME_CONTAGEM, atualizarContagem, badgeDoChrome, marcarDesafio, MINUTOS_CONTAGEM } from "./contagem"
 import { limparRodadaObsoleta } from "./estadoRodada"
 import { ligarLinkRadar } from "./linkRadar"
 import { comWorkerAcordado, criarNavegadorChrome, fecharAbasEsquecidas } from "./navegador"
@@ -47,7 +47,7 @@ async function iniciar(): Promise<void> {
         },
       }),
     )
-    if (fim.motivo === "desafio") await chrome.action.setBadgeText({ text: "!" })
+    if (fim.motivo === "desafio") await marcarDesafio(badgeDoChrome())
     else await contar()
     await gravar({ progresso: ultimo, fim, rodando: false })
   } catch (e) {
