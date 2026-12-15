@@ -146,6 +146,21 @@ class LugarEvitadoModelo(Base):
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class AberturaRadarModelo(Base):
+    """Linha única (id = 1) com as marcas da última abertura da página do Radar."""
+
+    __tablename__ = "aberturas_radar"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_aberturas_radar_linha_unica"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ultima: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    marca: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    desde: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ultima_id: Mapped[int] = mapped_column(Integer)
+    marca_id: Mapped[int] = mapped_column(Integer)
+    desde_id: Mapped[int | None] = mapped_column(Integer)
+
+
 class VisitaModelo(Base):
     """Texto bruto de cada visita da extensão a uma página de detalhe."""
 

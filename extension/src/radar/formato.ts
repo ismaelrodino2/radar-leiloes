@@ -3,6 +3,14 @@ import type { EstadoImovel, Regra, ResultadoRegra } from "./api"
 // Só formata o que a API devolve; nenhuma regra de negócio mora aqui.
 
 const REAIS = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" })
+// Compacto corta em vez de arredondar (nunca exagera a sobra) e deixa uma casa abaixo de 10:
+// 1.500 → "R$ 1,5 mil", 9.999 → "R$ 9,9 mil", 38.400 → "R$ 38 mil", 999.999 → "R$ 999 mil".
+const REAIS_CURTO = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+  notation: "compact",
+  roundingMode: "trunc",
+})
 const PERCENTUAL = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const DATA_HORA = new Intl.DateTimeFormat("pt-BR", {
   timeZone: "America/Sao_Paulo",
@@ -26,6 +34,18 @@ export function formatarCidade(cidade: string, uf: string): string {
 
 export function formatarReais(valor: string): string {
   return REAIS.format(Number(valor))
+}
+
+/** "R$ 38 mil": para cartões, sempre cortado (nunca arredondado para cima); abaixo de mil, igual a
+ * `formatarReais`. */
+export function formatarReaisCurto(valor: string): string {
+  return Number(valor) < 1000 ? formatarReais(valor) : REAIS_CURTO.format(Number(valor))
+}
+
+export function rotuloDesconto(desconto: string, descontoReal: string | null): string {
+  return descontoReal !== null
+    ? `desconto real ${formatarPercentual(descontoReal)}`
+    : `${formatarPercentual(desconto)} abaixo da avaliação`
 }
 
 export function formatarPercentual(valor: string): string {

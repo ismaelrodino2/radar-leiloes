@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -145,6 +145,9 @@ def test_item_da_lista_traz_os_campos_em_texto(fabrica: FabricaSessao, tmp_path:
         "nota_localizacao": None,
         "localizacao_fraca": False,
         "nota_provisoria": False,
+        "novidade": None,
+        "queda_percentual": None,
+        "fotos": [],
     }
     assert item["link"].startswith("https://venda-imoveis.caixa.gov.br/")
 
@@ -771,3 +774,16 @@ def test_lista_e_detalhe_trazem_a_uf(fabrica: FabricaSessao, tmp_path: Path) -> 
     [item] = c.get("/imoveis", headers=AUTH).json()
     assert item["uf"] == "RS"
     assert c.get(f"/imoveis/{item['numero']}", headers=AUTH).json()["uf"] == "RS"
+
+
+def test_lista_traz_novidade_e_fotos(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK, LINHA_OUTRO], datetime.now(UTC) - timedelta(minutes=5))
+    foto = "https://venda-imoveis.caixa.gov.br/fotos/F1.jpg"
+    _visitar(fabrica, imagens=[foto])
+    cliente = _cliente(fabrica)
+    itens = {i["numero"]: i for i in cliente.get("/imoveis", headers=AUTH).json()}
+    assert itens[NUMERO]["novidade"] == "novo" and itens[NUMERO]["queda_percentual"] is None
+    assert itens[NUMERO]["fotos"] == [foto]
+    assert itens[OUTRO]["fotos"] == []
+    d = cliente.get(f"/imoveis/{NUMERO}", headers=AUTH).json()
+    assert d["fotos"] == [foto] and d["novidade"] == "novo"

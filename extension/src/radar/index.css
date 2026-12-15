@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
-/* Tema neutro padrão do shadcn/ui (Tailwind v4). Vermelho só para red flag, alerta e "cabe só pela folga". */
+/* Tema neutro padrão do shadcn/ui (Tailwind v4) mais a marca verde. Verde é marca e oportunidade;
+   vermelho só para risco (red flag, alerta, "cabe só pela folga"). */
 
 @custom-variant dark (&:is(.dark *));
 
@@ -24,6 +25,10 @@
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
+  --marca: oklch(0.596 0.145 163.2);
+  --marca-forte: oklch(0.378 0.077 168.9);
+  --marca-suave: oklch(0.950 0.052 163.1);
+  --marca-texto: oklch(0.432 0.095 166.9);
 }
 
 @theme inline {
@@ -49,6 +54,10 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-marca: var(--marca);
+  --color-marca-forte: var(--marca-forte);
+  --color-marca-suave: var(--marca-suave);
+  --color-marca-texto: var(--marca-texto);
 }
 
 @layer base {

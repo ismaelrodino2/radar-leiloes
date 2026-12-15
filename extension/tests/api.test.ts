@@ -29,6 +29,16 @@ describe("criarApiRadar", () => {
     expect(new Headers(chamadas[0]?.[1]?.headers).get("Authorization")).toBe("Bearer abc")
   })
 
+  it("conta as oportunidades com GET /inicio/contagem e o token", async () => {
+    const corpo = { oportunidades_novas: 2, melhor: { cidade: "Pelotas", uf: "RS", sobra: "1000.00" } }
+    const { chamadas, buscar } = falso(() => new Response(JSON.stringify(corpo)))
+    const r = await criarApiRadar("http://x", "abc", buscar).contarOportunidades()
+    expect(r).toEqual(corpo)
+    expect(chamadas[0]?.[0]).toBe("http://x/inicio/contagem")
+    expect(chamadas[0]?.[1]?.method ?? "GET").toBe("GET")
+    expect(new Headers(chamadas[0]?.[1]?.headers).get("Authorization")).toBe("Bearer abc")
+  })
+
   it("ignora barra final na URL base", async () => {
     const { chamadas, buscar } = falso(() => new Response("[]"))
     await criarApiRadar("http://x:1/", "t", buscar).buscarFila()

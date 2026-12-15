@@ -1,6 +1,7 @@
-import { render, screen, within } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
+import { ErroApi } from "../../src/api"
 import { Lista } from "../../src/radar/telas/Lista"
 import { apiFalsa } from "./apiFalsa"
 import { ITEM, ITEM_FOLGA } from "./dados"
@@ -153,5 +154,49 @@ describe("Lista", () => {
     terminar({ ok: false, assunto: null, erro: "nenhuma verificação para enviar" })
     expect(await screen.findByText("nenhuma verificação para enviar")).toBeInTheDocument()
     expect(botao).toBeEnabled()
+  })
+
+  it("abre o início uma vez e avisa o worker", async () => {
+    const api = apiFalsa({ imoveis: [ITEM] })
+    const aoAbrir = vi.fn()
+    render(<Lista api={api} aoAbrir={aoAbrir} />)
+    await waitFor(() => expect(aoAbrir).toHaveBeenCalledTimes(1))
+    expect(api.abrirInicio).toHaveBeenCalledTimes(1)
+    expect(api.abrirInicio.mock.invocationCallOrder[0]).toBeLessThan(aoAbrir.mock.invocationCallOrder[0] as number)
+    await userEvent.click(screen.getByRole("tab", { name: "Red flag" }))
+    await userEvent.click(screen.getByRole("tab", { name: "Todos" }))
+    await screen.findByText("Vila Aurora – SP")
+    expect(api.abrirInicio).toHaveBeenCalledTimes(1)
+    expect(aoAbrir).toHaveBeenCalledTimes(1)
+  })
+
+  it("destaques somem nas outras abas e no só acompanhados", async () => {
+    const melhor = { ...ITEM, numero: "1000000000011", cidade: "Serra Inventada", sobra: "38000.00" }
+    const api = apiFalsa({ imoveis: [ITEM], inicio: { desde: "2026-12-14T10:00:00Z", melhores: [melhor], novidades: [] } })
+    render(<Lista api={api} aoAbrir={() => {}} />)
+    expect(await screen.findByRole("region", { name: "Os melhores agora" })).toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Novidades" })).toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Todos os imóveis" })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("tab", { name: "Red flag" }))
+    expect(screen.queryByRole("region", { name: "Os melhores agora" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Novidades" })).toBeNull()
+    await userEvent.click(screen.getByRole("tab", { name: "Todos" }))
+    expect(await screen.findByRole("region", { name: "Os melhores agora" })).toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText("só acompanhados"))
+    expect(screen.queryByRole("region", { name: "Os melhores agora" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Novidades" })).toBeNull()
+  })
+
+  it("a lista de baixo continua quando o início falha", async () => {
+    const api = apiFalsa({ imoveis: [ITEM] })
+    api.abrirInicio.mockRejectedValueOnce(new ErroApi("servidor do radar fora do ar"))
+    const aoAbrir = vi.fn()
+    render(<Lista api={api} aoAbrir={aoAbrir} />)
+    expect(await screen.findByText("Vila Aurora – SP")).toBeInTheDocument()
+    const aviso = await screen.findByText(/não deu para carregar os destaques/i)
+    expect(aviso).toHaveTextContent("servidor do radar fora do ar")
+    expect(aviso).not.toHaveClass("text-destructive")
+    expect(screen.queryByRole("region", { name: "Os melhores agora" })).toBeNull()
+    expect(aoAbrir).not.toHaveBeenCalled()
   })
 })

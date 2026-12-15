@@ -3,8 +3,16 @@ import { cn } from "cn"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import type { ErroCampo, EstadoImovel } from "./api"
-import { AVISO_DESCONTO, AVISO_LANCE, formatarPercentual, formatarReais, linkSeguro, rotuloEstado } from "./formato"
+import type { ErroCampo, EstadoImovel, ItemImovel } from "./api"
+import {
+  AVISO_DESCONTO,
+  AVISO_LANCE,
+  formatarPercentual,
+  formatarPontos,
+  formatarReais,
+  linkSeguro,
+  rotuloEstado,
+} from "./formato"
 
 // Pedaços de tela usados por mais de uma tela. Vermelho (text-destructive) só para red flag,
 // alerta e "cabe só pela folga".
@@ -18,13 +26,43 @@ export function SeloEstado({ estado }: { estado: EstadoImovel }) {
   )
 }
 
+/** "o lance final pode ser maior", só quando o rótulo de preço da API é "lance mínimo". */
+export function AvisoLance({ rotulo, className = "text-xs text-muted-foreground" }: { rotulo: string; className?: string }) {
+  if (rotulo !== "lance mínimo") return null
+  return <div className={className}>{AVISO_LANCE}</div>
+}
+
 /** Preço com o rótulo da API; o "lance mínimo" do leilão SFI vem com o aviso. */
 export function Preco({ preco, rotulo }: { preco: string; rotulo: string }) {
   return (
     <div>
       <div className="text-xs text-muted-foreground">{rotulo}</div>
       <div>{formatarReais(preco)}</div>
-      {rotulo === "lance mínimo" && <div className="text-xs text-muted-foreground">{AVISO_LANCE}</div>}
+      <AvisoLance rotulo={rotulo} />
+    </div>
+  )
+}
+
+type CamposNota = Pick<ItemImovel, "nota_localizacao" | "localizacao_fraca" | "nota_provisoria">
+
+/** A nota que a API mandou; vermelho só quando ela é fraca (é risco), e "provisória" quando a API
+ * diz. `emLinha` cabe no meio de uma frase e herda a cor de quem está em volta. */
+export function NotaLocalizacao({ item, emLinha = false }: { item: CamposNota; emLinha?: boolean }) {
+  const vermelha = item.localizacao_fraca && "font-medium text-destructive"
+  if (emLinha) {
+    if (item.nota_localizacao === null) return <span>sem nota</span>
+    return (
+      <span>
+        <span className={cn("tabular-nums", vermelha)}>{formatarPontos(item.nota_localizacao)}</span>
+        {item.nota_provisoria && <span> (provisória)</span>}
+      </span>
+    )
+  }
+  if (item.nota_localizacao === null) return <span className="text-xs text-muted-foreground">sem nota</span>
+  return (
+    <div>
+      <div className={cn("tabular-nums", vermelha)}>{formatarPontos(item.nota_localizacao)}</div>
+      {item.nota_provisoria && <div className="text-xs text-muted-foreground">provisória</div>}
     </div>
   )
 }

@@ -11,7 +11,9 @@ export function Moldura({ tela, children }: { tela?: Rota["tela"]; children: Rea
   return (
     <div className="flex min-h-screen flex-col">
       <header className="flex items-center gap-6 border-b px-6 py-3">
-        <span className="font-semibold">Radar de Leilões</span>
+        <span className="font-semibold" aria-label="Radar de Leilões" role="img">
+          Radar<span className="text-marca" aria-hidden="true">.</span>
+        </span>
         <nav className="flex gap-4 text-sm">
           <a className={tela === "lista" ? "font-medium" : "text-muted-foreground"} href={hashDe({ tela: "lista" })}>
             Imóveis
