@@ -2,7 +2,7 @@ import { abrirOpcoes } from "../../abas"
 import { ErroApi } from "../../api"
 import { Button } from "@/components/ui/button"
 import { mensagemDe, Secao } from "../componentes"
-import { hashDe } from "../rotas"
+import { hashDe, rotaDaLista } from "../rotas"
 
 function oQueFazer(erro: unknown): string {
   if (erro instanceof ErroApi && erro.status === undefined) {
@@ -27,7 +27,7 @@ export function Erro({ erro }: { erro: unknown }) {
           <p className="mb-4 text-sm text-muted-foreground">
             O radar não tem nenhum imóvel com esse número. Confira o link ou procure na lista.
           </p>
-          <a className="text-sm underline" href={hashDe({ tela: "lista" })}>
+          <a className="text-sm underline" href={hashDe(rotaDaLista())}>
             voltar para a lista
           </a>
         </Secao>

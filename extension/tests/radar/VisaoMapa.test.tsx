@@ -109,4 +109,8 @@ describe("VisaoMapa", () => {
     await userEvent.click(screen.getByRole("button", { name: /^grupo de 1/ }))
     expect(screen.getByText("cabe só pela folga")).toHaveClass("text-destructive")
   })
+  it("isola o mapa numa pilha própria para o Leaflet não cobrir o rodapé nem os avisos", () => {
+    render(<VisaoMapa itens={[com("1")]} abrir={vi.fn()} />)
+    expect(screen.getByTestId("mapa").parentElement).toHaveClass("isolate")
+  })
 })

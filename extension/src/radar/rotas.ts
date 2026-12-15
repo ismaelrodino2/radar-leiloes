@@ -28,10 +28,23 @@ export function irPara(rota: Rota): void {
   window.location.hash = hashDe(rota)
 }
 
+// A visão da lista que estava aberta, para "← Imóveis" voltar ao mapa e não à tabela.
+let verDaLista: "mapa" | undefined
+
+function lembrar(rota: Rota): Rota {
+  if (rota.tela === "lista") verDaLista = rota.ver
+  return rota
+}
+
+/** A rota da lista na visão em que a pessoa a deixou (tabela ou mapa). */
+export function rotaDaLista(): Rota {
+  return verDaLista === "mapa" ? { tela: "lista", ver: "mapa" } : { tela: "lista" }
+}
+
 export function useRota(): Rota {
-  const [rota, setRota] = useState(() => lerRota(window.location.hash))
+  const [rota, setRota] = useState(() => lembrar(lerRota(window.location.hash)))
   useEffect(() => {
-    const mudou = () => setRota(lerRota(window.location.hash))
+    const mudou = () => setRota(lembrar(lerRota(window.location.hash)))
     window.addEventListener("hashchange", mudou)
     return () => window.removeEventListener("hashchange", mudou)
   }, [])

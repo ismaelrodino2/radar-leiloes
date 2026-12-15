@@ -126,7 +126,7 @@ export function VisaoMapa({ itens, abrir }: Props) {
         </div>
       </div>
       <div className="grid gap-4 lg:grid-cols-[1fr_16rem]">
-        <div className="relative min-w-0">
+        <div className="relative isolate min-w-0">
           {grupos.length === 0 ? (
             <p className="rounded-xl border bg-card p-6 text-muted-foreground">Nenhum imóvel com ponto no mapa aqui.</p>
           ) : (
