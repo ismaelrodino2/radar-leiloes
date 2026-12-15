@@ -478,6 +478,12 @@ describe("Detalhe", () => {
     )
   })
 
+  it("as fotos carregam sob demanda", async () => {
+    render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
+    await aba("Fotos")
+    expect(painel("Fotos").getByRole("img")).toHaveAttribute("loading", "lazy")
+  })
+
   it("as 4 respostas ficam entre o cabeçalho e as abas", async () => {
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe: DETALHE })} />)
     const titulo = await screen.findByRole("heading", { level: 1 })

@@ -20,12 +20,12 @@ Depois de mudar o código, rode `npm run build` de novo e use "Recarregar" em `c
 
 ## A página do Radar
 
-No popup, o botão "abrir o Radar" abre `radar.html` numa aba. Ela só funciona com a API no ar (`uv run python -m radar api`, em `backend/`) e com o token igual ao `RADAR_API_TOKEN` nas opções da extensão. A página mostra o que a API devolve e não calcula regra de negócio. O rodapé de todas as telas repete: estudo e triagem, não assessoria jurídica nem financeira.
+A janelinha (popup) mostra, quando o servidor responde, um bloco verde com as oportunidades novas (o mesmo número do ícone, de `GET /inicio/contagem`); sem servidor ou sem configuração o bloco some, sem mensagem de erro. Os botões "abrir o Radar" e "▶ verificar fila" funcionam sempre. O botão "abrir o Radar" abre `radar.html` numa aba. Ela só funciona com a API no ar (`uv run python -m radar api`, em `backend/`) e com o token igual ao `RADAR_API_TOKEN` nas opções da extensão. A página mostra o que a API devolve e não calcula regra de negócio. O rodapé de todas as telas repete: estudo e triagem, não assessoria jurídica nem financeira.
 
 As telas são endereçadas por hash, então dá para guardar o link: `#/` (lista), `#/imovel/<número>` (detalhe) e `#/configuracoes`.
 
-- **Lista (`#/`)**: no topo, os 3 melhores (pela sobra) e as novidades desde a abertura anterior (a API decide quem é novo; sem novidade, "Nada novo desde [data]"); o ícone da extensão mostra quantas oportunidades novas há (atualiza a cada 30 minutos; o "!" de um desafio vence o número). Abaixo, os imóveis em abas por estado (todos, verificado pelo radar, cabe no caixa, não verificado, red flag, fora do funil, saiu da lista), com a chave "só acompanhados". Cada linha mostra preço, caixa necessário, sobra, desconto, estado e o motivo: em vermelho, as red flags (regra ligada que achou problema, na etapa 1, na visita ou numa anotação sua; a fonte aparece ao parar o mouse em cima), depois o que não passou na etapa 1 e os alertas (regra desligada que achou problema). Clicar abre o detalhe.
-- **Detalhe (`#/imovel/<número>`)**: por que interessa, preço e desconto (o da Caixa e, se você anotou o valor de mercado, o desconto real ao lado), o caixa decomposto com a origem de cada parcela, as red flags em vermelho com a fonte, as regras conferidas (a que deu red flag fica marcada), "o que continua com você", dados do edital (datas do leilão, leiloeiro, site, link do PDF do edital), link da página e da matrícula, histórico de preço, fotos e anotações. Dá para:
+- **Lista (`#/`)**: no topo, os 3 melhores (pela sobra) e as novidades desde a abertura anterior (a API decide quem é novo; sem novidade, "Nada novo desde [data]."; o ícone da extensão mostra quantas oportunidades novas há (atualiza a cada 30 minutos; o "!" de um desafio vence o número). Abaixo, os imóveis em abas por estado (todos, verificado pelo radar, cabe no caixa, não verificado, red flag, fora do funil, saiu da lista), com a chave "só acompanhados". Cada linha mostra preço, caixa necessário, sobra, desconto, estado e o motivo: em vermelho, as red flags (regra ligada que achou problema, na etapa 1, na visita ou numa anotação sua; a fonte aparece ao parar o mouse em cima), depois o que não passou na etapa 1 e os alertas (regra desligada que achou problema). Clicar abre o detalhe.
+- **Detalhe (`#/imovel/<número>`)**: no topo, a faixa de red flag (só quando há), o cabeçalho (endereço, selos, preço) e 4 respostas de cara: Localização, Vale mesmo?, Entrada e Financiamento (neutras; vermelho só para risco; sem nota ou sem valor de mercado, o cartão diz que não tem). Abaixo, abas que guardam todo o resto, sem sumir nada: por que interessa, preço e desconto (o da Caixa e, se você anotou o valor de mercado, o desconto real ao lado), o caixa decomposto com a origem de cada parcela, as red flags em vermelho com a fonte, as regras conferidas (a que deu red flag fica marcada), "o que continua com você", dados do edital (datas do leilão, leiloeiro, site, link do PDF do edital), link da página e da matrícula, histórico de preço, fotos e anotações. Dá para:
   - "acompanhar" ou "deixar de acompanhar" o imóvel (um imóvel que saiu da lista abre com o estado "saiu da lista", com histórico e anotações);
   - anotar o valor de mercado do jeito brasileiro (`250.000` ou `250.000,00`), ou apagá-lo;
   - anotar com data e marcar "está ocupado" ou "está desocupado": a anotação mais recente que marcou algo vale para a regra de ocupação e aparece ao lado do dado da fonte, nunca no lugar dele;
@@ -35,6 +35,10 @@ As telas são endereçadas por hash, então dá para guardar o link: `#/` (lista
 - **Tela de erro**: se a API estiver fora do ar, o token estiver errado ou faltar configuração, a página diz o que deu errado e o que fazer (subir a API, conferir o token nas opções, rodar `uv run python -m radar configurar`), em vez de ficar em branco. Um imóvel que o radar não conhece (link velho) mostra "Imóvel não encontrado" com link de volta para a lista.
 
 Vermelho só para risco (red flag, alertas, "cabe só pela folga"); a única exceção são os erros de validação dos formulários.
+
+## Ícone
+
+O ícone nasce de `icones/icone.svg` (versionado). `npm run icones` converte o SVG em PNG (16, 32, 48 e 128) em `public/icons/`, com o Playwright que já é dependência. Rode de novo só quando mudar o SVG.
 
 ## Link "Abrir o Radar"
 

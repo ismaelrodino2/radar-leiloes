@@ -95,7 +95,7 @@ export function CartaoDestaque({ item, posicao, grande }: { item: ItemImovel; po
 
 /** Uma novidade: cartão branco, a mesma sobra em destaque e os selos. */
 export function CartaoNovidade({ item }: { item: ItemImovel }) {
-  const regras = item.red_flags.map((r) => rotuloRegra(r.regra)).join(", ")
+  const regras = item.red_flags.map((r) => rotuloRegra(r.regra)).join(" · ")
   return (
     <a
       href={hashDe({ tela: "imovel", numero: item.numero })}
@@ -109,6 +109,7 @@ export function CartaoNovidade({ item }: { item: ItemImovel }) {
           </Badge>
         )}
       </div>
+      {item.red_flags.length > 0 && <div className="text-xs text-muted-foreground">{regras}</div>}
       <div className="flex items-start justify-between gap-2">
         <div>
           <div

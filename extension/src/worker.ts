@@ -57,6 +57,8 @@ async function iniciar(): Promise<void> {
       fim: { motivo: "api", feitos: 0, total: 0, mensagem },
       rodando: false,
     })
+    // Rodada que caiu também conta: o ícone não fica com número velho.
+    await contar()
   } finally {
     emAndamento = false
   }

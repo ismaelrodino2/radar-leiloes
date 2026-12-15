@@ -106,6 +106,13 @@ describe("formato", () => {
     expect(curto("1250000.00")).toBe("R$ 1,2 mi")
   })
 
+  it("dinheiro curto negativo corta para longe do zero (nunca diminui uma falta)", () => {
+    const curto = (v: string) => semNbsp(formatarReaisCurto(v))
+    expect(curto("-1999.00")).toBe("-R$ 2 mil")
+    expect(curto("-1500.00")).toBe("-R$ 1,5 mil")
+    expect(curto("-38400.00")).toBe("-R$ 39 mil")
+  })
+
   it("rotula o desconto, real ou sobre a avaliação", () => {
     expect(rotuloDesconto("48.00", "52.00")).toBe("desconto real 52,00%")
     expect(rotuloDesconto("48.00", null)).toBe("48,00% abaixo da avaliação")

@@ -745,6 +745,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
                 <img
                   key={f}
                   src={f}
+                  loading="lazy"
                   alt={`foto ${i + 1} do imóvel em ${formatarCidade(d.cidade, d.uf)}`}
                   className="h-40 rounded-md object-cover"
                 />
