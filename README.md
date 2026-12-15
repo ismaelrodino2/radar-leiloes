@@ -1,99 +1,97 @@
 # radar-leiloes
 
-Radar pessoal de imóveis da Caixa nos estados e nas cidades que você escolher. Ele coleta a lista, filtra com regras determinísticas, confere a fundo só os poucos imóveis que sobram e avisa por e-mail. É um projeto de estudo e de portfólio.
+[Versão em português](README.pt-BR.md)
 
-> Estudo e triagem, não assessoria jurídica nem financeira. Nada aqui substitui ler o edital, tirar a matrícula atualizada no cartório e consultar um profissional.
+A personal radar for Brazilian foreclosure and direct-sale properties from **Caixa Econômica Federal**. It downloads the official list, filters it with plain deterministic rules, and only then uses AI on the few properties that survive. It runs entirely on your own machine.
 
-## 1. O problema
+> Study and triage tool, not legal or financial advice. Nothing here replaces reading the auction notice, getting an up-to-date registry certificate, and talking to a professional.
 
-Quem investe em imóvel de leilão gasta horas, todo dia, abrindo o site e refazendo a mesma conta: quanto dinheiro precisa ter na mão (entrada, taxas, dívidas que ficam com o comprador) e se o imóvel tem alguma armadilha, como ocupação, penhora ou fração ideal. A maior parte da lista nunca caberia no caixa de quem está olhando, e o tempo vai embora nessa garimpagem. O radar faz essa triagem sozinho e mostra só o que cabe e passou nas regras de risco escolhidas pelo usuário.
+This is a study and portfolio project. Code, comments and docs are written in Portuguese, because the domain (Brazilian real-estate law, Caixa's data) is Brazilian; this README is the English entry point.
 
-## 2. O que o radar faz
+## The problem
 
-O funil tem duas etapas, e a IA só entra no fim:
+Someone who invests in auction properties spends hours every day opening the same site and redoing the same math: how much cash is needed up front (down payment, taxes, registry fees, auctioneer commission, debts that stay with the buyer), and whether the property hides a trap such as occupancy, liens or an undivided share. Most of the list would never fit that person's budget, and the time goes into sifting through it. The radar does that triage automatically and shows only what fits and passed the risk rules the user chose.
 
-1. **Etapa 1, sobre a lista inteira.** Todo dia o radar baixa a planilha da Caixa, guarda cada versão e o histórico de cada imóvel, e aplica regras que são código comum: preço, cidade, área, tipo de venda e a conta do caixa necessário. Quem não cabe fica de fora, com o motivo guardado.
-2. **Etapa 2, só em quem passou.** Com um clique no botão play da extensão do Chrome, o radar visita a página de cada sobrevivente, lê o texto e aplica as regras de risco (ocupação, financiamento, dívidas). Em seguida baixa a matrícula e o edital, e a IA lê a matrícula (ônus, cancelamentos, fração ideal, data da certidão), sempre citando o trecho de onde tirou cada coisa.
+## How it works
 
-Para o usuário, aparecem duas coisas:
+A two-stage funnel, with AI only at the end:
 
-- **O e-mail diário**, com o resumo do que mudou desde o último envio e o link de cada imóvel.
-- **A página do Radar**, aberta pela extensão. Ela tem uma lista em abas por estado (cabe no caixa, verificado pelo radar, red flag, fora do funil, saiu da lista), com preço, caixa necessário, sobra e motivo em cada linha, e uma tela de detalhe com o caixa decomposto, as red flags em vermelho, as regras conferidas, o histórico de preço e as anotações do usuário. Há também uma tela de configurações, com perfis (conservador, equilibrado, agressivo) e chaves para ligar e desligar cada regra.
+1. **Stage 1, over the whole list.** The radar downloads Caixa's CSV, keeps every version and each property's price history, and applies rules that are ordinary code: price, city, property type, sale modality and the "cash needed" calculation. Anything that doesn't fit is left out, with the reason stored.
+2. **Stage 2, only for the survivors.** With one click on the Chrome extension's play button, the radar visits each survivor's page in the user's own browser, reads the text and applies risk rules (occupancy, financing, debts). It then downloads the registry (matrícula) and the auction notice, and an LLM reads the registry (liens, cancellations, undivided share, certificate date), always citing the passage each fact came from.
 
-Em construção, a **nota de localização**, para não perder tempo com imóvel em lugar ruim. Ela sai só de mapas públicos (OpenStreetMap, Censo 2022 do IBGE e a mancha da enchente de maio de 2024 da UFRGS), sem IA e sem lista pronta de "bairros ruins": comércio a até 1 km, renda do setor comparada com a da cidade, distância da favela ou comunidade urbana mais próxima, se alagou em 2024, se o setor é rural e se a cidade é procurada. Cada sinal aparece com o número medido e quanto somou ou tirou, e os limites são ajustados com lugares de referência que o autor conhece (`radar mapas calibrar`). Por enquanto ela é medida pela linha de comando (`radar localizar`); a regra no funil e a tela vêm depois da calibração. Quando o IBGE não responde, o Radar usa as cópias desses dados que o IPEA publica no GitHub (geobr, censobr e padronizacao_cnefe) e volta ao original quando o IBGE responde de novo; o endereço achado na cópia aparece com o aviso de precisão reduzida. Mapas: © colaboradores do OpenStreetMap (ODbL); IBGE, Censo 2022; IPH/UFRGS (CC BY 4.0); IPEA (geobr, censobr, padronizacao_cnefe).
+What the user gets:
 
-Uma imagem da página do Radar ainda não está no repositório: ela mostraria dados reais, e este repositório é público.
+- **A daily e-mail** summarising what changed since the last one, with a link per property.
+- **The Radar page**, opened from the extension: a home with the best opportunities and what's new, a list by state with a **table / map** toggle, a detail view with the cash breakdown, red flags, the checked rules, price history, and the user's own notes, and a settings screen with profiles (conservative, balanced, aggressive) and a switch per rule.
+- **A location score** built only from public maps (OpenStreetMap, the 2022 Brazilian census, the May 2024 flood extent): nearby shops, area income against the city's, distance to informal settlements, whether it flooded, and so on. No AI and no hand-made "bad neighbourhood" list; each signal shows the measured number and what it added or removed. The score is still marked **provisional** because it hasn't been calibrated against reference places yet, and the UI says so.
+- **A map** (Leaflet + OpenStreetMap, no Google, no API key): one dot per property with a measured address, grouped when they share a spot. Properties without a measured address are listed beside the map, never given an invented position.
 
-## 3. Arquitetura
+There's no screenshot in the repository on purpose: the real page would show actual listings and personal search settings, and this repository is public.
+
+## Architecture
 
 ```
-┌──────────── Servidor (Python, na máquina do usuário) ───────────────┐
-│ coleta CSV → histórico → etapa 1 do funil → fila                    │
-│ baixa matrícula e edital · lê edital · IA (OCR + fluxo LangGraph)   │
-│ e-mail · API HTTP local (FastAPI) · Postgres (Docker)               │
+┌──────────── Server (Python, on the user's machine) ─────────────────┐
+│ CSV ingest → history → funnel stage 1 → queue                       │
+│ registry + notice download · OCR + LLM (LangGraph) · e-mail         │
+│ local HTTP API (FastAPI) · Postgres/PostGIS (Docker)                │
 └────────────────────────────────▲────────────────────────────────────┘
-                                 │ HTTP em localhost, com token
-┌────────────── Extensão do Chrome (Manifest V3, React) ──────────────┐
-│ popup: play, andamento, "abrir o Radar"                             │
-│ página do Radar: lista, detalhe, configurações, anotações           │
-│ worker: pega a fila, abre abas de fundo, lê o texto, devolve        │
+                                 │ HTTP on localhost, token-protected
+┌────────────── Chrome extension (Manifest V3, React) ────────────────┐
+│ popup: play, progress, "open the Radar"                             │
+│ Radar page: home, list/map, detail, settings, notes                 │
+│ worker: takes the queue, opens background tabs, sends back the text │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-Tudo roda na máquina do usuário: o banco é um Postgres no Docker Compose (driver `pg8000`) e a API só escuta em `127.0.0.1`, protegida por um token local. O servidor fica em `backend/` e se divide em camadas:
+The backend (`backend/`) is layered:
 
-- `core`: regras e domínio puros (caixa necessário, regras do funil, estados, nota de confiança, métricas de avaliação). Não importa framework, banco, HTTP nem IA.
-- `adapters`: tudo que toca o mundo (CSV e páginas da Caixa, banco, PDF, OCR com Tesseract via Docker, e-mail, IA).
-- `servicos`: casos de uso que ligam `core` e `adapters`.
+- `core`: pure domain and rules (cash needed, funnel rules, states, confidence score, evaluation metrics). It imports no framework, database, HTTP or AI.
+- `adapters`: everything that touches the world (CSV and Caixa pages, database, PDF, Tesseract OCR via Docker, e-mail, LLMs, map data).
+- `servicos`: use cases wiring `core` and `adapters`.
 - `api`: HTTP (FastAPI).
-- `cli`: comandos do dia a dia (`python -m radar ...`).
-- `mcp`: servidor MCP somente de leitura, para um assistente de IA consultar o banco.
+- `cli`: day-to-day commands (`python -m radar ...`).
+- `mcp`: a **read-only** MCP server so an AI assistant can query the database.
 
-A extensão é fina: só leva o texto da página ao servidor. Quem decide o que é red flag é o `core`, testado em Python.
+The extension is thin: it only carries page text to the server. What counts as a red flag is decided in `core` and tested in Python.
 
-**A regra da IA:** ela só roda no fim do funil, sobre os imóveis que passaram na etapa 1, nunca sobre a lista inteira. LangChain e LangGraph ficam só em `adapters/ia/`, atrás da interface `DocumentAnalyzer`; nenhum outro módulo os importa.
+**The AI rule:** it runs only at the end of the funnel, on properties that passed stage 1, never on the whole list. LangChain and LangGraph live only in `adapters/ia/`, behind a `DocumentAnalyzer` interface; no other module imports them.
 
-## 4. Decisões técnicas e por quê
+## Technical decisions
 
-- **Extensão com botão play, em vez de navegador sem tela.** O site da Caixa tem proteção contra robô. Em vez de disfarçar automação, o radar usa o Chrome do próprio usuário, com uma aba de fundo por vez e um clique humano para começar. Se o site pedir confirmação de que é humano, o imóvel fica "não verificado" e o radar não tenta passar.
-- **Fila calculada.** Quem precisa de visita é decidido na hora, a partir do que já se sabe (passou na etapa 1, visita velha, pedido de nova verificação), sem tabela de tarefas para ficar fora de sincronia.
-- **Estados calculados na leitura.** O estado de cada imóvel não é gravado: sai das preferências, dos switches e dos dados no momento de mostrar. Mudar uma regra recalcula tudo sem nova coleta.
-- **Checagem de trecho contra alucinação.** O modelo precisa citar o trecho da matrícula de onde tirou cada ônus. O código confere se o trecho existe no texto, se o cancelamento está ligado ao ato certo e se a palavra do tipo aparece. O que não confere vira "não verificado" e aparece assim para o usuário.
-- **Confiança calculada pelo código.** A nota de 0 a 1 de cada leitura sai de uma função pura no `core`: perde pontos por ônus que não confere com o texto, fração ideal sem trecho que confira, OCR ruim e data da certidão duvidosa. O modelo nunca dá nota a si mesmo.
-- **Local primeiro, API só quando a confiança é baixa.** A leitura começa num modelo local (Ollama, só CPU, devagar mas sem custo e sem o texto sair da máquina). Se a nota fica abaixo do limiar, ou se o modelo local falha, e o usuário liberou o uso externo, um fluxo LangGraph chama um modelo mais forte uma única vez e fica com a análise de nota maior. Sem a liberação, fica a leitura local com a nota registrada e a tela avisa "confira no PDF".
-- **Anonimização antes de sair da máquina.** Um modelo externo só é aceito com `RADAR_IA_PERMITE_EXTERNO=true`, e o texto vai anonimizado (CPF, CNPJ, RG, nomes depois de marcadores conhecidos e qualquer sequência longa de dígitos viram rótulos; uma última checagem, independente da anonimização, segura o envio se ainda sobrar algo com cara de CPF ou CNPJ). Um nome solto, sem marcador, pode escapar; por isso é opt-in.
-- **LangSmith só para a avaliação opcional.** O tracing automático é recusado (manda prompts para fora). O único uso permitido é `ia avaliar --langsmith`, que envia um dataset anonimizado e as métricas, e recusa o envio de qualquer documento em que ainda caiba um padrão de CPF ou CNPJ.
-- **Mapas no PostGIS, conversão em container.** As consultas de distância e de "ponto dentro de polígono" rodam no banco, e o GDAL roda num container: nenhuma biblioteca de geometria com DLL própria no Windows. A distância é em linha reta (1 km para o comércio), e o `core` só recebe números, então um motor de rotas pode entrar depois sem mexer na nota.
-- **IPEA como reserva do IBGE.** O FTP do IBGE às vezes fica dias fora do ar. As cópias do IPEA entram só nessa hora e saem quando o original volta, porque o CNEFE da cópia guarda pontos menos precisos (face de quadra). O Parquet da cópia é lido com `pyarrow`; a geometria continua no PostGIS.
-- **TDD e arquitetura em camadas.** Primeiro o teste, visto falhando; os testes nunca chamam modelo nem Tesseract de verdade e usam textos sintéticos escritos à mão.
-- **CI e pre-commit.** Há workflows do GitHub Actions para o backend (ruff, format, mypy e pytest com Postgres) e para a extensão, e um `pre-commit` com ruff.
+- **A Chrome extension with a play button instead of a headless browser.** Caixa's site has bot protection. Rather than disguise automation, the radar uses the user's own Chrome, one background tab at a time and a human click to start. If the site asks to confirm the visitor is human, the property stays "unverified" and the radar does not try to get past it.
+- **A computed queue and computed states.** Who needs a visit, and each property's state, are derived at read time from what is already known, with no task table to drift out of sync. Changing a rule recomputes everything without a new download.
+- **Guarding against hallucination.** The model must quote the registry passage behind every lien; the code checks the quote exists in the text, that a cancellation points at the right entry, and that the type word appears. Whatever doesn't check out shows as "unverified".
+- **Confidence computed by code, never by the model.** A pure function scores each reading and loses points for liens that don't match the text, an undivided share without a matching quote, poor OCR and a doubtful certificate date.
+- **Local first, a paid API only when confidence is low.** Reading starts on a local model (Ollama, CPU only: slow, free, text never leaves the machine). If the score is below a threshold and the user opted in, a LangGraph flow calls a stronger model once and keeps the better analysis.
+- **Anonymisation before anything leaves the machine.** External models are opt-in and receive anonymised text (CPF, CNPJ, RG, names after known markers and long digit runs are replaced by labels), with an independent last check that blocks the call if something still looks like a CPF or CNPJ. LangSmith tracing is refused; only an anonymised evaluation dataset can be sent, on request.
+- **Maps in PostGIS, conversion in a container.** Distance and point-in-polygon queries run in the database and GDAL runs in a container, so no geometry library with its own DLLs is needed on Windows. The IPEA's public copies of the census data are a fallback when IBGE's servers are down.
+- **TDD.** Test first, watched failing. Tests never call a model or Tesseract for real and use hand-written synthetic texts.
+- **CI and pre-commit.** GitHub Actions workflows for the backend (ruff, format, mypy, pytest with a Postgres service) and the extension, and a ruff pre-commit hook.
 
-## 5. Resultados da avaliação de IA
+## Stack
 
-O comando `ia avaliar` compara modelos na leitura de matrículas rotuladas à mão, em acerto, tempo e custo. **A avaliação ainda não foi rodada**, porque depende de rótulos que só o dono do projeto pode fazer, lendo matrículas reais que não vão para o repositório. Por isso a tabela abaixo está sem números, e nenhum número será inventado aqui. O passo a passo está em [`docs/avaliacao-ia.md`](docs/avaliacao-ia.md).
+- **Backend:** Python 3.13+, FastAPI, SQLAlchemy, Alembic, PostgreSQL + PostGIS, httpx, LangChain / LangGraph, Ollama, Tesseract OCR, an MCP server; managed with `uv`; tested with pytest, ruff and mypy.
+- **Extension:** TypeScript, React 19, Vite, Tailwind CSS v4, shadcn/ui, Leaflet; tested with Vitest, Testing Library and Playwright.
 
-| Modelo | Documentos | Erros | Precisão (ônus) | Revocação (ônus) | Acerto da fração ideal | Acerto da data | Tempo médio (s) | Custo (US$) | Escaladas |
-|---|---|---|---|---|---|---|---|---|---|
-| a preencher | | | | | | | | | |
+## What it will never do
 
-Quando rodar, só entram números nesta tabela, nunca texto de matrícula. Na avaliação, cada modelo lê sozinho (sem o fluxo de escalada), então "Escaladas" fica em 0.
+- Place bids, register for an auction, pay, accept terms or log in on the user's behalf.
+- Disguise automation to get past an anti-bot check, or solve a "confirm you are human" challenge.
+- Show property data that didn't come from the source, or guess a field the source didn't give.
+- Run AI over the whole list.
 
-## 6. Como rodar
+## Status and limits
 
-- Servidor, banco, comandos e IA: [`backend/README.md`](backend/README.md).
-- Extensão do Chrome e página do Radar: [`extension/README.md`](extension/README.md).
-- Variáveis de ambiente: [`.env.example`](.env.example).
-- Decisões de produto e regras de negócio: [`docs/contexto-projeto.md`](docs/contexto-projeto.md) e a spec em `docs/superpowers/specs/`.
+- Works end to end for Caixa, for the states and cities you pick. The location maps exist only for Rio Grande do Sul; properties in other states show as "not found" on the map.
+- The location score is provisional (not calibrated), and the AI evaluation (`ia avaliar`) hasn't been run yet: it depends on registries labelled by hand, which can't be committed. No numbers are invented: the results table in [`README.pt-BR.md`](README.pt-BR.md) is empty until it is, and the how-to is in [`docs/avaliacao-ia.md`](docs/avaliacao-ia.md).
+- It runs on one machine: no login, multi-user mode or cloud deployment.
 
-## 7. Limites e aviso
+## Running it
 
-O radar é estudo e triagem, não assessoria jurídica nem financeira. "Verificado pelo radar" nunca quer dizer "perfeito": ocupação, matrícula atualizada no cartório e valor de mercado continuam com o usuário, e a tela lista isso.
+- Server, database, commands and AI: [`backend/README.md`](backend/README.md).
+- Chrome extension and the Radar page: [`extension/README.md`](extension/README.md).
+- Environment variables: [`.env.example`](.env.example).
+- Product decisions and business rules: [`docs/contexto-projeto.md`](docs/contexto-projeto.md), and the specs and plans under `docs/superpowers/`.
 
-O que o radar nunca faz, mesmo que fosse possível:
-
-- dar lance, se habilitar, pagar, aceitar termos ou fazer login em nome do usuário;
-- disfarçar automação para passar por um anti-robô, ou resolver um desafio de "confirme que é humano";
-- mostrar dado de imóvel que não veio da fonte, ou chutar um campo que a fonte não deu;
-- rodar IA sobre a lista inteira.
-
-Por enquanto cobre só a Caixa (você escolhe os estados e as cidades da lista do IBGE; os mapas de localização existem só para o RS), e roda na máquina de quem o usa: não há login, multiusuário nem deploy na nuvem.
+Collected data (CSV, HTML, registries, notices) is kept in `dados/`, which git ignores. No course material and no real property or personal data are in this repository.
