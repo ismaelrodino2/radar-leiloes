@@ -92,8 +92,14 @@ function CartaoDoGrupo({ grupo, abrir }: { grupo: GrupoMapa; abrir: (numero: str
 
 function SemPonto({ itens, abrir }: { itens: ItemImovel[]; abrir: (numero: string) => void }) {
   return (
-    <section aria-label="Sem ponto no mapa" className="space-y-2">
-      <h3 className="text-xs font-extrabold tracking-wider uppercase">Sem ponto no mapa ({itens.length})</h3>
+    <section
+      role="region"
+      aria-label="Sem ponto no mapa"
+      className="max-h-96 space-y-2 overflow-y-auto rounded-xl border bg-card px-3 pb-3 lg:h-full lg:max-h-none"
+    >
+      <h3 className="sticky top-0 bg-card py-2 text-xs font-extrabold tracking-wider uppercase">
+        Sem ponto no mapa ({itens.length})
+      </h3>
       <ul className="space-y-1.5 text-xs text-muted-foreground">
         {itens.map((item) => (
           <li key={item.numero}>
@@ -125,10 +131,10 @@ export function VisaoMapa({ itens, abrir }: Props) {
           <Label htmlFor={idChave}>só os que passaram na etapa 1</Label>
         </div>
       </div>
-      <div className="grid gap-4 lg:grid-cols-[1fr_16rem]">
-        <div className="relative isolate min-w-0">
+      <div className="grid gap-4 lg:h-[calc(100vh-16rem)] lg:min-h-[28rem] lg:grid-cols-[1fr_16rem]">
+        <div className="relative isolate h-[60vh] min-w-0 lg:h-full">
           {grupos.length === 0 ? (
-            <p className="rounded-xl border bg-card p-6 text-muted-foreground">Nenhum imóvel com ponto no mapa aqui.</p>
+            <p className="h-full rounded-xl border bg-card p-6 text-muted-foreground">Nenhum imóvel com ponto no mapa aqui.</p>
           ) : (
             <>
               <MapaLeaflet grupos={grupos} selecionado={aberto?.chave ?? null} aoSelecionar={setSelecionado} />

@@ -113,4 +113,11 @@ describe("VisaoMapa", () => {
     render(<VisaoMapa itens={[com("1")]} abrir={vi.fn()} />)
     expect(screen.getByTestId("mapa").parentElement).toHaveClass("isolate")
   })
+
+  it("a lista dos sem ponto rola por conta própria, com o título fixo, e não estica a página", () => {
+    render(<VisaoMapa itens={[com("1"), SEM_PONTO_A, SEM_PONTO_B]} abrir={vi.fn()} />)
+    const lista = screen.getByRole("region", { name: "Sem ponto no mapa" })
+    expect(lista).toHaveClass("overflow-y-auto")
+    expect(screen.getByRole("heading", { name: /Sem ponto no mapa/ })).toHaveClass("sticky")
+  })
 })
