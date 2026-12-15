@@ -217,6 +217,8 @@ class AvaliacaoLocalizacao:
     # nota parcial acima do limite ainda pode ficar fraca. `None` = igual à nota.
     pior_nota: int | None = None
     enderecos_reserva: bool = False
+    # Onde o endereço foi achado (para o mapa); `None` sem endereço achado.
+    ponto: Ponto | None = None
 
 
 TEXTO_PRECISAO: Mapping[PrecisaoEndereco, str] = MappingProxyType(
@@ -376,6 +378,7 @@ def avaliar_localizacao(
         nota <= parametros.limite,
         pior_nota,
         medicao.enderecos_reserva,
+        medicao.ponto,
     )
 
 

@@ -1,9 +1,15 @@
 import { act, render, screen } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ErroApi } from "../../src/api"
 import { App } from "../../src/radar/App"
+import type { PropsMapaLeaflet } from "../../src/radar/mapa/MapaLeaflet"
 import { apiFalsa } from "./apiFalsa"
 import { DETALHE, ITEM } from "./dados"
+
+// O Leaflet não roda em jsdom.
+vi.mock("../../src/radar/mapa/MapaLeaflet", () => ({
+  MapaLeaflet: ({ grupos }: PropsMapaLeaflet) => <div data-testid="mapa">{grupos.length} grupos</div>,
+}))
 
 const RODAPE = "Estudo e triagem, não assessoria jurídica nem financeira."
 
@@ -65,5 +71,23 @@ describe("App", () => {
     })
     expect(await screen.findByText(/Serra Inventada – SP/)).toBeInTheDocument()
     expect(api.abrirInicio).toHaveBeenCalledTimes(1)
+  })
+  it("do detalhe, '← Imóveis' volta para o mapa quando a lista estava no mapa", async () => {
+    window.location.hash = "#/?ver=mapa"
+    const noMapa = { ...ITEM, ponto: { lat: -30.0, lon: -51.2 }, precisao_ponto: "numero" as const, motivo_sem_ponto: null }
+    render(<App api={apiFalsa({ imoveis: [noMapa], detalhe: DETALHE })} />)
+    expect(await screen.findByTestId("mapa")).toBeInTheDocument()
+    act(() => {
+      window.location.hash = "#/imovel/1000000000001"
+      window.dispatchEvent(new HashChangeEvent("hashchange"))
+    })
+    expect(await screen.findByText("Por que interessa")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "← Imóveis" })).toHaveAttribute("href", "#/?ver=mapa")
+    // Volta para a tabela, para a visão do mapa não vazar para os outros testes.
+    act(() => {
+      window.location.hash = "#/"
+      window.dispatchEvent(new HashChangeEvent("hashchange"))
+    })
+    expect(await screen.findByRole("table")).toBeInTheDocument()
   })
 })

@@ -43,7 +43,7 @@ import {
 } from "../formato"
 import { dinheiroParaEditar, lerDinheiro } from "../dinheiro"
 import { SeloNovidade } from "../inicio"
-import { hashDe } from "../rotas"
+import { hashDe, rotaDaLista } from "../rotas"
 import { Erro } from "./Erro"
 import { Localizacao } from "./Localizacao"
 import { Respostas } from "./Respostas"
@@ -440,7 +440,7 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
 
   return (
     <div className="space-y-4 p-6">
-      <a className="text-sm text-muted-foreground hover:underline" href={hashDe({ tela: "lista" })}>
+      <a className="text-sm text-muted-foreground hover:underline" href={hashDe(rotaDaLista())}>
         ← Imóveis
       </a>
 

@@ -336,3 +336,12 @@ def test_nao_achado_na_copia_nao_fala_de_precisao_reduzida() -> None:
 def test_atribuicao_cita_o_ipea() -> None:
     assert "IPEA" in ATRIBUICAO_MAPAS
     assert "geobr" in ATRIBUICAO_MAPAS
+
+
+def test_avaliacao_guarda_o_ponto_da_medicao() -> None:
+    assert avaliar().ponto == Ponto(-51.2, -30.0)
+
+
+def test_endereco_nao_achado_nao_tem_ponto() -> None:
+    a = avaliar_localizacao(Medicao(PrecisaoEndereco.NAO_ACHADO, None, None))
+    assert a.ponto is None

@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import (
@@ -79,6 +79,11 @@ class RedFlagSaida(BaseModel):
     nota: str | None
 
 
+class PontoSaida(BaseModel):
+    lat: float
+    lon: float
+
+
 class ImovelSaida(BaseModel):
     numero: str
     cidade: str
@@ -110,6 +115,13 @@ class ImovelSaida(BaseModel):
     novidade: TipoNovidade | None = None
     queda_percentual: str | None = None
     fotos: list[str] = []
+    # O mapa: onde o endereço foi achado (null sem ponto), como foi achado, por que não há ponto,
+    # se o imóvel passou na etapa 1 e o texto da precisão (o mesmo do detalhe).
+    ponto: PontoSaida | None
+    precisao_ponto: Literal["numero", "numero_vizinho", "rua"] | None
+    motivo_sem_ponto: Literal["nao_achado", "nao_medido"] | None
+    passou_na_etapa1: bool
+    texto_precisao: str | None
 
 
 class InicioSaida(BaseModel):
@@ -223,7 +235,6 @@ class DetalheImovelSaida(ImovelSaida):
     aceita_financiamento: bool
     # Percentual que a pessoa quer financiar; nulo quando ela não quer financiar.
     financiamento_preferido: str | None
-    passou_na_etapa1: bool
 
 
 FUSO_LOCAL = ZoneInfo("America/Sao_Paulo")
