@@ -10,6 +10,7 @@ from radar.adapters.banco.repositorio import (
     fotos_das_ultimas_visitas,
     gravar_marcas_abertura,
     ler_marcas_abertura,
+    maior_id_do_historico,
     numeros_com_evento_desde,
     quedas_de_preco,
 )
@@ -36,23 +37,36 @@ class Inicio:
     fotos: dict[str, tuple[str, ...]]
 
 
-def _novidades_desde(
-    sessao: Session, avaliados: Sequence[ImovelAvaliado], desde: datetime
+def _novidades_na_janela(
+    sessao: Session,
+    avaliados: Sequence[ImovelAvaliado],
+    desde: datetime,
+    apos_id: int | None,
+    ate_id: int,
 ) -> dict[str, Novidade]:
+    """As novidades entre dois ids do histórico; sem `apos_id`, desde o horário `desde`.
+
+    O id vale mais que o horário: a coleta carimba o horário do início e grava no fim, então um
+    evento gravado depois de uma abertura pode ter horário anterior a ela.
+    """
+    inicio = None if apos_id is not None else desde
+    janela = {"apos_id": apos_id, "ate_id": ate_id}
     return novidades(
         avaliados,
-        numeros_com_evento_desde(sessao, desde, EventoHistorico.ENTROU),
-        numeros_com_evento_desde(sessao, desde, EventoHistorico.VOLTOU),
-        quedas_de_preco(sessao, desde),
+        numeros_com_evento_desde(sessao, inicio, EventoHistorico.ENTROU, **janela),
+        numeros_com_evento_desde(sessao, inicio, EventoHistorico.VOLTOU, **janela),
+        quedas_de_preco(sessao, inicio, **janela),
     )
 
 
 def abrir_radar(sessao: Session, configuracao: Configuracao, agora: datetime) -> Inicio:
     """Registra a abertura e monta o início contra o começo da janela das novidades."""
-    marcas = registrar_abertura(ler_marcas_abertura(sessao), agora)
+    # Lido antes de tudo: o que a coleta gravar depois fica para a próxima abertura.
+    historico_ate = maior_id_do_historico(sessao)
+    marcas = registrar_abertura(ler_marcas_abertura(sessao), agora, historico_ate)
     gravar_marcas_abertura(sessao, marcas)
     avaliados = avaliar_com_estado(sessao, configuracao, agora)
-    novas = _novidades_desde(sessao, avaliados, marcas.desde)
+    novas = _novidades_na_janela(sessao, avaliados, marcas.desde, marcas.desde_id, historico_ate)
     top = melhores(avaliados)
     em_top = {a.resultado.imovel.numero for a in top}
     candidatas = [a for a in avaliados if a.resultado.imovel.numero in novas]
@@ -79,17 +93,26 @@ def abrir_radar(sessao: Session, configuracao: Configuracao, agora: datetime) ->
 def novidades_atuais(
     sessao: Session, avaliados: Sequence[ImovelAvaliado], agora: datetime
 ) -> dict[str, Novidade]:
-    """As novidades contra o `desde` gravado, sem registrar abertura (sem marcas: 24 h)."""
+    """As novidades contra a marca anterior gravada, sem registrar abertura (sem marcas: 24 h)."""
+    historico_ate = maior_id_do_historico(sessao)
     marcas = ler_marcas_abertura(sessao)
-    desde = marcas.desde if marcas is not None else agora - JANELA_PRIMEIRA_ABERTURA
-    return _novidades_desde(sessao, avaliados, desde)
+    if marcas is None:
+        return _novidades_na_janela(
+            sessao, avaliados, agora - JANELA_PRIMEIRA_ABERTURA, None, historico_ate
+        )
+    return _novidades_na_janela(sessao, avaliados, marcas.desde, marcas.desde_id, historico_ate)
 
 
 def contar_oportunidades(
     sessao: Session, configuracao: Configuracao, agora: datetime
 ) -> list[ImovelAvaliado]:
     """As oportunidades novas desde a última abertura (sem marcas: 24 h), a melhor primeiro."""
+    historico_ate = maior_id_do_historico(sessao)
     marcas = ler_marcas_abertura(sessao)
-    desde = marcas.ultima if marcas is not None else agora - JANELA_PRIMEIRA_ABERTURA
     avaliados = avaliar_com_estado(sessao, configuracao, agora)
-    return oportunidades_novas(avaliados, _novidades_desde(sessao, avaliados, desde))
+    if marcas is None:
+        desde, apos_id = agora - JANELA_PRIMEIRA_ABERTURA, None
+    else:
+        desde, apos_id = marcas.ultima, marcas.ultima_id
+    novas = _novidades_na_janela(sessao, avaliados, desde, apos_id, historico_ate)
+    return oportunidades_novas(avaliados, novas)

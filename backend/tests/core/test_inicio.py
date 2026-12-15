@@ -141,17 +141,29 @@ def test_oportunidades_novas_sao_novidades_elegiveis_na_ordem_dos_melhores() -> 
     assert numeros(oportunidades_novas([a, b, c, vermelha], novas)) == ["2", "1"]
 
 
+def marcas(
+    ultima: datetime, marca: datetime, desde: datetime, ids: tuple[int, int, int | None]
+) -> MarcasAbertura:
+    ultima_id, marca_id, desde_id = ids
+    return MarcasAbertura(ultima, marca, desde, ultima_id, marca_id, desde_id)
+
+
 def test_primeira_abertura_cobre_24_horas() -> None:
-    assert registrar_abertura(None, AGORA) == MarcasAbertura(AGORA, AGORA, AGORA - DIA)
+    # Sem abertura anterior, não há marca de id: a janela é a de horário (24 h).
+    esperado = marcas(AGORA, AGORA, AGORA - DIA, (10, 10, None))
+    assert registrar_abertura(None, AGORA, historico_ate=10) == esperado
 
 
 def test_abertura_antes_de_30_minutos_so_move_a_ultima() -> None:
-    m = MarcasAbertura(AGORA, AGORA, AGORA - DIA)
+    m = marcas(AGORA, AGORA, AGORA - DIA, (10, 10, None))
     depois = AGORA + timedelta(minutes=29)
-    assert registrar_abertura(m, depois) == MarcasAbertura(depois, AGORA, AGORA - DIA)
+    esperado = marcas(depois, AGORA, AGORA - DIA, (15, 10, None))
+    assert registrar_abertura(m, depois, historico_ate=15) == esperado
 
 
 def test_abertura_depois_de_30_minutos_vira_a_marca() -> None:
-    m = MarcasAbertura(AGORA, AGORA, AGORA - DIA)
+    m = marcas(AGORA, AGORA, AGORA - DIA, (12, 10, None))
     depois = AGORA + timedelta(minutes=30)
-    assert registrar_abertura(m, depois) == MarcasAbertura(depois, depois, AGORA)
+    # A janela nova começa no id da marca anterior, não no horário dela.
+    esperado = marcas(depois, depois, AGORA, (20, 20, 10))
+    assert registrar_abertura(m, depois, historico_ate=20) == esperado

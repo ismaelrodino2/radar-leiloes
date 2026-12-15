@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
@@ -96,14 +96,28 @@ def oportunidades_novas(
 
 @dataclass(frozen=True)
 class MarcasAbertura:
+    """As marcas de abertura, em horário e em id de `historico_imoveis`.
+
+    O id vale mais que o horário: a coleta carimba o horário do início e grava no fim, então um
+    evento pode ter horário anterior à abertura e ainda não estar no banco quando ela aconteceu.
+    """
+
     ultima: datetime  # última abertura de qualquer tipo
     marca: datetime  # última abertura que contou
     desde: datetime  # a marca anterior: começo da janela das novidades
+    ultima_id: int  # maior id do histórico na última abertura de qualquer tipo
+    marca_id: int  # maior id do histórico na última abertura que contou
+    desde_id: int | None  # o id da marca anterior; None na primeira abertura (vale `desde`)
 
 
-def registrar_abertura(atual: MarcasAbertura | None, agora: datetime) -> MarcasAbertura:
+def registrar_abertura(
+    atual: MarcasAbertura | None, agora: datetime, historico_ate: int
+) -> MarcasAbertura:
+    """As marcas depois de abrir o Radar agora, com `historico_ate` o maior id do histórico."""
     if atual is None:
-        return MarcasAbertura(agora, agora, agora - JANELA_PRIMEIRA_ABERTURA)
+        return MarcasAbertura(
+            agora, agora, agora - JANELA_PRIMEIRA_ABERTURA, historico_ate, historico_ate, None
+        )
     if agora - atual.marca < INTERVALO_ABERTURA:
-        return MarcasAbertura(agora, atual.marca, atual.desde)
-    return MarcasAbertura(agora, agora, atual.marca)
+        return replace(atual, ultima=agora, ultima_id=historico_ate)
+    return MarcasAbertura(agora, agora, atual.marca, historico_ate, historico_ate, atual.marca_id)

@@ -9,6 +9,7 @@ from radar.adapters.banco.repositorio import (
     fotos_das_ultimas_visitas,
     gravar_marcas_abertura,
     ler_marcas_abertura,
+    maior_id_do_historico,
     numeros_com_evento_desde,
 )
 from radar.core.historico import EventoHistorico
@@ -25,9 +26,9 @@ def test_sem_abertura_le_none(fabrica: sessionmaker[Session]) -> None:
 
 
 def test_grava_e_le_as_marcas(fabrica: sessionmaker[Session]) -> None:
-    primeira = MarcasAbertura(T1, T1 - timedelta(hours=1), T1 - timedelta(days=1))
+    primeira = MarcasAbertura(T1, T1 - timedelta(hours=1), T1 - timedelta(days=1), 7, 5, None)
     segunda = MarcasAbertura(
-        T1 + timedelta(hours=2), T1 + timedelta(hours=1), T1 - timedelta(hours=3)
+        T1 + timedelta(hours=2), T1 + timedelta(hours=1), T1 - timedelta(hours=3), 12, 9, 5
     )
     with fabrica.begin() as s:
         gravar_marcas_abertura(s, primeira)
@@ -54,6 +55,25 @@ def test_numeros_com_evento_desde_separa_entrou_de_voltou(
         assert numeros_com_evento_desde(s, depois, EventoHistorico.VOLTOU) == {NUMERO}
         fim = AGORA + timedelta(hours=5)
         assert numeros_com_evento_desde(s, fim, EventoHistorico.VOLTOU) == set()
+
+
+def test_numeros_com_evento_desde_filtra_pelos_ids(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    outro = LINHA_OK.replace(NUMERO, "1000000000002")
+    _preparar(fabrica, tmp_path, [LINHA_OK], AGORA)
+    with fabrica() as s:
+        marco = maior_id_do_historico(s)
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_OK, outro], AGORA + timedelta(hours=2))
+    with fabrica() as s:
+        fim = maior_id_do_historico(s)
+        # Sem horário: só os ids contam (o horário da coleta pode ser anterior à marca).
+        entrou = EventoHistorico.ENTROU
+        assert numeros_com_evento_desde(s, None, entrou, apos_id=marco, ate_id=fim) == {
+            "1000000000002"
+        }
+        assert numeros_com_evento_desde(s, None, entrou, apos_id=0, ate_id=marco) == {NUMERO}
+        assert numeros_com_evento_desde(s, None, entrou, apos_id=fim) == set()
 
 
 def _visita_ok(numero: str, quando: object, fotos: list[str] | None) -> VisitaModelo:

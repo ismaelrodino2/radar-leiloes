@@ -5,11 +5,15 @@ from typing import Any
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from radar.adapters.banco.repositorio import gravar_marcas_abertura, ler_marcas_abertura
+from radar.adapters.banco.repositorio import (
+    gravar_marcas_abertura,
+    ler_marcas_abertura,
+    maior_id_do_historico,
+)
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.api.app import criar_app
 from radar.core.inicio import MarcasAbertura
-from tests.fabricas import AUTH, LINHA_OK, MUNICIPIOS_API, _preparar
+from tests.fabricas import AUTH, LINHA_OK, MUNICIPIOS_API, _coletar_arquivo, _preparar
 
 FabricaSessao = sessionmaker[Session]
 NUMERO = "1000000000001"
@@ -102,11 +106,17 @@ def test_contagem_nao_registra_abertura(fabrica: FabricaSessao, tmp_path: Path) 
         assert ler_marcas_abertura(s) is None
 
 
+def _maior_id(fabrica: FabricaSessao) -> int:
+    with fabrica() as s:
+        return maior_id_do_historico(s)
+
+
 def test_reabrir_depois_de_30_minutos_move_a_janela_para_a_marca_anterior(
     fabrica: FabricaSessao, tmp_path: Path
 ) -> None:
     agora = datetime.now(UTC)
     _preparar(fabrica, tmp_path, [LINHA_OK, LINHA_OUTRO], agora - timedelta(hours=3))
+    marco = _maior_id(fabrica)
     with fabrica.begin() as s:
         gravar_marcas_abertura(
             s,
@@ -114,6 +124,9 @@ def test_reabrir_depois_de_30_minutos_move_a_janela_para_a_marca_anterior(
                 ultima=agora - timedelta(hours=2),
                 marca=agora - timedelta(hours=2),
                 desde=agora - timedelta(hours=5),
+                ultima_id=marco,
+                marca_id=marco,
+                desde_id=0,
             ),
         )
     d = _cliente(fabrica).post("/inicio", headers=AUTH).json()
@@ -123,3 +136,64 @@ def test_reabrir_depois_de_30_minutos_move_a_janela_para_a_marca_anterior(
     with fabrica() as s:
         marcas = ler_marcas_abertura(s)
     assert marcas is not None and marcas.desde == agora - timedelta(hours=2)
+    assert marcas.desde_id == marco and marcas.marca_id == marcas.ultima_id == marco
+
+
+def test_evento_gravado_depois_da_abertura_com_horario_anterior_e_novidade(
+    fabrica: FabricaSessao, tmp_path: Path
+) -> None:
+    # A coleta carimba o horário do começo e grava no fim: o evento pode ter horário anterior a
+    # uma abertura que aconteceu durante a coleta. O id (maior que o marco da abertura) decide.
+    agora = datetime.now(UTC)
+    _preparar(fabrica, tmp_path, [LINHA_OK], agora - timedelta(hours=4))
+    marco = _maior_id(fabrica)
+    with fabrica.begin() as s:
+        gravar_marcas_abertura(
+            s,
+            MarcasAbertura(
+                ultima=agora - timedelta(hours=2),
+                marca=agora - timedelta(hours=2),
+                desde=agora - timedelta(hours=5),
+                ultima_id=marco,
+                marca_id=marco,
+                desde_id=0,
+            ),
+        )
+    # A coleta que começou antes da abertura (3 h atrás) e só gravou depois dela.
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_OK, LINHA_OUTRO], agora - timedelta(hours=3))
+    d = _cliente(fabrica).post("/inicio", headers=AUTH).json()
+    novidades = {i["numero"]: i["novidade"] for i in d["melhores"] + d["novidades"]}
+    assert novidades.get(OUTRO) == "novo"
+    assert novidades.get(NUMERO) is None
+
+
+def test_contagem_zera_pela_ultima_abertura_mas_a_pagina_mantem_as_novidades(
+    fabrica: FabricaSessao, tmp_path: Path
+) -> None:
+    # Review Focus 1: reabrir antes de 30 minutos move só a última abertura. O ícone zera; a
+    # página continua mostrando as novidades contra a marca anterior.
+    agora = datetime.now(UTC)
+    _preparar(fabrica, tmp_path, [LINHA_OK, LINHA_OUTRO], agora - timedelta(hours=3))
+    marco = _maior_id(fabrica)
+    with fabrica.begin() as s:
+        gravar_marcas_abertura(
+            s,
+            MarcasAbertura(
+                ultima=agora - timedelta(minutes=5),
+                marca=agora - timedelta(minutes=10),
+                desde=agora - timedelta(hours=5),
+                ultima_id=marco,
+                marca_id=marco,
+                desde_id=0,
+            ),
+        )
+    c = _cliente(fabrica)
+    assert c.get("/inicio/contagem", headers=AUTH).json() == {
+        "oportunidades_novas": 0,
+        "melhor": None,
+    }
+    lista = {i["numero"]: i["novidade"] for i in c.get("/imoveis", headers=AUTH).json()}
+    assert lista == {NUMERO: "novo", OUTRO: "novo"}
+    d = c.post("/inicio", headers=AUTH).json()
+    assert {i["novidade"] for i in d["melhores"]} == {"novo"}
+    assert c.get("/inicio/contagem", headers=AUTH).json()["oportunidades_novas"] == 0

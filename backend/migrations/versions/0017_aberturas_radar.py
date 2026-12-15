@@ -25,6 +25,10 @@ def upgrade() -> None:
         sa.Column("ultima", sa.DateTime(timezone=True), nullable=False),
         sa.Column("marca", sa.DateTime(timezone=True), nullable=False),
         sa.Column("desde", sa.DateTime(timezone=True), nullable=False),
+        # Os mesmos marcos em id de historico_imoveis (o id vale mais que o horário).
+        sa.Column("ultima_id", sa.Integer(), nullable=False),
+        sa.Column("marca_id", sa.Integer(), nullable=False),
+        sa.Column("desde_id", sa.Integer(), nullable=True),
         sa.CheckConstraint("id = 1", name="ck_aberturas_radar_linha_unica"),
         sa.PrimaryKeyConstraint("id"),
     )

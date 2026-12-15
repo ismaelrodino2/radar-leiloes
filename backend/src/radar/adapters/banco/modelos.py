@@ -156,6 +156,9 @@ class AberturaRadarModelo(Base):
     ultima: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     marca: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     desde: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ultima_id: Mapped[int] = mapped_column(Integer)
+    marca_id: Mapped[int] = mapped_column(Integer)
+    desde_id: Mapped[int | None] = mapped_column(Integer)
 
 
 class VisitaModelo(Base):

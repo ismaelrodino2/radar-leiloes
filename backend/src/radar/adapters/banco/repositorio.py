@@ -1256,7 +1256,14 @@ def ler_marcas_abertura(sessao: Session) -> MarcasAbertura | None:
     modelo = sessao.get(AberturaRadarModelo, 1)
     if modelo is None:
         return None
-    return MarcasAbertura(modelo.ultima, modelo.marca, modelo.desde)
+    return MarcasAbertura(
+        modelo.ultima,
+        modelo.marca,
+        modelo.desde,
+        modelo.ultima_id,
+        modelo.marca_id,
+        modelo.desde_id,
+    )
 
 
 def gravar_marcas_abertura(sessao: Session, marcas: MarcasAbertura) -> None:
@@ -1268,6 +1275,9 @@ def gravar_marcas_abertura(sessao: Session, marcas: MarcasAbertura) -> None:
     modelo.ultima = marcas.ultima
     modelo.marca = marcas.marca
     modelo.desde = marcas.desde
+    modelo.ultima_id = marcas.ultima_id
+    modelo.marca_id = marcas.marca_id
+    modelo.desde_id = marcas.desde_id
     sessao.flush()
 
 
@@ -1340,12 +1350,19 @@ def entraram_desde(
     )
 
 
-def numeros_com_evento_desde(sessao: Session, desde: datetime, evento: EventoHistorico) -> set[str]:
-    """Números com um evento do tipo dado registrado a partir de `desde`."""
+def numeros_com_evento_desde(
+    sessao: Session,
+    desde: datetime | None,
+    evento: EventoHistorico,
+    *,
+    apos_id: int | None = None,
+    ate_id: int | None = None,
+) -> set[str]:
+    """Números com um evento do tipo dado na janela (horário e/ou ids, como `entraram_desde`)."""
     h = HistoricoImovelModelo
     return set(
         sessao.scalars(
-            select(h.numero).where(h.evento == evento.value, *_janela(desde, None, None))
+            select(h.numero).where(h.evento == evento.value, *_janela(desde, apos_id, ate_id))
         )
     )
 
