@@ -140,11 +140,13 @@ def test_endereco_achado_na_copia_do_ipea_fica_marcado(
 ) -> None:
     carregar_exemplo(mapas_vazios, tmp_path)
     with mapas_vazios.connect() as c:
-        assert not medir_endereco(c, CIDADE, "CENTRO", "R. DAS FLORES, N. 10").enderecos_reserva
+        assert not medir_endereco(
+            c, "RS", CIDADE, "CENTRO", "R. DAS FLORES, N. 10"
+        ).enderecos_reserva
     _enderecos_da_copia(mapas_vazios)
     with mapas_vazios.connect() as c:
-        assert medir_endereco(c, CIDADE, "CENTRO", "R. DAS FLORES, N. 10").enderecos_reserva
-        dado = medir_endereco(c, CIDADE, "CENTRO", "", Ponto(-51.2, -29.999))
+        assert medir_endereco(c, "RS", CIDADE, "CENTRO", "R. DAS FLORES, N. 10").enderecos_reserva
+        dado = medir_endereco(c, "RS", CIDADE, "CENTRO", "", Ponto(-51.2, -29.999))
     assert not dado.enderecos_reserva
 
 
