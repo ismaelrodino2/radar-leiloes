@@ -10,7 +10,7 @@ A lista de Imóveis é "preto no branco": quase tudo cai em "Fora do funil", sem
 
 - Uma aba **"Quase passou"**: imóveis reprovados por **um motivo só** (qualquer um: caixa, preço, cidade, financiamento...). Quando o motivo é o caixa, o card diz **quanto falta**.
 - Um seletor **"Ordenar por"**: Relevância (padrão), Novos primeiro, Menor caixa necessário, Maior desconto.
-- Uma chave **"só novos"**: o que entrou (ou voltou) na lista desde a última abertura do Radar, em qualquer estado.
+- Uma chave **"só novos"**: o que entrou (ou voltou) na lista desde a última abertura do Radar, em qualquer estado, menos "Saiu da lista" (quem entrou e já saiu não é novo).
 - Os dados vêm só da fonte: motivos, caixa, desconto e histórico já existentes. Nada é inventado.
 
 ## Não objetivos
@@ -39,7 +39,7 @@ A lista de Imóveis é "preto no branco": quase tudo cai em "Fora do funil", sem
 
 - **quase_passou:** estado `fora_do_funil` e exatamente **um** motivo de reprovação (`resultado.motivos`).
 - **falta_caixa:** se quase_passou e o motivo é o caixa, o valor que falta (a sobra é negativa); senão `None`.
-- **novo_na_lista:** o número teve evento `ENTROU` ou `VOLTOU` no histórico desde a última abertura do Radar (mesma janela de `novidades_atuais`: marca anterior, ou 24 h sem marca), em qualquer estado.
+- **novo_na_lista:** o número teve evento `ENTROU` ou `VOLTOU` no histórico desde a última abertura do Radar (mesma janela de `novidades_atuais`: marca anterior, ou 24 h sem marca), em qualquer estado, menos "Saiu da lista" (quem entrou e já saiu não é novo).
 - **Ordens** (empate final pelo número):
   - `relevancia` (padrão): estado como hoje (`ORDEM_DOS_ESTADOS`), depois **menos motivos primeiro**, depois menor caixa necessário. Só muda a ordem dentro de "Fora do funil".
   - `novos`: novos antes, depois como em `relevancia`.
