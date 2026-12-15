@@ -17,6 +17,9 @@ import {
 // Pedaços de tela usados por mais de uma tela. Vermelho (text-destructive) só para red flag,
 // alerta e "cabe só pela folga".
 
+/** Classe das pílulas pequenas (selo NOVO, "caiu", "✓ bate com o que você pediu"); a cor vem de quem usa. */
+export const PILULA = "rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap"
+
 export function SeloEstado({ estado }: { estado: EstadoImovel }) {
   const vermelho = estado === "red_flag"
   return (
@@ -92,7 +95,7 @@ export function Secao({ titulo, children, className }: { titulo: string; childre
   return (
     <Card role="region" aria-label={titulo} className={className}>
       <CardHeader>
-        <CardTitle>{titulo}</CardTitle>
+        <CardTitle className="text-xs font-extrabold tracking-wider uppercase">{titulo}</CardTitle>
       </CardHeader>
       <CardContent>{children}</CardContent>
     </Card>

@@ -2,7 +2,7 @@ import { useId, type ReactNode } from "react"
 import { cn } from "cn"
 import { Badge } from "@/components/ui/badge"
 import type { Inicio, ItemImovel } from "./api"
-import { AvisoLance, NotaLocalizacao } from "./componentes"
+import { AvisoLance, NotaLocalizacao, PILULA } from "./componentes"
 import {
   formatarCidade,
   formatarData,
@@ -18,8 +18,6 @@ import { hashDe } from "./rotas"
 // O topo da tela inicial: os melhores e as novidades, como a API mandou (quem é novo e quem é
 // melhor é decidido no servidor). Verde é oportunidade; vermelho só no selo de red flag e no
 // "cabe só pela folga".
-
-const PILULA = "rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap"
 
 /** "NOVO", "voltou" ou "▼ caiu 12,00%"; nada quando o imóvel não é novidade. */
 export function SeloNovidade({ item, className }: { item: ItemImovel; className?: string }) {
@@ -97,7 +95,7 @@ export function CartaoDestaque({ item, posicao, grande }: { item: ItemImovel; po
 
 /** Uma novidade: cartão branco, a mesma sobra em destaque e os selos. */
 export function CartaoNovidade({ item }: { item: ItemImovel }) {
-  const regras = item.red_flags.map((r) => rotuloRegra(r.regra)).join(", ")
+  const regras = item.red_flags.map((r) => rotuloRegra(r.regra)).join(" · ")
   return (
     <a
       href={hashDe({ tela: "imovel", numero: item.numero })}
@@ -111,6 +109,7 @@ export function CartaoNovidade({ item }: { item: ItemImovel }) {
           </Badge>
         )}
       </div>
+      {item.red_flags.length > 0 && <div className="text-xs text-muted-foreground">{regras}</div>}
       <div className="flex items-start justify-between gap-2">
         <div>
           <div

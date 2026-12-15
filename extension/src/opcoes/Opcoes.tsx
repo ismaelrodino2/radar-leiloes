@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react"
 import { criarApiRadar } from "../api"
+import { Button } from "../components/ui/button"
+import { Input } from "../components/ui/input"
+import { Label } from "../components/ui/label"
 import { lerConfiguracao, URL_PADRAO } from "../config"
 
 export function Opcoes() {
@@ -36,29 +39,26 @@ export function Opcoes() {
   }
 
   return (
-    <div style={{ maxWidth: 480, padding: 16, fontFamily: "sans-serif" }}>
-      <h1>Radar de Leilões: opções</h1>
-      <p>
-        <label>
-          URL do servidor
-          <br />
-          <input style={{ width: "100%" }} value={url} onChange={(e) => setUrl(e.target.value)} />
-        </label>
-      </p>
-      <p>
-        <label>
-          Token
-          <br />
-          <input
-            style={{ width: "100%" }}
-            type="password"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-          />
-        </label>
-      </p>
-      <button onClick={() => void salvar()}>Salvar</button> <button onClick={() => void testar()}>Testar conexão</button>
-      <p>{aviso}</p>
+    <div className="mx-auto max-w-lg space-y-6 p-6">
+      <span className="text-lg font-semibold" aria-label="Radar de Leilões" role="img">
+        Radar<span className="text-marca" aria-hidden="true">.</span>
+      </span>
+      <h1 className="text-xs font-extrabold tracking-wider uppercase">Radar de Leilões: opções</h1>
+      <div className="space-y-2">
+        <Label htmlFor="opcoes-url">URL do servidor</Label>
+        <Input id="opcoes-url" value={url} onChange={(e) => setUrl(e.target.value)} />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="opcoes-token">Token</Label>
+        <Input id="opcoes-token" type="password" value={token} onChange={(e) => setToken(e.target.value)} />
+      </div>
+      <div className="flex gap-2">
+        <Button onClick={() => void salvar()}>Salvar</Button>
+        <Button variant="outline" onClick={() => void testar()}>
+          Testar conexão
+        </Button>
+      </div>
+      <p className="text-sm">{aviso}</p>
     </div>
   )
 }

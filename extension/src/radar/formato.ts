@@ -11,6 +11,13 @@ const REAIS_CURTO = new Intl.NumberFormat("pt-BR", {
   notation: "compact",
   roundingMode: "trunc",
 })
+// Falta (valor negativo): corta para longe do zero, para a falta nunca parecer menor.
+const REAIS_CURTO_FALTA = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+  notation: "compact",
+  roundingMode: "expand",
+})
 const PERCENTUAL = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const DATA_HORA = new Intl.DateTimeFormat("pt-BR", {
   timeZone: "America/Sao_Paulo",
@@ -37,9 +44,11 @@ export function formatarReais(valor: string): string {
 }
 
 /** "R$ 38 mil": para cartões, sempre cortado (nunca arredondado para cima); abaixo de mil, igual a
- * `formatarReais`. */
+ * `formatarReais`. Valor negativo é uma falta: corta para longe do zero ("-R$ 2 mil" para -1.999). */
 export function formatarReaisCurto(valor: string): string {
-  return Number(valor) < 1000 ? formatarReais(valor) : REAIS_CURTO.format(Number(valor))
+  const n = Number(valor)
+  if (Math.abs(n) < 1000) return formatarReais(valor)
+  return (n < 0 ? REAIS_CURTO_FALTA : REAIS_CURTO).format(n)
 }
 
 export function rotuloDesconto(desconto: string, descontoReal: string | null): string {
@@ -50,6 +59,13 @@ export function rotuloDesconto(desconto: string, descontoReal: string | null): s
 
 export function formatarPercentual(valor: string): string {
   return `${PERCENTUAL.format(Number(valor))}%`
+}
+
+const PERCENTUAL_CURTO = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: 2 })
+
+/** Percentual sem casas decimais inúteis: "80%", "72,5%". Para descontos use `formatarPercentual`. */
+export function formatarPercentualCurto(valor: string): string {
+  return `${PERCENTUAL_CURTO.format(Number(valor))}%`
 }
 
 /** Pontos da nota de localização com sinal: "+2", "0", "−3" (menos tipográfico, como no e-mail). */

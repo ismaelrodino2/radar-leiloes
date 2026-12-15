@@ -324,7 +324,7 @@ export function Configuracoes({ api, esperaMs = 300 }: Props) {
   const errosLigadas = errosDoCampo(erros, "regras.ligadas")
 
   return (
-    <div className="max-w-3xl space-y-4 p-6">
+    <div className="max-w-3xl space-y-6 p-6">
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-4 border-b bg-background py-3">
         <p className="font-medium">
           {errosLocais.length

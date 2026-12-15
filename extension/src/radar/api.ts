@@ -202,6 +202,12 @@ export interface DetalheImovel extends ItemImovel {
   /** A fila visitaria o imóvel com "verificar de novo" (ativo, passa na etapa 1, página na Caixa). */
   pode_verificar: boolean
   localizacao: LocalizacaoDetalhe
+  /** Endereço como veio do CSV da Caixa. */
+  endereco: string
+  aceita_financiamento: boolean
+  /** Percentual que a pessoa quer financiar (texto); nulo quando ela não quer financiar. */
+  financiamento_preferido: string | null
+  passou_na_etapa1: boolean
 }
 
 /** Município da lista oficial do IBGE (código de 7 dígitos). */
