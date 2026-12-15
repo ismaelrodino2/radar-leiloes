@@ -18,14 +18,15 @@ from radar.core.coleta import RegistroColeta, ResultadoColeta
 from radar.core.municipios import Municipios
 from radar.core.notificacao import Notificador, RegistroEnvio
 from radar.servicos.coleta import ResultadoEstado, coletar_estados
-from radar.servicos.email import TIPO_DIARIO, enviar_resumo_diario
+from radar.servicos.email import TIPO_DIARIO, enviar_resumo_se_houver_algo
 
 
 @dataclass(frozen=True)
 class ResultadoRodada:
     estado: ResultadoEstado | None  # None: nada a baixar nesta rodada
     pendentes_depois: tuple[str, ...]
-    email: RegistroEnvio | None  # None: não era hora de mandar
+    email: RegistroEnvio | None  # None: não era hora de mandar, ou não havia o que dizer
+    email_dispensado: bool = False  # era hora, mas nada mudou e não há aviso: não se manda
 
 
 def _faltam(fabrica: sessionmaker[Session], ufs: list[str], agora: datetime) -> list[str]:
@@ -90,11 +91,16 @@ def executar_rodada(
     with fabrica() as sessao:
         marco = ultimo_envio_ok(sessao, TIPO_DIARIO, notificador.canal)
     email: RegistroEnvio | None = None
-    if deve_enviar_email(faltam, marco.enviado_em if marco else None, relogio()):
-        email = enviar_resumo_diario(
-            fabrica, notificador, relogio(), link_radar, ficaram_de_fora=faltam
+    era_hora = deve_enviar_email(faltam, marco.enviado_em if marco else None, relogio())
+    if era_hora:
+        email = enviar_resumo_se_houver_algo(
+            fabrica,
+            notificador,
+            relogio(),
+            link_radar,
+            ficaram_de_fora=faltam,
         )
-    return ResultadoRodada(estado, faltam, email)
+    return ResultadoRodada(estado, faltam, email, email_dispensado=era_hora and email is None)
 
 
 def _sem_espera(pausa: timedelta) -> None:

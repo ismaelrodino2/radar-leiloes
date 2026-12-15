@@ -214,3 +214,15 @@ def test_outro_estado_so_baixa_depois_do_intervalo_do_ultimo_download(
     assert cedo.email is None
     a.rodar(AGORA + HORA)
     assert a.baixados == ["RS", "SC"]
+
+
+def test_dia_sem_novidade_e_sem_aviso_nao_manda_email(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    a = Ambiente(fabrica, tmp_path, ["RS"])
+    primeiro = a.rodar(AGORA - timedelta(days=1))  # novidade: o imóvel entrou; e-mail sai
+    assert primeiro.email is not None and primeiro.email.ok
+    hoje = a.rodar(AGORA)  # o mesmo CSV: nada mudou
+    assert hoje.pendentes_depois == ()
+    assert hoje.email is None and hoje.email_dispensado
+    assert len(a.notificador.enviadas) == 1
