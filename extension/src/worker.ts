@@ -1,5 +1,6 @@
 import { criarApiRadar } from "./api"
 import { lerConfiguracao } from "./config"
+import { ALARME_CONTAGEM, atualizarContagem, badgeDoChrome, garantirAlarmeContagem, marcarDesafio } from "./contagem"
 import { limparRodadaObsoleta } from "./estadoRodada"
 import { ligarLinkRadar } from "./linkRadar"
 import { comWorkerAcordado, criarNavegadorChrome, fecharAbasEsquecidas } from "./navegador"
@@ -13,6 +14,18 @@ const limpeza = fecharAbasEsquecidas().catch(() => 0)
 
 const gravar = (dados: { progresso?: Progresso | null; fim?: FimRodada | null; rodando?: boolean }) =>
   chrome.storage.session.set({ rodada: dados })
+
+// Consulta a contagem e põe no ícone; sem configuração ou sem servidor, o ícone fica vazio.
+async function contar(): Promise<void> {
+  try {
+    const { url, token } = await lerConfiguracao()
+    await atualizarContagem(criarApiRadar(url, token), badgeDoChrome())
+  } catch {
+    // não deixa o badge com número velho nem derruba o worker
+    const badge = badgeDoChrome()
+    if ((await badge.lerTexto().catch(() => "")) !== "!") await badge.porTexto("").catch(() => undefined)
+  }
+}
 
 async function iniciar(): Promise<void> {
   if (emAndamento) return
@@ -34,7 +47,8 @@ async function iniciar(): Promise<void> {
         },
       }),
     )
-    if (fim.motivo === "desafio") await chrome.action.setBadgeText({ text: "!" })
+    if (fim.motivo === "desafio") await marcarDesafio(badgeDoChrome())
+    else await contar()
     await gravar({ progresso: ultimo, fim, rodando: false })
   } catch (e) {
     const mensagem = e instanceof Error ? e.message : "erro inesperado"
@@ -53,7 +67,18 @@ ligarLinkRadar()
 
 chrome.runtime.onMessage.addListener((mensagem: { tipo?: string }) => {
   if (mensagem.tipo === "iniciar") void iniciar()
+  if (mensagem.tipo === "contagem") void contar()
 })
+
+// O alarme sobrevive ao worker: só é criado quando falta (recriar zeraria os 30 minutos).
+void garantirAlarmeContagem(chrome.alarms).catch(() => undefined)
+chrome.alarms.onAlarm.addListener((alarme) => {
+  if (alarme.name === ALARME_CONTAGEM) void contar()
+})
+// A contagem "quando a extensão sobe" vem destes eventos, não do topo: o worker também acorda pelo
+// alarme e pela mensagem da página, que já contam, e contar no topo contaria duas vezes.
+chrome.runtime.onStartup.addListener(() => void contar())
+chrome.runtime.onInstalled.addListener(() => void contar())
 
 // Ao acordar sem rodada em andamento, um "rodando" guardado é resto de um worker encerrado.
 void limparRodadaObsoleta(chrome.storage.session, emAndamento)

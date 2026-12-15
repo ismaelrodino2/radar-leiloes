@@ -1,22 +1,84 @@
-import { useEffect, useState } from "react"
-import { cn } from "cn"
+import { useEffect, useId, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { BotaoEmail } from "../BotaoEmail"
-import type { ApiPagina, EstadoImovel, FiltroImoveis, ItemImovel } from "../api"
-import { Carregando, Desconto, Preco, SeloEstado, Sobra } from "../componentes"
-import { ESTADOS_EM_ORDEM, formatarCidade, formatarPontos, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
+import type { ApiPagina, EstadoImovel, FiltroImoveis, Inicio, ItemImovel } from "../api"
+import { Carregando, Desconto, NotaLocalizacao, Preco, SeloEstado, Sobra, mensagemDe } from "../componentes"
+import { ESTADOS_EM_ORDEM, formatarCidade, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
+import { Destaques } from "../inicio"
 import { hashDe, irPara } from "../rotas"
 import { Erro } from "./Erro"
 
 type Aba = "todos" | EstadoImovel
 
+const CABECALHO = "h-8 text-xs font-medium text-muted-foreground"
+
 interface Props {
   api: ApiPagina
   abrir?: (numero: string) => void
+  /** Chamado uma vez, depois que a abertura foi registrada no servidor. */
+  aoAbrir?: () => void
+}
+
+/** Pede ao worker para atualizar o número do ícone (a abertura zera as oportunidades novas).
+ * Fora da extensão (testes, página aberta à parte) não faz nada. */
+export function avisarWorker(): void {
+  try {
+    if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) return
+    void Promise.resolve(chrome.runtime.sendMessage({ tipo: "contagem" })).catch(() => {})
+  } catch {
+    // Sem worker para ouvir: o número só espera o próximo alarme.
+  }
+}
+
+type EstadoInicio = { tipo: "carregando" } | { tipo: "pronto"; inicio: Inicio } | { tipo: "erro"; erro: unknown }
+
+/** A abertura de cada `ApiPagina` (uma por carga da página, criada em `iniciar.tsx`). Fica fora do
+ * componente: ir ao detalhe desmonta a Lista, e voltar não pode registrar outra abertura. */
+const aberturas = new WeakMap<ApiPagina, Promise<Inicio>>()
+
+/** Registra a abertura uma vez por carga da página e avisa o worker depois. Se falhar, a próxima
+ * volta à lista tenta de novo. */
+function abrirUmaVez(api: ApiPagina, aoAbrir: () => void): Promise<Inicio> {
+  const ja = aberturas.get(api)
+  if (ja !== undefined) return ja
+  const promessa = api.abrirInicio()
+  aberturas.set(api, promessa)
+  promessa.then(aoAbrir, () => aberturas.delete(api))
+  return promessa
+}
+
+function useInicio(api: ApiPagina, aoAbrir: () => void): EstadoInicio {
+  const avisar = useRef(aoAbrir)
+  avisar.current = aoAbrir
+  const [estado, setEstado] = useState<EstadoInicio>({ tipo: "carregando" })
+  useEffect(() => {
+    let valendo = true
+    abrirUmaVez(api, () => avisar.current()).then(
+      (inicio) => valendo && setEstado({ tipo: "pronto", inicio }),
+      (erro: unknown) => valendo && setEstado({ tipo: "erro", erro }),
+    )
+    return () => {
+      valendo = false
+    }
+  }, [api])
+  return estado
+}
+
+/** O topo da aba "Todos": os destaques, ou o erro deles sem vermelho (não é risco). */
+function Topo({ estado }: { estado: EstadoInicio }) {
+  if (estado.tipo === "carregando") return null
+  if (estado.tipo === "erro") {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Não deu para carregar os destaques: {mensagemDe(estado.erro)}. A lista abaixo continua valendo.
+      </p>
+    )
+  }
+  return <Destaques inicio={estado.inicio} />
 }
 
 function Observacoes({ item }: { item: ItemImovel }) {
@@ -57,20 +119,9 @@ function Observacoes({ item }: { item: ItemImovel }) {
   )
 }
 
-/** A nota que a API mandou; vermelho só quando ela é fraca (é risco). */
-function NotaLocalizacao({ item }: { item: ItemImovel }) {
-  if (item.nota_localizacao === null) return <span className="text-xs text-muted-foreground">sem nota</span>
-  return (
-    <div>
-      <div className={cn("tabular-nums", item.localizacao_fraca && "font-medium text-destructive")}>
-        {formatarPontos(item.nota_localizacao)}
-      </div>
-      {item.nota_provisoria && <div className="text-xs text-muted-foreground">provisória</div>}
-    </div>
-  )
-}
-
-export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero }) }: Props) {
+export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero }), aoAbrir = avisarWorker }: Props) {
+  const inicio = useInicio(api, aoAbrir)
+  const idTodos = useId()
   const [aba, setAba] = useState<Aba>("todos")
   const [soAcompanhados, setSoAcompanhados] = useState(false)
   const [itens, setItens] = useState<ItemImovel[] | null>(null)
@@ -98,86 +149,101 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
 
   if (erro) return <Erro erro={erro} />
 
+  const comDestaques = aba === "todos" && !soAcompanhados
+
   return (
-    <div className="space-y-4 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <Tabs value={aba} onValueChange={(v) => filtrar(() => setAba(v as Aba))}>
-          <TabsList className="h-auto flex-wrap">
-            <TabsTrigger value="todos">Todos</TabsTrigger>
-            {ESTADOS_EM_ORDEM.map((e) => (
-              <TabsTrigger key={e} value={e}>
-                {rotuloEstado(e)}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-        <div className="flex flex-wrap items-center gap-4">
-          <BotaoEmail api={api} />
-          <div className="flex items-center gap-2">
-            <Switch
-              id="so-acompanhados"
-              checked={soAcompanhados}
-              onCheckedChange={(v) => filtrar(() => setSoAcompanhados(v))}
-            />
-            <Label htmlFor="so-acompanhados">só acompanhados</Label>
+    <div className="space-y-8 p-6">
+      {comDestaques && <Topo estado={inicio} />}
+      <section aria-labelledby={idTodos} className="space-y-3">
+        <h2 id={idTodos} className="text-xs font-extrabold tracking-wider uppercase">
+          Todos os imóveis
+        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <Tabs value={aba} onValueChange={(v) => filtrar(() => setAba(v as Aba))}>
+            <TabsList className="h-auto flex-wrap">
+              <TabsTrigger value="todos">Todos</TabsTrigger>
+              {ESTADOS_EM_ORDEM.map((e) => (
+                <TabsTrigger key={e} value={e}>
+                  {rotuloEstado(e)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          <div className="flex flex-wrap items-center gap-4">
+            <BotaoEmail api={api} />
+            <div className="flex items-center gap-2">
+              <Switch
+                id="so-acompanhados"
+                checked={soAcompanhados}
+                onCheckedChange={(v) => filtrar(() => setSoAcompanhados(v))}
+              />
+              <Label htmlFor="so-acompanhados">só acompanhados</Label>
+            </div>
           </div>
         </div>
-      </div>
-      {itens === null ? (
-        <Carregando />
-      ) : itens.length === 0 ? (
-        <p className="text-muted-foreground">Nenhum imóvel aqui.</p>
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Imóvel</TableHead>
-              <TableHead>Preço</TableHead>
-              <TableHead>Caixa necessário</TableHead>
-              <TableHead>Sobra</TableHead>
-              <TableHead>Desconto</TableHead>
-              <TableHead>Localização</TableHead>
-              <TableHead>Estado</TableHead>
-              <TableHead>Motivo</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {itens.map((item) => (
-              <TableRow key={item.numero} className="cursor-pointer align-top" onClick={() => abrir(item.numero)}>
-                <TableCell className="whitespace-normal">
-                  <div className="font-medium">{formatarCidade(item.cidade, item.uf)}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {item.bairro} · {item.modalidade}
-                  </div>
-                  <a className="text-xs underline" href={hashDe({ tela: "imovel", numero: item.numero })}>
-                    {item.numero}
-                  </a>
-                  {item.acompanhado && <div className="text-xs text-muted-foreground">acompanhado</div>}
-                </TableCell>
-                <TableCell>
-                  <Preco preco={item.preco} rotulo={item.rotulo_preco} />
-                </TableCell>
-                <TableCell>{formatarReais(item.caixa_necessario)}</TableCell>
-                <TableCell>
-                  <Sobra sobra={item.sobra} soPelaFolga={item.so_pela_folga} />
-                </TableCell>
-                <TableCell className="max-w-56 whitespace-normal">
-                  <Desconto desconto={item.desconto} descontoReal={item.desconto_real} />
-                </TableCell>
-                <TableCell>
-                  <NotaLocalizacao item={item} />
-                </TableCell>
-                <TableCell>
-                  <SeloEstado estado={item.estado} />
-                </TableCell>
-                <TableCell className="max-w-72 whitespace-normal">
-                  <Observacoes item={item} />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
+        {itens === null ? (
+          <Carregando />
+        ) : itens.length === 0 ? (
+          <p className="text-muted-foreground">Nenhum imóvel aqui.</p>
+        ) : (
+          // Linhas compactas e mais apagadas: o destaque fica no topo; o vermelho continua só no risco.
+          <div className="rounded-xl border bg-card px-2">
+            <Table className="text-xs text-muted-foreground">
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className={CABECALHO}>Imóvel</TableHead>
+                  <TableHead className={CABECALHO}>Preço</TableHead>
+                  <TableHead className={CABECALHO}>Caixa necessário</TableHead>
+                  <TableHead className={CABECALHO}>Sobra</TableHead>
+                  <TableHead className={CABECALHO}>Desconto</TableHead>
+                  <TableHead className={CABECALHO}>Localização</TableHead>
+                  <TableHead className={CABECALHO}>Estado</TableHead>
+                  <TableHead className={CABECALHO}>Motivo</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {itens.map((item) => (
+                  <TableRow
+                    key={item.numero}
+                    className="cursor-pointer align-top [&>td]:py-1.5"
+                    onClick={() => abrir(item.numero)}
+                  >
+                    <TableCell className="whitespace-normal">
+                      <div className="text-sm font-medium text-foreground/80">{formatarCidade(item.cidade, item.uf)}</div>
+                      <div>
+                        {item.bairro} · {item.modalidade}
+                      </div>
+                      <a className="underline" href={hashDe({ tela: "imovel", numero: item.numero })}>
+                        {item.numero}
+                      </a>
+                      {item.acompanhado && <div>acompanhado</div>}
+                    </TableCell>
+                    <TableCell>
+                      <Preco preco={item.preco} rotulo={item.rotulo_preco} />
+                    </TableCell>
+                    <TableCell>{formatarReais(item.caixa_necessario)}</TableCell>
+                    <TableCell>
+                      <Sobra sobra={item.sobra} soPelaFolga={item.so_pela_folga} />
+                    </TableCell>
+                    <TableCell className="max-w-56 whitespace-normal">
+                      <Desconto desconto={item.desconto} descontoReal={item.desconto_real} />
+                    </TableCell>
+                    <TableCell>
+                      <NotaLocalizacao item={item} />
+                    </TableCell>
+                    <TableCell>
+                      <SeloEstado estado={item.estado} />
+                    </TableCell>
+                    <TableCell className="max-w-72 whitespace-normal">
+                      <Observacoes item={item} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </section>
     </div>
   )
 }

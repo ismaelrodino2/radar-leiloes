@@ -3,6 +3,7 @@
 Dinheiro e percentual saem como texto com 2 casas ("18750.00"); a página só formata.
 """
 
+from collections.abc import Sequence
 from decimal import Decimal
 from pathlib import Path
 
@@ -38,6 +39,7 @@ from radar.core.estado import EstadoImovel
 from radar.core.geocodificacao import chave_cidade
 from radar.core.historico import RegistroHistorico
 from radar.core.imovel import Modalidade
+from radar.core.inicio import Novidade
 from radar.core.localizacao import (
     ATRIBUICAO_MAPAS,
     PONTOS_PADRAO,
@@ -96,7 +98,12 @@ def _red_flags(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> list[RedFlag
     ]
 
 
-def montar_item(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> ImovelSaida:
+def montar_item(
+    item: ImovelAvaliado,
+    regras: ConfiguracaoRegras,
+    novidade: Novidade | None = None,
+    fotos: Sequence[str] = (),
+) -> ImovelSaida:
     resultado = item.resultado
     imovel = resultado.imovel
     return ImovelSaida(
@@ -124,6 +131,9 @@ def montar_item(item: ImovelAvaliado, regras: ConfiguracaoRegras) -> ImovelSaida
         nota_localizacao=resultado.localizacao.nota if resultado.localizacao else None,
         localizacao_fraca=resultado.localizacao.fraca if resultado.localizacao else False,
         nota_provisoria=aviso_calibracao(resultado.localizacao) is not None,
+        novidade=novidade.tipo if novidade is not None else None,
+        queda_percentual=_texto_ou_none(novidade.queda_percentual if novidade else None),
+        fotos=list(fotos),
     )
 
 
@@ -218,19 +228,19 @@ def montar_detalhe(
     regras: ConfiguracaoRegras,
     matricula_local: Path | None,
     confianca_minima: Decimal = Decimal("0.7"),
+    novidade: Novidade | None = None,
 ) -> DetalheImovelSaida:
     item = detalhe.avaliado
     imovel = item.resultado.imovel
     status = item.status_matricula
     return DetalheImovelSaida(
-        **montar_item(item, regras).model_dump(),
+        **montar_item(item, regras, novidade, detalhe.fotos).model_dump(),
         caixa=parcelas(item.resultado.caixa),
         historico=[_historico(h) for h in detalhe.historico],
         achados=_achados(detalhe.achados, regras),
         achados_por_fonte=[_achado(a, regras) for a in item.achados_por_fonte],
         pendencias=list(detalhe.pendencias),
         motivos_de_interesse=list(detalhe.motivos_de_interesse),
-        fotos=list(detalhe.fotos),
         edital=_edital(detalhe),
         matricula=MatriculaSaida(
             status=status.value if status is not None else None,

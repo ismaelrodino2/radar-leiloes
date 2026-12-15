@@ -186,4 +186,13 @@ describe("criarApiPagina", () => {
     await expect(api.abrirMatricula("1")).rejects.toThrow("matrícula não disponível")
     expect(abrirAba).not.toHaveBeenCalled()
   })
+
+  it("abre o início por POST com o token", async () => {
+    const inicio = { desde: "2026-12-14T10:00:00Z", melhores: [ITEM], novidades: [] }
+    const { chamadas, buscar } = falso(json(inicio))
+    const api = criarApiPagina("http://x", "abc", buscar)
+    expect(await api.abrirInicio()).toEqual(inicio)
+    expect(chamadas.map(([u, i]) => [i?.method, u])).toEqual([["POST", "http://x/inicio"]])
+    expect(new Headers(chamadas[0]?.[1]?.headers).get("Authorization")).toBe("Bearer abc")
+  })
 })

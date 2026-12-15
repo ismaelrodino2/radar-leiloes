@@ -33,6 +33,9 @@ export const ITEM: ItemImovel = {
   nota_localizacao: null,
   localizacao_fraca: false,
   nota_provisoria: false,
+  novidade: null,
+  queda_percentual: null,
+  fotos: [],
 }
 
 const ATRIBUICAO = "Mapas: © colaboradores do OpenStreetMap (ODbL); IBGE, Censo 2022; IPH/UFRGS (CC BY 4.0)."

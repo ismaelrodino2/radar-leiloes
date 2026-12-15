@@ -36,6 +36,8 @@ export interface RedFlag {
   nota: string | null
 }
 
+export type TipoNovidade = "novo" | "voltou" | "caiu"
+
 export interface ItemImovel {
   numero: string
   cidade: string
@@ -68,6 +70,18 @@ export interface ItemImovel {
   localizacao_fraca: boolean
   /** A nota ainda não foi calibrada (spec da localização, 6.6). */
   nota_provisoria: boolean
+  /** Novidade desde a abertura anterior; `null` se não há. */
+  novidade: TipoNovidade | null
+  /** Queda de preço em % (texto, "8.00"); só vem com `novidade` "caiu". */
+  queda_percentual: string | null
+  fotos: string[]
+}
+
+/** A abertura do Radar: os melhores e o que mudou desde a abertura anterior. */
+export interface Inicio {
+  desde: string
+  melhores: ItemImovel[]
+  novidades: ItemImovel[]
 }
 
 export interface ParcelaLocalizacao {
@@ -181,7 +195,6 @@ export interface DetalheImovel extends ItemImovel {
   achados_por_fonte: AchadoDetalhe[]
   pendencias: string[]
   motivos_de_interesse: string[]
-  fotos: string[]
   edital: Edital | null
   matricula: Matricula
   anotacoes: Anotacao[]
@@ -283,6 +296,8 @@ function paraEnviar(c: Configuracao) {
 
 export interface ApiPagina {
   listarImoveis(filtro?: FiltroImoveis): Promise<ItemImovel[]>
+  /** Registra a abertura do Radar e devolve os melhores e as novidades. */
+  abrirInicio(): Promise<Inicio>
   detalhar(numero: string): Promise<DetalheImovel>
   lerConfiguracao(): Promise<Configuracao>
   salvarConfiguracao(c: Configuracao): Promise<Configuracao>
@@ -352,6 +367,7 @@ export function criarApiPagina(
       const consulta = params.toString()
       return ler(consulta ? `/imoveis?${consulta}` : "/imoveis")
     },
+    abrirInicio: () => enviar("POST", "/inicio"),
     detalhar: (numero) => ler(imovel(numero)),
     lerConfiguracao: () => ler("/configuracao"),
     salvarConfiguracao: (c) => enviar("PUT", "/configuracao", paraEnviar(c)),

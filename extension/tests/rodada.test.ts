@@ -47,6 +47,7 @@ function montar(
   }
   const apiFalsa: ApiRadar = {
     buscarFila: async () => fila,
+    contarOportunidades: async () => ({ oportunidades_novas: 0, melhor: null }),
     enviarVisita: async (v) => {
       enviadas.push(v)
     },

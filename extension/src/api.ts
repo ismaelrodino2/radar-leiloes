@@ -1,4 +1,6 @@
-import type { ApiRadar, ItemFila, VisitaEnviada } from "./tipos"
+import type { ApiRadar, Contagem, ItemFila, VisitaEnviada } from "./tipos"
+
+export type { Contagem }
 
 /** Erro de validação de um campo, como a API devolve no 422 (`campo` com pontos). */
 export interface ErroCampo {
@@ -69,6 +71,10 @@ export function criarApiRadar(baseUrl: string, token: string, buscar: typeof fet
     async buscarFila(): Promise<ItemFila[]> {
       const resposta = await chamar(`/fila?limite=${LIMITE_FILA}`)
       return (await resposta.json()) as ItemFila[]
+    },
+    async contarOportunidades(): Promise<Contagem> {
+      const resposta = await chamar("/inicio/contagem")
+      return (await resposta.json()) as Contagem
     },
     async enviarVisita(v: VisitaEnviada): Promise<void> {
       await chamar("/visitas", {

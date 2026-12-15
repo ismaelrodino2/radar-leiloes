@@ -22,6 +22,7 @@ from radar.adapters.configuracao import (
 from radar.core.achados import Fonte, ResultadoRegra
 from radar.core.anotacoes import Ocupacao
 from radar.core.estado import EstadoImovel, StatusVisita
+from radar.core.inicio import TipoNovidade
 from radar.core.municipios import UFS
 from radar.core.regras import Perfil, Regra
 
@@ -105,6 +106,27 @@ class ImovelSaida(BaseModel):
     # Nota no limite ou abaixo (o vermelho da coluna) e nota ainda não calibrada.
     localizacao_fraca: bool
     nota_provisoria: bool
+    # Só no início e na lista: o que há de novo no imóvel e as fotos da última visita.
+    novidade: TipoNovidade | None = None
+    queda_percentual: str | None = None
+    fotos: list[str] = []
+
+
+class InicioSaida(BaseModel):
+    desde: datetime
+    melhores: list[ImovelSaida]
+    novidades: list[ImovelSaida]
+
+
+class MelhorOportunidadeSaida(BaseModel):
+    cidade: str
+    uf: str
+    sobra: str
+
+
+class ContagemSaida(BaseModel):
+    oportunidades_novas: int
+    melhor: MelhorOportunidadeSaida | None
 
 
 class ParcelaSaida(BaseModel):
@@ -190,7 +212,6 @@ class DetalheImovelSaida(ImovelSaida):
     achados_por_fonte: list[AchadoDetalheSaida]
     pendencias: list[str]
     motivos_de_interesse: list[str]
-    fotos: list[str]
     edital: EditalSaida | None
     matricula: MatriculaSaida
     anotacoes: list[AnotacaoSaida]
