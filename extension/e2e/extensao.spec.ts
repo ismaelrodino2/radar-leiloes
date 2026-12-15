@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { chromium, expect, test as base, type BrowserContext } from "@playwright/test"
+import { urlDoTile } from "../src/radar/mapa/fundo"
 
 // O Chrome de marca não carrega extensão por linha de comando, e o Chromium do Playwright
 // não abre neste Windows; o Edge (já instalado e assinado) carrega. Troque com RADAR_E2E_NAVEGADOR.
@@ -83,4 +84,22 @@ test("Radar sem servidor avisa que ele está fora do ar", async ({ contexto, idE
   const aba = await contexto.newPage()
   await aba.goto(`chrome-extension://${idExtensao}/radar.html`)
   await expect(aba.getByText("servidor do radar fora do ar").first()).toBeVisible()
+})
+
+// A sonda do mapa de fundo precisa de internet: só roda com RADAR_E2E_REDE=1.
+test("o mapa de fundo carrega numa página da extensão", async ({ contexto, idExtensao }) => {
+  test.skip(process.env.RADAR_E2E_REDE !== "1", "precisa de internet; rode com RADAR_E2E_REDE=1")
+  const aba = await contexto.newPage()
+  await aba.goto(`chrome-extension://${idExtensao}/radar.html`)
+  const largura = await aba.evaluate(
+    (url) =>
+      new Promise<number>((resolver) => {
+        const imagem = new Image()
+        imagem.onload = () => resolver(imagem.naturalWidth)
+        imagem.onerror = () => resolver(0)
+        imagem.src = url
+      }),
+    urlDoTile(0, 0, 0),
+  )
+  expect(largura).toBeGreaterThan(0)
 })
