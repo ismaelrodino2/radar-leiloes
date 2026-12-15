@@ -67,7 +67,7 @@
 
 ### Task 4: endereço da cópia marcado na medição
 
-**Arquivos:** migração `0013_enderecos_reserva.py` (`medicoes_localizacao.enderecos_reserva boolean NOT NULL DEFAULT false`), `modelos.py`, `repositorio.py`, `consultas.py` (`enderecos_da_reserva(conexao) -> bool`), `servicos/localizacao.py`, `core/localizacao.py` (`Medicao.enderecos_reserva: bool = False`, `AvaliacaoLocalizacao.enderecos_reserva: bool = False`, `texto_precisao(avaliacao) -> str`, atribuição com o IPEA), `core/regras_localizacao.py`, `api/montagem.py`, `cli/mapas.py`.
+**Arquivos:** migração `0016_enderecos_reserva.py` (`medicoes_localizacao.enderecos_reserva boolean NOT NULL DEFAULT false`), `modelos.py`, `repositorio.py`, `consultas.py` (`enderecos_da_reserva(conexao) -> bool`), `servicos/localizacao.py`, `core/localizacao.py` (`Medicao.enderecos_reserva: bool = False`, `AvaliacaoLocalizacao.enderecos_reserva: bool = False`, `texto_precisao(avaliacao) -> str`, atribuição com o IPEA), `core/regras_localizacao.py`, `api/montagem.py`, `cli/mapas.py`.
 
 - [ ] Testes: `texto_precisao` com e sem marca; `localizacao_fraca` com marca → não verificado; medição grava e lê a marca; API devolve o texto com a marca.
 - [ ] Ver falhar, implementar, ver passar, commit.
