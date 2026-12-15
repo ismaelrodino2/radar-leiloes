@@ -145,6 +145,10 @@ export const DETALHE: DetalheImovel = {
   valor_mercado: null,
   pode_verificar: true,
   localizacao: LOCALIZACAO_NAO_MEDIDA,
+  endereco: "RUA EXEMPLO, N. 10",
+  aceita_financiamento: true,
+  financiamento_preferido: "80.00",
+  passou_na_etapa1: true,
 }
 
 /** A matrícula lida por IA não achou o trecho no texto: fica "não verificado", ao lado da página. */
