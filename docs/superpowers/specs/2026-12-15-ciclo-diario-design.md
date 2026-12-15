@@ -43,7 +43,7 @@ Hoje o `coletar` baixa todos os estados de uma vez, com 60 s de pausa. Em 15/12/
 Uma chamada é uma rodada. Em ordem:
 
 1. **Dia do ciclo:** o dia civil em America/Sao_Paulo.
-2. **Pendentes:** os estados da configuração que ainda não têm coleta bem-sucedida hoje (download ou `--arquivo`, resultado diferente de falha). Ordem: o que está há mais tempo sem atualizar vem primeiro; quem nunca foi coletado vem antes de todos.
+2. **Pendentes:** os estados da configuração que ainda não têm coleta bem-sucedida hoje (download ou `--arquivo`, resultado diferente de falha). Ordem: o estado tentado há mais tempo (com sucesso ou não) vem primeiro; quem nunca foi tentado vem antes de todos. Assim um estado que falha sempre não toma todas as rodadas dos outros.
 3. **Coleta de um estado:** o primeiro pendente, pelo mesmo caminho do `coletar` (`executar_coleta`, que já respeita o intervalo de 60 min e o bloqueio recente). Se for adiado ou bloqueado, a rodada termina sem erro de programa e diz quando tenta de novo.
 4. **Depois de uma coleta que deu certo:** localização e matrículas, como o `coletar` faz hoje.
 5. **E-mail:** se não há mais pendentes e ainda não saiu o diário de hoje, manda `enviar_resumo_diario`. Se a hora local já passou do limite (padrão 10h) e há pendentes, manda mesmo assim, com a linha "Ficaram de fora: SC, SP". Depois do envio, as próximas rodadas do dia não fazem nada.
@@ -67,7 +67,8 @@ Uma tarefa do Agendador do Windows com gatilhos às 0h, 2h, 4h, 6h, 8h e 10h. Qu
 
 - Janela de 0h a 10h, com limite de 10h para o e-mail sair incompleto.
 - Uma coleta manual por `--arquivo` conta como estado atualizado no dia.
-- Quem nunca foi coletado vai primeiro.
+- A ordem é pela última tentativa, não pela última coleta que deu certo.
+- A linha "Ficaram de fora" entra na linha de saúde que o resumo já tem.
 - O horário vem do fuso de São Paulo, não do PC.
 
 ## Como saber que está certo
