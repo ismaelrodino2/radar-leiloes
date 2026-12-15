@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ErroApi } from "../../src/api"
+import type { Inicio } from "../../src/radar/api"
 import type { PropsMapaLeaflet } from "../../src/radar/mapa/MapaLeaflet"
 import { Lista } from "../../src/radar/telas/Lista"
 import { apiFalsa } from "./apiFalsa"
@@ -311,6 +312,30 @@ describe("Lista", () => {
     expect(screen.queryByRole("region", { name: "Os melhores agora" })).toBeNull()
     expect(aoAbrir).not.toHaveBeenCalled()
   })
+  it("só pede a lista depois que a abertura foi registrada", async () => {
+    const api = apiFalsa({ imoveis: [ITEM] })
+    let terminar: (v: Inicio) => void = () => {}
+    api.abrirInicio.mockImplementationOnce(() => new Promise<Inicio>((r) => (terminar = r)))
+    render(<Lista api={api} aoAbrir={() => {}} />)
+    expect(screen.getByText("Carregando...")).toBeInTheDocument()
+    // Dá tempo de qualquer chamada acontecer: nenhuma pode ter saído antes da abertura.
+    await new Promise((r) => setTimeout(r, 20))
+    expect(api.abrirInicio).toHaveBeenCalledTimes(1)
+    expect(api.listarImoveis).not.toHaveBeenCalled()
+    terminar({ desde: "2026-12-14T10:00:00Z", melhores: [], novidades: [] })
+    expect(await screen.findByText("Vila Aurora – SP")).toBeInTheDocument()
+    expect(api.listarImoveis).toHaveBeenCalledTimes(1)
+    expect(api.abrirInicio.mock.invocationCallOrder[0]).toBeLessThan(api.listarImoveis.mock.invocationCallOrder[0] as number)
+  })
+
+  it("carrega a lista mesmo quando a abertura falha", async () => {
+    const api = apiFalsa({ imoveis: [ITEM] })
+    api.abrirInicio.mockRejectedValueOnce(new ErroApi("servidor do radar fora do ar"))
+    render(<Lista api={api} aoAbrir={() => {}} />)
+    expect(await screen.findByText("Vila Aurora – SP")).toBeInTheDocument()
+    expect(api.listarImoveis).toHaveBeenCalledTimes(1)
+  })
+
   it("alterna para o mapa, o hash guarda a visão e a tabela volta", async () => {
     render(<Lista api={apiFalsa({ imoveis: [{ ...ITEM, ...NO_MAPA }] })} />)
     await screen.findByText("Vila Aurora – SP")

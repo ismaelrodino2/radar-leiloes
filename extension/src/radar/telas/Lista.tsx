@@ -149,7 +149,12 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
   const [itens, setItens] = useState<ItemImovel[] | null>(null)
   const [erro, setErro] = useState<unknown>(null)
 
+  // A primeira lista espera a abertura terminar (certa ou com erro): a janela das novidades só
+  // anda para a frente no `POST /inicio`, e a lista precisa ler as mesmas marcas das próximas.
+  const abertura = inicio.tipo !== "carregando"
+
   useEffect(() => {
+    if (!abertura) return
     let valendo = true
     const filtro: FiltroImoveis = {}
     if (aba === "quase_passou") filtro.quase_passou = true
@@ -164,7 +169,7 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
     return () => {
       valendo = false
     }
-  }, [api, aba, soAcompanhados, soNovos, ordem])
+  }, [api, abertura, aba, soAcompanhados, soNovos, ordem])
 
   /** Troca o filtro e volta ao "Carregando...": a lista da aba anterior não fica na tela. */
   function filtrar(mudar: () => void) {

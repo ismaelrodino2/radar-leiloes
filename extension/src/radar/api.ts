@@ -84,7 +84,8 @@ export interface ItemImovel {
   passou_na_etapa1: boolean
   /** Como o endereço foi achado, em texto (o mesmo do detalhe); `null` sem medição. */
   texto_precisao: string | null
-  /** Reprovado por um motivo só (e sem red flag): o servidor diz, a página não deduz. */
+  /** Fora do funil com exatamente um motivo de reprovação da etapa 1 (ainda pode ter red flag das
+   * anotações do usuário): o servidor diz, a página não deduz. */
   quase_passou: boolean
   /** Quanto falta de caixa (texto positivo, "2500.00"); só quando o único motivo é o caixa. */
   falta_caixa: string | null
