@@ -328,6 +328,53 @@ def test_saude_da_coleta_vem_da_ultima_coleta(
     assert "Última coleta:" in n.enviadas[0].texto
 
 
+def test_resumo_diario_diz_quem_ficou_de_fora(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + HORA, None, ficaram_de_fora=("SC", "SP"))
+    assert n.enviadas[0].texto.startswith("Atenção: não atualizaram hoje: SC, SP. ")
+    assert "não atualizaram hoje: SC, SP" in n.enviadas[0].html
+
+
+def test_resumo_diario_sem_ficaram_de_fora_continua_igual(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + HORA, None)
+    assert "não atualizaram hoje" not in n.enviadas[0].texto
+
+
+def test_ficaram_de_fora_em_ordem_alfabetica(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + HORA, None, ficaram_de_fora=("SP", "RS"))
+    assert "não atualizaram hoje: RS, SP." in n.enviadas[0].texto
+
+
+def test_ficaram_de_fora_com_coleta_que_falhou_nao_repete_atencao(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _configurar(fabrica, estados={"RS": frozenset({PORTO_ALEGRE}), "SP": frozenset()})
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_OK], AGORA)
+    with fabrica.begin() as s:
+        registrar_coleta(
+            s,
+            RegistroColeta(
+                AGORA + HORA, OrigemColeta.DOWNLOAD, ResultadoColeta.FALHA, 302, uf="SP"
+            ),
+        )
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + 2 * HORA, None, ficaram_de_fora=("SP",))
+    primeira = n.enviadas[0].texto.split("\n")[0]
+    assert primeira.startswith("Atenção: não atualizaram hoje: SP. SP: a última coleta falhou")
+    assert primeira.count("Atenção") == 1
+
+
 def test_sem_configuracao_manda_nada_mudou(fabrica: sessionmaker[Session]) -> None:
     n = NotificadorFalso()
     r = enviar_resumo_diario(fabrica, n, AGORA, None)

@@ -21,7 +21,7 @@ A two-stage funnel, with AI only at the end:
 
 What the user gets:
 
-- **A daily e-mail** summarising what changed since the last one, with a link per property.
+- **A daily cycle** (`radar ciclo`, scheduled with `scripts/agendar_ciclo.ps1`): one state per run, every two hours overnight, so Caixa isn't asked for everything at once. When the states are done, it sends the **daily e-mail** summarising what changed, with a link per property; if a state couldn't be updated by 10h, the e-mail still goes and names it.
 - **The Radar page**, opened from the extension: a home with the best opportunities and what's new, a list by state with a **table / map** toggle, a detail view with the cash breakdown, red flags, the checked rules, price history, and the user's own notes, and a settings screen with profiles (conservative, balanced, aggressive) and a switch per rule.
 - **A location score** built only from public maps (OpenStreetMap, the 2022 Brazilian census, the May 2024 flood extent): nearby shops, area income against the city's, distance to informal settlements, whether it flooded, and so on. No AI and no hand-made "bad neighbourhood" list; each signal shows the measured number and what it added or removed. The score is still marked **provisional** because it hasn't been calibrated against reference places yet, and the UI says so.
 - **A map** (Leaflet + OpenStreetMap, no Google, no API key): one dot per property with a measured address, grouped when they share a spot. Properties without a measured address are listed beside the map, never given an invented position.
@@ -85,7 +85,7 @@ The extension is thin: it only carries page text to the server. What counts as a
 
 - Works end to end for Caixa, for the states and cities you pick. The location maps exist only for Rio Grande do Sul; properties in other states show as "not found" on the map.
 - The location score is provisional (not calibrated), and the AI evaluation (`ia avaliar`) hasn't been run yet: it depends on registries labelled by hand, which can't be committed. No numbers are invented: the results table in [`README.pt-BR.md`](README.pt-BR.md) is empty until it is, and the how-to is in [`docs/avaliacao-ia.md`](docs/avaliacao-ia.md).
-- It runs on one machine: no login, multi-user mode or cloud deployment.
+- It runs on one machine: no login, multi-user mode or cloud deployment. The daily cycle needs that machine (and the database container) on during the night.
 
 ## Running it
 
