@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from radar.adapters.banco.modelos import (
+    AberturaRadarModelo,
     AnaliseModelo,
     AnotacaoModelo,
     ColetaModelo,
@@ -41,6 +42,7 @@ from radar.core.estado import StatusVisita, Verificacao
 from radar.core.geocodificacao import chave_cidade
 from radar.core.historico import Diferencas, EventoHistorico, QuedaPreco, RegistroHistorico
 from radar.core.imovel import Imovel, Modalidade
+from radar.core.inicio import MarcasAbertura
 from radar.core.localizacao import (
     PONTOS_PADRAO,
     Faixa,
@@ -1239,6 +1241,36 @@ def fotos_da_ultima_visita(sessao: Session, numero: str) -> tuple[str, ...]:
     return tuple(fotos or ())
 
 
+def fotos_das_ultimas_visitas(sessao: Session) -> dict[str, tuple[str, ...]]:
+    """Por número, as fotos da última visita `ok` que as leu (como `fotos_da_ultima_visita`)."""
+    linhas = sessao.execute(
+        select(VisitaModelo.numero, VisitaModelo.fotos)
+        .where(VisitaModelo.status == "ok", VisitaModelo.fotos.is_not(None))
+        .order_by(VisitaModelo.visitada_em, VisitaModelo.id)
+    )
+    # Do mais antigo ao mais novo: a última linha de cada número sobrescreve as anteriores.
+    return {numero: tuple(fotos or ()) for numero, fotos in linhas}
+
+
+def ler_marcas_abertura(sessao: Session) -> MarcasAbertura | None:
+    modelo = sessao.get(AberturaRadarModelo, 1)
+    if modelo is None:
+        return None
+    return MarcasAbertura(modelo.ultima, modelo.marca, modelo.desde)
+
+
+def gravar_marcas_abertura(sessao: Session, marcas: MarcasAbertura) -> None:
+    """Grava a linha 1 (cria ou troca os valores)."""
+    modelo = sessao.get(AberturaRadarModelo, 1)
+    if modelo is None:
+        modelo = AberturaRadarModelo(id=1)
+        sessao.add(modelo)
+    modelo.ultima = marcas.ultima
+    modelo.marca = marcas.marca
+    modelo.desde = marcas.desde
+    sessao.flush()
+
+
 def registrar_envio(sessao: Session, registro: RegistroEnvio) -> None:
     flags = (
         [[numero, regra.value] for numero, regra in sorted(registro.red_flags)]
@@ -1304,6 +1336,16 @@ def entraram_desde(
     return set(
         sessao.scalars(
             select(h.numero).where(h.evento.in_(eventos), *_janela(desde, apos_id, ate_id))
+        )
+    )
+
+
+def numeros_com_evento_desde(sessao: Session, desde: datetime, evento: EventoHistorico) -> set[str]:
+    """Números com um evento do tipo dado registrado a partir de `desde`."""
+    h = HistoricoImovelModelo
+    return set(
+        sessao.scalars(
+            select(h.numero).where(h.evento == evento.value, *_janela(desde, None, None))
         )
     )
 
