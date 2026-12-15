@@ -90,17 +90,31 @@ def abrir_radar(sessao: Session, configuracao: Configuracao, agora: datetime) ->
     )
 
 
+def _janela_das_novidades(sessao: Session, agora: datetime) -> tuple[datetime, int | None, int]:
+    """O começo da janela das novidades (horário e id) e o fim (maior id); sem marcas: 24 h."""
+    historico_ate = maior_id_do_historico(sessao)
+    marcas = ler_marcas_abertura(sessao)
+    if marcas is None:
+        return agora - JANELA_PRIMEIRA_ABERTURA, None, historico_ate
+    return marcas.desde, marcas.desde_id, historico_ate
+
+
 def novidades_atuais(
     sessao: Session, avaliados: Sequence[ImovelAvaliado], agora: datetime
 ) -> dict[str, Novidade]:
     """As novidades contra a marca anterior gravada, sem registrar abertura (sem marcas: 24 h)."""
-    historico_ate = maior_id_do_historico(sessao)
-    marcas = ler_marcas_abertura(sessao)
-    if marcas is None:
-        return _novidades_na_janela(
-            sessao, avaliados, agora - JANELA_PRIMEIRA_ABERTURA, None, historico_ate
-        )
-    return _novidades_na_janela(sessao, avaliados, marcas.desde, marcas.desde_id, historico_ate)
+    desde, apos_id, historico_ate = _janela_das_novidades(sessao, agora)
+    return _novidades_na_janela(sessao, avaliados, desde, apos_id, historico_ate)
+
+
+def numeros_novos_na_lista(sessao: Session, agora: datetime) -> set[str]:
+    """Quem entrou ou voltou na mesma janela de `novidades_atuais`, sem registrar abertura."""
+    desde, apos_id, historico_ate = _janela_das_novidades(sessao, agora)
+    inicio = None if apos_id is not None else desde
+    janela = {"apos_id": apos_id, "ate_id": historico_ate}
+    return numeros_com_evento_desde(
+        sessao, inicio, EventoHistorico.ENTROU, **janela
+    ) | numeros_com_evento_desde(sessao, inicio, EventoHistorico.VOLTOU, **janela)
 
 
 def contar_oportunidades(
