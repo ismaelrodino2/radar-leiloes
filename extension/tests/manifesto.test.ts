@@ -5,6 +5,12 @@ import { describe, expect, it } from "vitest"
 const ler = (nome: string) =>
   JSON.parse(readFileSync(resolve(import.meta.dirname, "..", "public", nome), "utf8"))
 
+describe("contagem no ícone", () => {
+  it("pede a permissão de alarmes", () => {
+    expect(ler("manifest.json").permissions).toContain("alarms")
+  })
+})
+
 describe("link radar.localhost", () => {
   const manifesto = ler("manifest.json")
   const regras = ler("regras.json")

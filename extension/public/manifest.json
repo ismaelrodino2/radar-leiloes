@@ -3,7 +3,7 @@
   "name": "Radar de Leilões",
   "version": "0.1.0",
   "description": "Visita, em abas de fundo, as páginas da fila do radar local e envia o texto para o servidor.",
-  "permissions": ["tabs", "tabGroups", "scripting", "storage", "declarativeNetRequest", "webNavigation"],
+  "permissions": ["tabs", "tabGroups", "scripting", "storage", "alarms", "declarativeNetRequest", "webNavigation"],
   "host_permissions": [
     "https://venda-imoveis.caixa.gov.br/*",
     "http://127.0.0.1/*",

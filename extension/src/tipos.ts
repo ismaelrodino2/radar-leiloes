@@ -39,8 +39,13 @@ export interface FimRodada {
 export interface Navegador {
   lerPagina(url: string, timeoutMs: number): Promise<LeituraAba>
 }
+export interface Contagem {
+  oportunidades_novas: number
+  melhor: { cidade: string; uf: string; sobra: string } | null
+}
 export interface ApiRadar {
   buscarFila(): Promise<ItemFila[]>
+  contarOportunidades(): Promise<Contagem>
   enviarVisita(v: VisitaEnviada): Promise<void>
 }
 export class TempoEsgotado extends Error {}

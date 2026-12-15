@@ -1,5 +1,6 @@
 import { criarApiRadar } from "./api"
 import { lerConfiguracao } from "./config"
+import { ALARME_CONTAGEM, atualizarContagem, badgeDoChrome, MINUTOS_CONTAGEM } from "./contagem"
 import { limparRodadaObsoleta } from "./estadoRodada"
 import { ligarLinkRadar } from "./linkRadar"
 import { comWorkerAcordado, criarNavegadorChrome, fecharAbasEsquecidas } from "./navegador"
@@ -13,6 +14,18 @@ const limpeza = fecharAbasEsquecidas().catch(() => 0)
 
 const gravar = (dados: { progresso?: Progresso | null; fim?: FimRodada | null; rodando?: boolean }) =>
   chrome.storage.session.set({ rodada: dados })
+
+// Consulta a contagem e põe no ícone; sem configuração ou sem servidor, o ícone fica vazio.
+async function contar(): Promise<void> {
+  try {
+    const { url, token } = await lerConfiguracao()
+    await atualizarContagem(criarApiRadar(url, token), badgeDoChrome())
+  } catch {
+    // não deixa o badge com número velho nem derruba o worker
+    const badge = badgeDoChrome()
+    if ((await badge.lerTexto().catch(() => "")) !== "!") await badge.porTexto("").catch(() => undefined)
+  }
+}
 
 async function iniciar(): Promise<void> {
   if (emAndamento) return
@@ -35,6 +48,7 @@ async function iniciar(): Promise<void> {
       }),
     )
     if (fim.motivo === "desafio") await chrome.action.setBadgeText({ text: "!" })
+    else await contar()
     await gravar({ progresso: ultimo, fim, rodando: false })
   } catch (e) {
     const mensagem = e instanceof Error ? e.message : "erro inesperado"
@@ -53,7 +67,14 @@ ligarLinkRadar()
 
 chrome.runtime.onMessage.addListener((mensagem: { tipo?: string }) => {
   if (mensagem.tipo === "iniciar") void iniciar()
+  if (mensagem.tipo === "contagem") void contar()
 })
+
+chrome.alarms.create(ALARME_CONTAGEM, { periodInMinutes: MINUTOS_CONTAGEM })
+chrome.alarms.onAlarm.addListener((alarme) => {
+  if (alarme.name === ALARME_CONTAGEM) void contar()
+})
+void contar()
 
 // Ao acordar sem rodada em andamento, um "rodando" guardado é resto de um worker encerrado.
 void limparRodadaObsoleta(chrome.storage.session, emAndamento)
