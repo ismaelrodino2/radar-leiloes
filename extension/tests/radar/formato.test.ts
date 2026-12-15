@@ -59,6 +59,7 @@ describe("formato", () => {
     expect(rotuloRegra("ocupado")).toBe("ocupado")
     expect(rotuloMotivo("condominio_tributos")).toBe("condomínio e tributos")
     expect(rotuloMotivo("preço")).toBe("preço")
+    expect(rotuloMotivo("estado")).toBe("estado fora da lista")
   })
 
   it("dá nome às regras de localização", () => {

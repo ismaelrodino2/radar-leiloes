@@ -330,6 +330,7 @@ def test_quedas_de_preco(fabrica: sessionmaker[Session], tmp_path: Path) -> None
     assert item["preco_antes"] == "150000.00" and item["preco_depois"] == "140000.00"
     assert item["queda_percentual"] == "6.67"
     assert item["cidade"] == "PORTO ALEGRE" and item["link"].startswith("https://")
+    assert item["uf"] == "RS"
 
 
 def test_saidas_tem_total_e_limite(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
@@ -396,7 +397,7 @@ def test_ultimas_coletas(fabrica: sessionmaker[Session], tmp_path: Path) -> None
     r = _consultar(criar_servidor(fabrica), "ultimas_coletas", limite=5)
     item = r["itens"][0]
     assert item["origem"] == "arquivo" and item["resultado"] == "nova_versao"
-    assert item["entraram"] == 1 and item["erro"] is None
+    assert item["entraram"] == 1 and item["erro"] is None and item["uf"] == "RS"
     assert r["downloads_7_dias"] == 0 and r["bloqueados_7_dias"] == 0
     assert r["aviso"] == AVISO
 

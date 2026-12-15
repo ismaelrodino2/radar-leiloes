@@ -1,8 +1,9 @@
 """Uma coleta: obter o CSV, comparar com o banco, gravar e registrar a tentativa."""
 
 import hashlib
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -14,8 +15,10 @@ from radar.adapters.banco.repositorio import (
     imoveis_ativos,
     numeros_fora_da_lista,
     registrar_coleta,
+    ufs_guardadas,
     ultima_tentativa_download,
     ultima_versao,
+    ultimo_bloqueio,
 )
 from radar.adapters.csv_caixa import CsvInvalido, ler_csv_caixa
 from radar.adapters.download_caixa import ErroDownload
@@ -25,17 +28,20 @@ from radar.core.coleta import (
     ResultadoColeta,
     VersaoCsv,
     data_geracao_anterior,
+    foi_bloqueio,
     proximo_download_liberado,
 )
 from radar.core.historico import comparar_listas
+from radar.core.municipios import Municipios
 
 
 class ColetaAdiada(Exception):
     """O último download foi há pouco; nada foi acessado nem gravado."""
 
-    def __init__(self, liberada_em: datetime) -> None:
+    def __init__(self, liberada_em: datetime, por_bloqueio: bool = False) -> None:
         super().__init__(f"Próximo download liberado em {liberada_em.isoformat()}")
         self.liberada_em = liberada_em
+        self.por_bloqueio = por_bloqueio  # vale o bloqueio recente, não o intervalo do estado
 
 
 @dataclass(frozen=True)
@@ -43,6 +49,7 @@ class RelatorioColeta:
     registro: RegistroColeta
     ignoradas: int
     duplicados: int
+    cidades_sem_par: Mapping[str, int] = field(default_factory=dict)  # nome -> imóveis
 
 
 def _erro_curto(erro: SQLAlchemyError) -> str:
@@ -70,14 +77,23 @@ def executar_coleta(
     dados_dir: Path,
     agora: datetime,
     intervalo_minimo: timedelta,
+    uf: str | None,
+    municipios: Municipios,
 ) -> RelatorioColeta:
+    """Coleta um estado. `uf` é obrigatória no download; com arquivo vale a UF do CSV."""
     if origem == OrigemColeta.DOWNLOAD:
+        if uf is None:
+            raise ValueError("o download precisa da UF do estado")
         with fabrica() as sessao:
+            bloqueio = ultimo_bloqueio(sessao)
             liberada_em = proximo_download_liberado(
-                ultima_tentativa_download(sessao), agora, intervalo_minimo
+                ultima_tentativa_download(sessao, uf), bloqueio, agora, intervalo_minimo
             )
         if liberada_em is not None:
-            raise ColetaAdiada(liberada_em)
+            por_bloqueio = bloqueio is not None and bloqueio + intervalo_minimo == liberada_em
+            raise ColetaAdiada(liberada_em, por_bloqueio)
+
+    uf_do_registro = uf
 
     def encerrar(
         resultado: ResultadoColeta,
@@ -95,6 +111,7 @@ def executar_coleta(
             status_http=status_http,
             hash_csv=hash_csv,
             erro=erro,
+            uf=uf_do_registro,
         )
         with fabrica.begin() as sessao:
             registrar_coleta(sessao, registro)
@@ -109,11 +126,6 @@ def executar_coleta(
         return encerrar(ResultadoColeta.FALHA, erro=str(erro))
 
     hash_csv = hashlib.sha256(conteudo).hexdigest()
-    with fabrica() as sessao:
-        anterior = ultima_versao(sessao)
-    if anterior is not None and anterior.hash == hash_csv:
-        return encerrar(ResultadoColeta.SEM_MUDANCA, status_http=status_ok, hash_csv=hash_csv)
-
     try:
         leitura = ler_csv_caixa(conteudo)
     except CsvInvalido as erro:
@@ -128,6 +140,21 @@ def executar_coleta(
             erro="nenhum imóvel no CSV; nada foi alterado",
             ignoradas=leitura.ignoradas,
         )
+    if uf is not None and leitura.uf != uf:
+        return encerrar(
+            ResultadoColeta.FALHA,
+            status_http=status_ok,
+            hash_csv=hash_csv,
+            erro=f"CSV de {leitura.uf}, esperado {uf}; nada foi alterado",
+            ignoradas=leitura.ignoradas,
+        )
+    uf_do_registro = uf_csv = leitura.uf
+    assert uf_csv is not None  # há imóveis, e todos têm a mesma UF
+
+    with fabrica() as sessao:
+        anterior = ultima_versao(sessao, uf_csv)
+    if anterior is not None and anterior.hash == hash_csv:
+        return encerrar(ResultadoColeta.SEM_MUDANCA, status_http=status_ok, hash_csv=hash_csv)
 
     if anterior is not None and data_geracao_anterior(leitura.data_geracao, anterior.data_geracao):
         return encerrar(
@@ -140,6 +167,19 @@ def executar_coleta(
             ),
             ignoradas=leitura.ignoradas,
         )
+
+    with fabrica() as sessao:
+        guardadas = ufs_guardadas(sessao, (i.numero for i in leitura.imoveis))
+    for imovel in leitura.imoveis:
+        uf_antiga = guardadas.get(imovel.numero)
+        if uf_antiga is not None and uf_antiga != uf_csv:
+            return encerrar(
+                ResultadoColeta.FALHA,
+                status_http=status_ok,
+                hash_csv=hash_csv,
+                erro=f"imóvel {imovel.numero} já está guardado como {uf_antiga}; nada foi alterado",
+                ignoradas=leitura.ignoradas,
+            )
 
     arquivo = f"caixa/versoes/{hash_csv}.csv"
     try:
@@ -154,12 +194,18 @@ def executar_coleta(
         )
 
     versao = VersaoCsv(
-        hash=hash_csv, data_geracao=leitura.data_geracao, arquivo=arquivo, criada_em=agora
+        hash=hash_csv,
+        data_geracao=leitura.data_geracao,
+        arquivo=arquivo,
+        criada_em=agora,
+        uf=uf_csv,
     )
     try:
         with fabrica.begin() as sessao:
             diferencas = comparar_listas(
-                imoveis_ativos(sessao), numeros_fora_da_lista(sessao), leitura.imoveis
+                imoveis_ativos(sessao, uf_csv),
+                numeros_fora_da_lista(sessao, uf_csv),
+                leitura.imoveis,
             )
             gravar_nova_versao(sessao, versao, diferencas)
             registro = RegistroColeta(
@@ -171,6 +217,7 @@ def executar_coleta(
                 entraram=diferencas.entraram,
                 sairam=len(diferencas.sairam),
                 alterados=len(diferencas.alterados),
+                uf=uf_csv,
             )
             registrar_coleta(sessao, registro)
     except SQLAlchemyError as erro:
@@ -184,4 +231,72 @@ def executar_coleta(
             )
         except SQLAlchemyError:
             raise erro from None
-    return RelatorioColeta(registro, leitura.ignoradas, diferencas.duplicados)
+    sem_par = Counter(
+        i.cidade for i in leitura.imoveis if municipios.por_nome(i.uf, i.cidade) is None
+    )
+    return RelatorioColeta(registro, leitura.ignoradas, diferencas.duplicados, dict(sem_par))
+
+
+PAUSA_ENTRE_ESTADOS = timedelta(seconds=60)
+
+
+@dataclass(frozen=True)
+class ResultadoEstado:
+    uf: str
+    relatorio: RelatorioColeta | None  # None: adiado ou pulado, nada foi baixado
+    adiada_ate: datetime | None = None
+    pulado_por_bloqueio: bool = False
+    adiada_por_bloqueio: bool = False  # o adiamento vem de um bloqueio, não deste estado
+
+
+def coletar_estados(
+    fabrica: sessionmaker[Session],
+    baixar: Callable[[str], bytes],
+    ufs: Sequence[str],
+    municipios: Municipios,
+    dados_dir: Path,
+    relogio: Callable[[], datetime],
+    intervalo_minimo: timedelta,
+    esperar: Callable[[timedelta], None],
+) -> list[ResultadoEstado]:
+    """Coleta os estados em ordem alfabética, com pausa entre downloads; para no bloqueio."""
+    resultados: list[ResultadoEstado] = []
+    ja_baixou = False
+    bloqueado = False
+
+    for uf in sorted(ufs):
+        if bloqueado:
+            resultados.append(ResultadoEstado(uf, None, pulado_por_bloqueio=True))
+            continue
+
+        def obter(uf: str = uf) -> bytes:
+            nonlocal ja_baixou
+            if ja_baixou:
+                esperar(PAUSA_ENTRE_ESTADOS)
+            ja_baixou = True
+            return baixar(uf)
+
+        try:
+            relatorio = executar_coleta(
+                fabrica,
+                obter,
+                OrigemColeta.DOWNLOAD,
+                dados_dir,
+                relogio(),
+                intervalo_minimo,
+                uf,
+                municipios,
+            )
+        except ColetaAdiada as adiada:
+            resultados.append(
+                ResultadoEstado(
+                    uf,
+                    None,
+                    adiada_ate=adiada.liberada_em,
+                    adiada_por_bloqueio=adiada.por_bloqueio,
+                )
+            )
+            continue
+        resultados.append(ResultadoEstado(uf, relatorio))
+        bloqueado = foi_bloqueio(relatorio.registro)
+    return resultados

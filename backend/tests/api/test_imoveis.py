@@ -31,6 +31,7 @@ from tests.fabricas import (
     AUTH,
     HORA,
     LINHA_OK,
+    MUNICIPIOS_API,
     VISITA_JSON,
     _coletar_arquivo,
     _configurar,
@@ -65,6 +66,7 @@ def _cliente(
             dados_dir,
             NotificadorArquivo(dados_dir),
             None,
+            MUNICIPIOS_API,
             confianca_minima=confianca_minima,
         )
     )
@@ -119,6 +121,7 @@ def test_item_da_lista_traz_os_campos_em_texto(fabrica: FabricaSessao, tmp_path:
     _preparar(fabrica, tmp_path, [LINHA_OK])
     [item] = _cliente(fabrica).get("/imoveis", headers=AUTH).json()
     assert item == {
+        "uf": "RS",
         "numero": NUMERO,
         "cidade": "PORTO ALEGRE",
         "bairro": "SÃO JOÃO",
@@ -194,7 +197,7 @@ def test_lista_poe_o_red_flag_depois_do_cabe(fabrica: FabricaSessao, tmp_path: P
 
 def test_filtros_de_cidade_e_acompanhados(fabrica: FabricaSessao, tmp_path: Path) -> None:
     canoas = LINHA_OUTRO.replace("PORTO ALEGRE", "CANOAS")
-    _preparar(fabrica, tmp_path, [LINHA_OK, canoas], cidades=frozenset())
+    _preparar(fabrica, tmp_path, [LINHA_OK, canoas], estados={"RS": frozenset()})
     with fabrica.begin() as s:
         marcar_acompanhado(s, OUTRO, True)
     c = _cliente(fabrica)
@@ -760,3 +763,11 @@ def test_reverificar_poe_o_imovel_de_volta_na_fila(fabrica: FabricaSessao, tmp_p
     d = _detalhe_apos(c, "POST", "/reverificar").json()
     assert d["numero"] == NUMERO
     assert NUMERO in [i["numero"] for i in c.get("/fila", headers=AUTH).json()]
+
+
+def test_lista_e_detalhe_trazem_a_uf(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    c = _cliente(fabrica)
+    [item] = c.get("/imoveis", headers=AUTH).json()
+    assert item["uf"] == "RS"
+    assert c.get(f"/imoveis/{item['numero']}", headers=AUTH).json()["uf"] == "RS"

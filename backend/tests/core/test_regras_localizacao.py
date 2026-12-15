@@ -35,7 +35,7 @@ def _avaliacao(nota: int, precisao: PrecisaoEndereco, parcial: bool) -> Avaliaca
 
 
 def test_cidade_com_apostrofo_e_reconhecida() -> None:
-    lugares = [LugarEvitado(1, "Sant'Ana do Exemplo", None, QUANDO)]
+    lugares = [LugarEvitado(1, "RS", "Sant'Ana do Exemplo", None, QUANDO)]
     a = achado_lugar_evitado(imovel(cidade="SANTANA DO EXEMPLO", bairro="CENTRO"), lugares)
     assert a == Achado(
         Regra.LUGAR_EVITADO,
@@ -46,20 +46,20 @@ def test_cidade_com_apostrofo_e_reconhecida() -> None:
 
 
 def test_bairro_com_acento_e_reconhecido() -> None:
-    lugares = [LugarEvitado(1, "Cidade Inventada", "Vila São Tal", QUANDO)]
+    lugares = [LugarEvitado(1, "RS", "Cidade Inventada", "Vila São Tal", QUANDO)]
     a = achado_lugar_evitado(imovel(cidade="CIDADE INVENTADA", bairro="VILA SAO TAL"), lugares)
     assert a.resultado is ResultadoRegra.ACHOU
     assert a.nota == "bairro Vila São Tal, marcado em 13/12/2026"
 
 
 def test_mesmo_bairro_em_outra_cidade_passa() -> None:
-    lugares = [LugarEvitado(1, "Cidade A", "Centro", QUANDO)]
+    lugares = [LugarEvitado(1, "RS", "Cidade A", "Centro", QUANDO)]
     a = achado_lugar_evitado(imovel(cidade="CIDADE B", bairro="CENTRO"), lugares)
     assert a == Achado(Regra.LUGAR_EVITADO, ResultadoRegra.PASSOU, Fonte.ANOTACAO)
 
 
 def test_outro_bairro_da_mesma_cidade_passa() -> None:
-    lugares = [LugarEvitado(1, "Cidade A", "Centro", QUANDO)]
+    lugares = [LugarEvitado(1, "RS", "Cidade A", "Centro", QUANDO)]
     a = achado_lugar_evitado(imovel(cidade="CIDADE A", bairro="BAIRRO NOVO"), lugares)
     assert a.resultado is ResultadoRegra.PASSOU
 
@@ -69,8 +69,8 @@ def test_lista_vazia_passa() -> None:
 
 
 def test_cidade_inteira_vence_o_bairro() -> None:
-    bairro = LugarEvitado(1, "Cidade A", "Centro", QUANDO)
-    cidade = LugarEvitado(2, "Cidade A", None, QUANDO)
+    bairro = LugarEvitado(1, "RS", "Cidade A", "Centro", QUANDO)
+    cidade = LugarEvitado(2, "RS", "Cidade A", None, QUANDO)
     assert lugar_evitado_do_imovel(
         imovel(cidade="CIDADE A", bairro="CENTRO"), [bairro, cidade]
     ) == (cidade)
@@ -169,6 +169,12 @@ def test_texto_nao_medido() -> None:
 def test_data_da_marcacao_no_horario_de_brasilia() -> None:
     # 01:00 UTC do dia 14 ainda é dia 13 em Brasília (a mesma data que a página mostra).
     noite = datetime(2026, 12, 14, 1, 0, tzinfo=UTC)
-    lugares = [LugarEvitado(1, "Cidade Inventada", None, noite)]
+    lugares = [LugarEvitado(1, "RS", "Cidade Inventada", None, noite)]
     a = achado_lugar_evitado(imovel(cidade="CIDADE INVENTADA"), lugares)
     assert a.nota == "cidade inteira, marcada em 13/12/2026"
+
+
+def test_evitado_so_na_mesma_uf() -> None:
+    lugares = [LugarEvitado(1, "RS", "Vila Aurora", None, QUANDO)]
+    assert lugar_evitado_do_imovel(imovel(uf="RS", cidade="VILA AURORA"), lugares) == lugares[0]
+    assert lugar_evitado_do_imovel(imovel(uf="SP", cidade="VILA AURORA"), lugares) is None

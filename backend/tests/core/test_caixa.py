@@ -2,7 +2,10 @@ from decimal import Decimal
 
 from radar.core.caixa import calcular_caixa_necessario
 from radar.core.imovel import Modalidade
-from tests.fabricas import custos, imovel, preferencias
+from radar.core.municipios import Municipio
+from tests.fabricas import SAO_LEOPOLDO, custos, imovel, preferencias
+
+VILA_AURORA_SP = Municipio("3599001", "Vila Aurora", "SP")
 
 
 def test_caixa_imovel_financiado_em_venda_direta() -> None:
@@ -51,6 +54,12 @@ def test_parcelas_arredondadas_para_centavos() -> None:
 
 
 def test_itbi_por_cidade_ignora_caixa_acento_e_espacos() -> None:
-    p = custos(itbi_por_cidade={" são leopoldo ": Decimal("2.5")})
-    assert p.itbi_percentual("SAO LEOPOLDO") == Decimal("2.5")
-    assert p.itbi_percentual("CANOAS") == Decimal("2")
+    p = custos(itbi_por_municipio={SAO_LEOPOLDO: Decimal("2.5")})
+    assert p.itbi_percentual("RS", "SAO LEOPOLDO") == Decimal("2.5")
+    assert p.itbi_percentual("RS", "CANOAS") == Decimal("2")
+
+
+def test_itbi_por_municipio_nao_confunde_a_mesma_cidade_em_dois_estados() -> None:
+    p = custos(itbi_por_municipio={VILA_AURORA_SP: Decimal("2.5")})
+    assert p.itbi_percentual("SP", "VILA AURORA") == Decimal("2.5")
+    assert p.itbi_percentual("RS", "Vila Aurora") == Decimal("2")

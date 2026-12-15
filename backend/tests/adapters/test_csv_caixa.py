@@ -95,3 +95,14 @@ def test_numero_nao_finito_e_ignorado_e_contado(linha_ruim: str) -> None:
 
     assert len(leitura.imoveis) == 1
     assert leitura.ignoradas == 1
+
+
+def test_uf_unica_do_csv() -> None:
+    assert ler_csv_caixa(montar_csv(LINHA_OK)).uf == "RS"
+    assert ler_csv_caixa(montar_csv()).uf is None
+
+
+def test_csv_duas_ufs() -> None:
+    outra = LINHA_OK.replace("1000000000001", "1000000000002").replace(";RS ;", ";SP ;")
+    with pytest.raises(CsvInvalido, match="mais de um estado: RS, SP"):
+        ler_csv_caixa(montar_csv(LINHA_OK, outra))

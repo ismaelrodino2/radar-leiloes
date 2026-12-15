@@ -51,6 +51,7 @@ from radar.core.localizacao import (
     SinaisCidade,
     SinaisLocalizacao,
 )
+from radar.core.municipios import Municipio
 from radar.core.notificacao import RegistroEnvio
 from radar.core.pagina import LeituraPagina, Link
 from radar.core.preferencias import ParametrosCusto, Preferencias
@@ -92,12 +93,14 @@ def _para_imovel(modelo: ImovelModelo | HistoricoImovelModelo) -> Imovel:
     )
 
 
-def ultima_versao(sessao: Session) -> VersaoCsv | None:
-    modelo = sessao.scalars(
-        select(VersaoCsvModelo).order_by(
-            VersaoCsvModelo.criada_em.desc(), VersaoCsvModelo.id.desc()
-        )
-    ).first()
+def ultima_versao(sessao: Session, uf: str | None = None) -> VersaoCsv | None:
+    """A versão mais recente do CSV; com `uf`, a do estado (sem ela, a de qualquer estado)."""
+    consulta = select(VersaoCsvModelo).order_by(
+        VersaoCsvModelo.criada_em.desc(), VersaoCsvModelo.id.desc()
+    )
+    if uf is not None:
+        consulta = consulta.where(VersaoCsvModelo.uf == uf)
+    modelo = sessao.scalars(consulta).first()
     if modelo is None:
         return None
     return VersaoCsv(
@@ -105,11 +108,15 @@ def ultima_versao(sessao: Session) -> VersaoCsv | None:
         data_geracao=modelo.data_geracao,
         arquivo=modelo.arquivo,
         criada_em=modelo.criada_em,
+        uf=modelo.uf,
     )
 
 
-def imoveis_ativos(sessao: Session) -> dict[str, Imovel]:
-    modelos = sessao.scalars(select(ImovelModelo).where(ImovelModelo.saiu_em.is_(None)))
+def imoveis_ativos(sessao: Session, uf: str | None = None) -> dict[str, Imovel]:
+    consulta = select(ImovelModelo).where(ImovelModelo.saiu_em.is_(None))
+    if uf is not None:
+        consulta = consulta.where(ImovelModelo.uf == uf)
+    modelos = sessao.scalars(consulta)
     return {m.numero: _para_imovel(m) for m in modelos}
 
 
@@ -118,8 +125,28 @@ def imoveis_fora_da_lista(sessao: Session) -> dict[str, Imovel]:
     return {m.numero: _para_imovel(m) for m in modelos}
 
 
-def numeros_fora_da_lista(sessao: Session) -> set[str]:
-    return set(sessao.scalars(select(ImovelModelo.numero).where(ImovelModelo.saiu_em.is_not(None))))
+def numeros_fora_da_lista(sessao: Session, uf: str) -> set[str]:
+    return set(
+        sessao.scalars(
+            select(ImovelModelo.numero).where(
+                ImovelModelo.saiu_em.is_not(None), ImovelModelo.uf == uf
+            )
+        )
+    )
+
+
+def ufs_guardadas(sessao: Session, numeros: Iterable[str]) -> dict[str, str]:
+    """A UF com que cada número de imóvel (dos que já existem) está guardado."""
+    lista = list(numeros)
+    guardadas: dict[str, str] = {}
+    for inicio in range(0, len(lista), 5000):
+        linhas = sessao.execute(
+            select(ImovelModelo.numero, ImovelModelo.uf).where(
+                ImovelModelo.numero.in_(lista[inicio : inicio + 5000])
+            )
+        )
+        guardadas.update({numero: uf for numero, uf in linhas})
+    return guardadas
 
 
 def gravar_nova_versao(sessao: Session, versao: VersaoCsv, diferencas: Diferencas) -> None:
@@ -129,6 +156,7 @@ def gravar_nova_versao(sessao: Session, versao: VersaoCsv, diferencas: Diferenca
         data_geracao=versao.data_geracao,
         arquivo=versao.arquivo,
         criada_em=quando,
+        uf=versao.uf,
     )
     sessao.add(modelo_versao)
     sessao.flush()
@@ -193,15 +221,29 @@ def registrar_coleta(sessao: Session, registro: RegistroColeta) -> None:
             sairam=registro.sairam,
             alterados=registro.alterados,
             erro=registro.erro,
+            uf=registro.uf,
         )
     )
     sessao.flush()
 
 
-def ultima_tentativa_download(sessao: Session) -> datetime | None:
+def ultima_tentativa_download(sessao: Session, uf: str) -> datetime | None:
     return sessao.scalars(
         select(ColetaModelo.iniciada_em)
-        .where(ColetaModelo.origem == OrigemColeta.DOWNLOAD.value)
+        .where(ColetaModelo.origem == OrigemColeta.DOWNLOAD.value, ColetaModelo.uf == uf)
+        .order_by(ColetaModelo.iniciada_em.desc())
+    ).first()
+
+
+def ultimo_bloqueio(sessao: Session) -> datetime | None:
+    """Quando a Caixa respondeu com redirecionamento (bloqueio) pela última vez, em qualquer UF."""
+    return sessao.scalars(
+        select(ColetaModelo.iniciada_em)
+        .where(
+            ColetaModelo.origem == OrigemColeta.DOWNLOAD.value,
+            ColetaModelo.status_http >= 300,
+            ColetaModelo.status_http < 400,
+        )
         .order_by(ColetaModelo.iniciada_em.desc())
     ).first()
 
@@ -217,6 +259,7 @@ def _registro_coleta(m: ColetaModelo) -> RegistroColeta:
         sairam=m.sairam,
         alterados=m.alterados,
         erro=m.erro,
+        uf=m.uf,
     )
 
 
@@ -229,13 +272,24 @@ def ultimas_coletas(sessao: Session, limite: int = 20) -> list[RegistroColeta]:
     return [_registro_coleta(m) for m in modelos]
 
 
-def ultima_coleta_ok(sessao: Session) -> RegistroColeta | None:
-    """A coleta mais recente que não falhou."""
+def ultima_coleta(sessao: Session, uf: str) -> RegistroColeta | None:
+    """A coleta mais recente do estado, falha ou não."""
     modelo = sessao.scalars(
         select(ColetaModelo)
-        .where(ColetaModelo.resultado != ResultadoColeta.FALHA.value)
+        .where(ColetaModelo.uf == uf)
         .order_by(ColetaModelo.iniciada_em.desc(), ColetaModelo.id.desc())
         .limit(1)
+    ).first()
+    return _registro_coleta(modelo) if modelo is not None else None
+
+
+def ultima_coleta_ok(sessao: Session, uf: str | None = None) -> RegistroColeta | None:
+    """A coleta mais recente que não falhou; com `uf`, só as daquele estado."""
+    consulta = select(ColetaModelo).where(ColetaModelo.resultado != ResultadoColeta.FALHA.value)
+    if uf is not None:
+        consulta = consulta.where(ColetaModelo.uf == uf)
+    modelo = sessao.scalars(
+        consulta.order_by(ColetaModelo.iniciada_em.desc(), ColetaModelo.id.desc()).limit(1)
     ).first()
     return _registro_coleta(modelo) if modelo is not None else None
 
@@ -275,7 +329,10 @@ def ler_configuracao(sessao: Session) -> Configuracao | None:
     return Configuracao(
         preferencias=Preferencias(
             caixa_disponivel=m.caixa_disponivel,
-            cidades=frozenset(m.cidades),
+            estados={
+                uf: frozenset(Municipio(i["codigo"], i["nome"], uf) for i in itens)
+                for uf, itens in m.estados.items()
+            },
             preco_minimo=m.preco_minimo,
             preco_maximo=m.preco_maximo,
             desconto_minimo=m.desconto_minimo,
@@ -284,7 +341,10 @@ def ler_configuracao(sessao: Session) -> Configuracao | None:
         ),
         custos=ParametrosCusto(
             itbi_percentual_padrao=m.itbi_percentual_padrao,
-            itbi_por_cidade={c: Decimal(v) for c, v in m.itbi_por_cidade.items()},
+            itbi_por_municipio={
+                Municipio(i["codigo"], i["nome"], i["uf"]): Decimal(i["percentual"])
+                for i in m.itbi_por_municipio
+            },
             registro_percentual=m.registro_percentual,
             comissao_leiloeiro_percentual=m.comissao_leiloeiro_percentual,
             manutencao_mensal=m.manutencao_mensal,
@@ -319,14 +379,20 @@ def gravar_configuracao(sessao: Session, configuracao: Configuracao, agora: date
         modelo = ConfiguracaoModelo(id=1)
         sessao.add(modelo)
     modelo.caixa_disponivel = pref.caixa_disponivel
-    modelo.cidades = sorted(pref.cidades)
+    modelo.estados = {
+        uf: [{"codigo": m.codigo, "nome": m.nome} for m in sorted(escolhidos)]
+        for uf, escolhidos in sorted(pref.estados.items())
+    }
     modelo.preco_minimo = pref.preco_minimo
     modelo.preco_maximo = pref.preco_maximo
     modelo.desconto_minimo = pref.desconto_minimo
     modelo.financiar = pref.financiar
     modelo.percentual_financiado = pref.percentual_financiado
     modelo.itbi_percentual_padrao = custos.itbi_percentual_padrao
-    modelo.itbi_por_cidade = {c: str(v) for c, v in custos.itbi_por_cidade.items()}
+    modelo.itbi_por_municipio = [
+        {"codigo": m.codigo, "nome": m.nome, "uf": m.uf, "percentual": str(v)}
+        for m, v in sorted(custos.itbi_por_municipio.items())
+    ]
     modelo.registro_percentual = custos.registro_percentual
     modelo.comissao_leiloeiro_percentual = custos.comissao_leiloeiro_percentual
     modelo.manutencao_mensal = custos.manutencao_mensal
@@ -1335,7 +1401,7 @@ def _medicao(m: MedicaoLocalizacaoModelo) -> Medicao:
 
 
 def _lugar_evitado(m: LugarEvitadoModelo) -> LugarEvitado:
-    return LugarEvitado(m.id, m.cidade, m.bairro, m.criado_em)
+    return LugarEvitado(m.id, m.uf, m.cidade, m.bairro, m.criado_em)
 
 
 def lugares_evitados(sessao: Session) -> list[LugarEvitado]:
@@ -1346,9 +1412,9 @@ def lugares_evitados(sessao: Session) -> list[LugarEvitado]:
 
 
 def evitar_lugar(
-    sessao: Session, cidade: str, bairro: str | None, agora: datetime
+    sessao: Session, uf: str, cidade: str, bairro: str | None, agora: datetime
 ) -> tuple[LugarEvitado, bool]:
-    """Põe a cidade (bairro `None`) ou o bairro na lista "nunca mais"; `True` se o lugar é novo.
+    """Põe a cidade (bairro `None`) ou o bairro da UF na lista "nunca mais"; `True` se é novo.
 
     O mesmo lugar com outra grafia (acento, caixa, apóstrofo) é o mesmo: devolve o que já existe,
     com a grafia da primeira vez, e `False`.
@@ -1359,6 +1425,7 @@ def evitar_lugar(
     id_novo = sessao.scalar(
         pg_insert(LugarEvitadoModelo)
         .values(
+            uf=uf,
             cidade=cidade,
             bairro=bairro,
             chave_cidade=chave_c,
@@ -1370,6 +1437,7 @@ def evitar_lugar(
     )
     modelo = sessao.scalars(
         select(LugarEvitadoModelo).where(
+            LugarEvitadoModelo.uf == uf,
             LugarEvitadoModelo.chave_cidade == chave_c,
             LugarEvitadoModelo.chave_bairro == chave_b,
         )

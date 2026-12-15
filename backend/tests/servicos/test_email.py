@@ -36,7 +36,9 @@ from tests.fabricas import (
     AGORA,
     HORA,
     LINHA_OK,
+    PORTO_ALEGRE,
     _coletar_arquivo,
+    _configurar,
     _preparar,
     visita,
 )
@@ -276,14 +278,34 @@ def test_coleta_que_falhou_diz_a_ultima_que_deu_certo(
     _preparar(fabrica, tmp_path, [LINHA_OK])  # deu certo às 12:00 de Brasília
     with fabrica.begin() as s:
         registrar_coleta(
-            s, RegistroColeta(AGORA + HORA, OrigemColeta.DOWNLOAD, ResultadoColeta.FALHA, 302)
+            s,
+            RegistroColeta(
+                AGORA + HORA, OrigemColeta.DOWNLOAD, ResultadoColeta.FALHA, 302, uf="RS"
+            ),
         )
     n = NotificadorFalso()
     enviar_resumo_diario(fabrica, n, AGORA + 2 * HORA, None)
     assert n.enviadas[0].texto.startswith(
-        "Atenção: a última coleta falhou (status 302); "
+        "Atenção: RS: a última coleta falhou (status 302); "
         "última coleta que deu certo: 12/12/2026 12:00."
     )
+
+
+def test_saude_junta_os_estados_escolhidos(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _configurar(fabrica, estados={"RS": frozenset({PORTO_ALEGRE}), "SP": frozenset()})
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_OK], AGORA)
+    with fabrica.begin() as s:
+        registrar_coleta(
+            s,
+            RegistroColeta(
+                AGORA + HORA, OrigemColeta.DOWNLOAD, ResultadoColeta.FALHA, 302, uf="SP"
+            ),
+        )
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, AGORA + 2 * HORA, None)
+    texto = n.enviadas[0].texto
+    assert texto.startswith("Atenção: SP: a última coleta falhou (status 302)")
+    assert "RS:" not in texto.split("\n")[0]
 
 
 def test_coleta_certa_ha_mais_de_26_horas_fica_em_destaque(
@@ -293,7 +315,7 @@ def test_coleta_certa_ha_mais_de_26_horas_fica_em_destaque(
     n = NotificadorFalso()
     enviar_resumo_diario(fabrica, n, AGORA + timedelta(hours=27), None)
     assert n.enviadas[0].texto.startswith(
-        "Atenção: a última coleta que deu certo foi em 12/12/2026 12:00, há mais de 26 horas."
+        "Atenção: RS: a última coleta que deu certo foi em 12/12/2026 12:00, há mais de 26 horas."
     )
 
 

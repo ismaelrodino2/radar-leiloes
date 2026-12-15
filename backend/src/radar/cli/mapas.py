@@ -58,6 +58,10 @@ def _erros() -> Iterator[None]:
         raise _falhar(MENSAGEM_BANCO) from erro
 
 
+# As referências ainda não têm UF; o RS é o único estado com mapas hoje.
+UF_REFERENCIAS = "RS"
+
+
 def _pontos(valor: int) -> str:
     return f"{valor:+d}" if valor else "0"
 
@@ -97,7 +101,12 @@ def calibrar(
                         lugar.opiniao,
                         avaliar_localizacao(
                             medir_endereco(
-                                conexao, lugar.cidade, lugar.bairro, lugar.endereco, lugar.ponto
+                                conexao,
+                                UF_REFERENCIAS,
+                                lugar.cidade,
+                                lugar.bairro,
+                                lugar.endereco,
+                                lugar.ponto,
                             )
                         ),
                     )

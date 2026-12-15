@@ -8,7 +8,7 @@ from radar.adapters.banco.repositorio import ultimos_envios
 from radar.api.app import criar_app
 from radar.core.notificacao import ErroEnvio, Mensagem
 from radar.servicos.verificacao import registrar_visita
-from tests.fabricas import AGORA, AUTH, LINHA_OK, _preparar, visita
+from tests.fabricas import AGORA, AUTH, LINHA_OK, MUNICIPIOS_API, _preparar, visita
 from tests.paginas import LINKS_SFI
 
 
@@ -27,7 +27,14 @@ class Gravador:
 
 def _cliente(fabrica: sessionmaker[Session], notificador: Gravador | None = None) -> TestClient:
     return TestClient(
-        criar_app(fabrica, "segredo", Path("dados-nao-usado"), notificador or Gravador(), None)
+        criar_app(
+            fabrica,
+            "segredo",
+            Path("dados-nao-usado"),
+            notificador or Gravador(),
+            None,
+            MUNICIPIOS_API,
+        )
     )
 
 

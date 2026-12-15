@@ -1,6 +1,7 @@
 import csv
 import os
 import secrets
+import time
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -40,7 +41,8 @@ from radar.adapters.configuracao import (
     carregar_localizacao,
 )
 from radar.adapters.csv_caixa import CsvInvalido, ler_csv_caixa
-from radar.adapters.download_caixa import baixar_csv_caixa, criar_cliente
+from radar.adapters.download_caixa import baixar_csv_caixa, criar_cliente, url_csv
+from radar.adapters.municipios import MunicipiosAusentes, carregar_municipios
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.adapters.ocr import OcrFalhou, OcrTesseract, dividir_comando
 from radar.adapters.rotulos import RotulosInvalidos, carregar_precos, carregar_rotulos
@@ -68,7 +70,7 @@ from radar.core.analise import (
 )
 from radar.core.anotacoes import Ocupacao
 from radar.core.avaliacao_ia import ErroPreco, MetricasModelo
-from radar.core.coleta import OrigemColeta, ResultadoColeta
+from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, foi_bloqueio
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.edital import FUSO, DadosEdital
@@ -76,6 +78,7 @@ from radar.core.estado import EstadoImovel
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
 from radar.core.imovel import Modalidade
 from radar.core.localizacao import PONTOS_PADRAO, ParametrosLocalizacao
+from radar.core.municipios import Municipios
 from radar.core.notificacao import ErroEnvio, Mensagem, Notificador
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra, aplicar_perfil
@@ -92,7 +95,12 @@ from radar.core.textos import (
 from radar.servicos.analise import analisar_pendentes
 from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado, documentos_que_valem
 from radar.servicos.avaliacao_ia import avaliar
-from radar.servicos.coleta import ColetaAdiada, executar_coleta
+from radar.servicos.coleta import (
+    RelatorioColeta,
+    ResultadoEstado,
+    coletar_estados,
+    executar_coleta,
+)
 from radar.servicos.documentos import ResumoDocumentos, baixar_matriculas_pendentes
 from radar.servicos.email import criar_notificador, enviar_resumo_diario
 from radar.servicos.localizacao import localizar
@@ -195,7 +203,7 @@ def _montar_tabela(
         texto_alertas = ", ".join(a.value for a in lista_alertas)
         tabela.add_row(
             f"[link={im.link}]{escape(im.numero)}[/link]",
-            f"{escape(im.cidade)}\n{escape(im.bairro)}",
+            f"{escape(im.cidade)} – {escape(im.uf)}\n{escape(im.bairro)}",
             escape(im.modalidade.value),
             preco,
             formatar_percentual(im.desconto),
@@ -240,6 +248,69 @@ def _erros_de_banco(prefixo: str | None = None) -> Iterator[None]:
         raise falhar(MENSAGEM_BANCO) from erro
 
 
+def _esperar(pausa: timedelta) -> None:
+    time.sleep(pausa.total_seconds())
+
+
+def _hora_local(momento: datetime) -> str:
+    return momento.astimezone().strftime("%H:%M")
+
+
+def _imprimir_relatorio(relatorio: RelatorioColeta, prefixo: str, console: Console) -> None:
+    registro = relatorio.registro
+    rotulo = ROTULO_RESULTADO[registro.resultado]
+    quem = f"{prefixo} · {registro.uf} · " if registro.uf else f"{prefixo} · "
+    if registro.resultado == ResultadoColeta.NOVA_VERSAO:
+        console.print(
+            f"{quem}{rotulo} · {registro.entraram} entraram, "
+            f"{registro.sairam} saíram, {registro.alterados} mudaram"
+        )
+    elif registro.resultado == ResultadoColeta.SEM_MUDANCA:
+        console.print(f"{quem}{rotulo} (mesmo arquivo da última coleta)")
+    else:
+        console.print(f"{quem}{rotulo}: {escape(registro.erro or 'erro desconhecido')}")
+    if relatorio.ignoradas:
+        console.print(f"{relatorio.ignoradas} linhas do CSV ignoradas (formato inesperado).")
+    if relatorio.duplicados:
+        console.print(
+            f"{relatorio.duplicados} números de imóvel repetidos no CSV; ficou a primeira linha."
+        )
+    if relatorio.cidades_sem_par:
+        console.print(
+            f"{sum(relatorio.cidades_sem_par.values())} imóveis de {registro.uf} "
+            "com cidade fora da lista do IBGE: "
+            + escape(", ".join(f"{n} ({q})" for n, q in sorted(relatorio.cidades_sem_par.items())))
+            + "."
+        )
+
+
+def _imprimir_estado(
+    resultado: ResultadoEstado,
+    bloqueio: RegistroColeta | None,
+    intervalo: timedelta,
+    prefixo: str,
+    console: Console,
+) -> None:
+    uf = resultado.uf
+    if resultado.relatorio is not None:
+        _imprimir_relatorio(resultado.relatorio, prefixo, console)
+    elif resultado.adiada_ate is not None:
+        quando = _hora_local(resultado.adiada_ate)
+        minutos = int(intervalo.total_seconds() // 60)
+        motivo = (
+            "a Caixa bloqueou um download há pouco"
+            if resultado.adiada_por_bloqueio
+            else f"o último download de {uf} foi há menos de {minutos} min"
+        )
+        console.print(f"{prefixo} · {uf} · adiado: {motivo}; tente depois das {quando}.")
+    elif bloqueio is not None:
+        quando = _hora_local(bloqueio.iniciada_em + intervalo)
+        console.print(
+            f"{prefixo} · {uf} · pulado: a Caixa bloqueou o download de {bloqueio.uf}; "
+            f"tente depois das {quando}."
+        )
+
+
 @app.command()
 def coletar(
     arquivo: Annotated[
@@ -247,68 +318,86 @@ def coletar(
     ] = None,
     dados_dir: Annotated[Path, typer.Option(help="Pasta dos dados coletados.")] = DADOS_PADRAO,
 ) -> None:
-    """Baixa o CSV da Caixa (RS), grava a versão nova no banco e atualiza o histórico."""
+    """Baixa o CSV da Caixa de cada estado escolhido, grava as versões novas e o histórico."""
     agora = datetime.now(UTC)
     console = Console(soft_wrap=True)
     prefixo = formatar_horario(agora)
 
-    def obter_csv() -> bytes:
-        if arquivo is not None:
-            return arquivo.read_bytes()
-        with criar_cliente() as cliente:
-            destino = baixar_csv_caixa(cliente, dados_dir / "caixa" / "Lista_imoveis_RS.csv")
-        return destino.read_bytes()
-
     with _erros_de_banco(prefixo):
         ambiente = carregar_ambiente()
         fabrica = criar_fabrica(criar_engine(ambiente.database_url))
-        try:
+        intervalo = timedelta(minutes=ambiente.intervalo_minimo_minutos)
+        municipios = _carregar_lista_municipios()
+        resultados: list[ResultadoEstado] = []
+        if arquivo is not None:
             relatorio = executar_coleta(
                 fabrica,
-                obter_csv,
-                OrigemColeta.ARQUIVO if arquivo is not None else OrigemColeta.DOWNLOAD,
+                arquivo.read_bytes,
+                OrigemColeta.ARQUIVO,
                 dados_dir,
                 agora,
-                timedelta(minutes=ambiente.intervalo_minimo_minutos),
+                intervalo,
+                None,
+                municipios,
             )
-        except ColetaAdiada as adiada:
-            liberada = adiada.liberada_em.astimezone().strftime("%H:%M")
-            console.print(
-                f"{prefixo} · download adiado: a última tentativa foi há menos de "
-                f"{ambiente.intervalo_minimo_minutos} min; próximo liberado às {liberada}."
-            )
-            return
+            resultados.append(ResultadoEstado(relatorio.registro.uf or "", relatorio))
+        else:
+            with fabrica() as sessao:
+                configuracao = ler_configuracao(sessao)
+            ufs = list(configuracao.preferencias.estados) if configuracao else []
+            if not ufs:
+                console.print(
+                    f"{prefixo} · Nenhum estado escolhido: rode `radar configurar` antes."
+                )
+                raise typer.Exit(code=1)
 
-    registro = relatorio.registro
-    rotulo = ROTULO_RESULTADO[registro.resultado]
-    if registro.resultado == ResultadoColeta.NOVA_VERSAO:
-        console.print(
-            f"{prefixo} · {rotulo} · {registro.entraram} entraram, "
-            f"{registro.sairam} saíram, {registro.alterados} mudaram"
-        )
-    elif registro.resultado == ResultadoColeta.SEM_MUDANCA:
-        console.print(f"{prefixo} · {rotulo} (mesmo arquivo da última coleta)")
-    else:
-        console.print(f"{prefixo} · {rotulo}: {escape(registro.erro or 'erro desconhecido')}")
-    if relatorio.ignoradas:
-        console.print(f"{relatorio.ignoradas} linhas do CSV ignoradas (formato inesperado).")
-    if relatorio.duplicados:
-        console.print(
-            f"{relatorio.duplicados} números de imóvel repetidos no CSV; ficou a primeira linha."
-        )
-    if registro.resultado == ResultadoColeta.FALHA:
+            def baixar(uf: str) -> bytes:
+                with criar_cliente() as cliente:
+                    destino = baixar_csv_caixa(
+                        cliente, dados_dir / "caixa" / f"Lista_imoveis_{uf}.csv", url_csv(uf)
+                    )
+                return destino.read_bytes()
+
+            resultados = coletar_estados(
+                fabrica,
+                baixar,
+                ufs,
+                municipios,
+                dados_dir,
+                lambda: datetime.now(UTC),
+                intervalo,
+                _esperar,
+            )
+
+    bloqueio = next(
+        (
+            r.relatorio.registro
+            for r in resultados
+            if r.relatorio is not None and foi_bloqueio(r.relatorio.registro)
+        ),
+        None,
+    )
+    for resultado in resultados:
+        _imprimir_estado(resultado, bloqueio, intervalo, prefixo, console)
+    relatorios = [r.relatorio for r in resultados if r.relatorio is not None]
+    houve_sucesso = any(r.registro.resultado != ResultadoColeta.FALHA for r in relatorios)
+    deu_problema = any(r.registro.resultado == ResultadoColeta.FALHA for r in relatorios) or any(
+        r.pulado_por_bloqueio for r in resultados
+    )
+    if houve_sucesso:
+        _localizar_depois_da_coleta(fabrica, agora, console)
+        if arquivo is not None:
+            console.print(
+                "Com --arquivo não acesso a rede: rode `radar matriculas` "
+                "para baixar as matrículas."
+            )
+        else:
+            with _erros_de_banco(prefixo):
+                _baixar_matriculas(
+                    fabrica, dados_dir, agora, 20, console, depois_de_baixar_o_csv=True
+                )
+    if deu_problema:
         raise typer.Exit(code=1)
-    _localizar_depois_da_coleta(fabrica, agora, console)
-    if arquivo is not None:
-        console.print(
-            "Com --arquivo não acesso a rede: rode `radar matriculas` para baixar as matrículas."
-        )
-        return
-    with _erros_de_banco(prefixo):
-        with fabrica() as sessao:
-            tem_configuracao = ler_configuracao(sessao) is not None
-        if tem_configuracao:
-            _baixar_matriculas(fabrica, dados_dir, agora, 20, console, depois_de_baixar_o_csv=True)
 
 
 def _localizar_depois_da_coleta(
@@ -467,7 +556,7 @@ def coletas(
             downloads, bloqueados = contar_downloads(sessao, datetime.now(UTC) - timedelta(days=7))
 
     tabela = Table(title="Últimas coletas")
-    for titulo in ("Horário", "Origem", "Resultado"):
+    for titulo in ("Horário", "UF", "Origem", "Resultado"):
         tabela.add_column(titulo)
     for titulo in ("HTTP", "Entraram", "Saíram", "Mudaram"):
         tabela.add_column(titulo, justify="right")
@@ -475,6 +564,7 @@ def coletas(
     for r in registros:
         tabela.add_row(
             formatar_horario(r.iniciada_em),
+            _ou_traco(r.uf),
             r.origem.value,
             ROTULO_RESULTADO[r.resultado],
             _ou_traco(r.status_http),
@@ -647,9 +737,16 @@ def _imprimir_funil(
     console.print(AVISO_ESTUDO)
 
 
+def _carregar_lista_municipios() -> Municipios:
+    try:
+        return carregar_municipios()
+    except MunicipiosAusentes as erro:
+        raise _falhar(str(erro)) from erro
+
+
 def _carregar_toml(caminho: Path) -> tuple[Preferencias, ParametrosCusto]:
     try:
-        return carregar_configuracao(caminho)
+        return carregar_configuracao(caminho, _carregar_lista_municipios())
     except ConfiguracaoInvalida as erro:
         raise _falhar(str(erro)) from erro
 
@@ -827,7 +924,9 @@ def configuracao() -> None:
     console = Console(soft_wrap=True)
     console.print("Preferências")
     console.print(f"  caixa disponível: {formatar_reais(p.caixa_disponivel)}")
-    console.print(f"  cidades: {escape(', '.join(sorted(p.cidades)) or 'todas')}")
+    for uf, escolhidas in sorted(p.estados.items()):
+        cidades = ", ".join(sorted(m.nome for m in escolhidas)) or "todas"
+        console.print(f"  {uf}: {escape(cidades)}")
     console.print(f"  preço: {formatar_reais(p.preco_minimo)} a {formatar_reais(p.preco_maximo)}")
     console.print(f"  desconto mínimo: {formatar_percentual(p.desconto_minimo)}")
     console.print(
@@ -836,8 +935,8 @@ def configuracao() -> None:
     )
     console.print("Custos (parâmetro seu)")
     console.print(f"  ITBI padrão: {_numero(c.itbi_percentual_padrao)}%")
-    for cidade, valor in sorted(c.itbi_por_cidade.items()):
-        console.print(f"  ITBI em {escape(cidade)}: {_numero(valor)}%")
+    for municipio, valor in sorted(c.itbi_por_municipio.items()):
+        console.print(f"  ITBI em {escape(str(municipio))}: {_numero(valor)}%")
     console.print(f"  registro: {_numero(c.registro_percentual)}%")
     console.print(f"  comissão do leiloeiro: {_numero(c.comissao_leiloeiro_percentual)}%")
     console.print(f"  manutenção mensal: {formatar_reais(c.manutencao_mensal)}")
@@ -898,6 +997,7 @@ def api(
         raise _falhar(str(erro)) from erro
     if not ambiente.api_token:
         raise _falhar("Defina RADAR_API_TOKEN no .env (gere com `radar token`).")
+    municipios = _carregar_lista_municipios()
     fabrica = criar_fabrica(criar_engine(ambiente.database_url))
     dados_dir = ambiente.dados_dir or DADOS_PADRAO
     try:
@@ -911,6 +1011,7 @@ def api(
             dados_dir,
             notificador,
             ambiente.link_radar or None,
+            municipios=municipios,
             confianca_minima=ambiente.ia_confianca_minima,
         ),
         host=host,

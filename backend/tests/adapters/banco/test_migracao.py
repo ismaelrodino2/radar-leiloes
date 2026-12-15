@@ -1,5 +1,8 @@
+import json
+from pathlib import Path
 from typing import Any
 
+import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
@@ -12,6 +15,7 @@ from radar.adapters.banco.repositorio import ler_configuracao
 from radar.core.localizacao import ParametrosLocalizacao
 from radar.core.regras import Regra
 from tests.conftest import ALEMBIC_INI
+from tests.municipios_exemplo import MUNICIPIOS_EXEMPLO_JSON
 
 
 def _diferencas(conexao: Connection) -> list[Any]:
@@ -182,5 +186,139 @@ def test_migracao_0012_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None
         assert novas <= colunas
     finally:
         command.upgrade(configuracao, "head")
+    with engine.connect() as conexao:
+        assert _diferencas(conexao) == []
+
+
+def _gravar_configuracao_0012(engine: Engine, cidades: list[str], itbi: dict[str, str]) -> None:
+    with engine.begin() as conexao:
+        conexao.execute(text("TRUNCATE configuracao"))
+        conexao.execute(
+            text(
+                _CONFIGURACAO_ANTIGA.replace("'[]', 0, 200000", ":cidades, 0, 200000").replace(
+                    "3, '{}', 1.5", "3, :itbi, 1.5"
+                )
+            ),
+            {"cidades": json.dumps(cidades), "itbi": json.dumps(itbi)},
+        )
+
+
+def test_migracao_0013_converte_cidades(
+    url_teste: str, engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arquivo = tmp_path / "municipios.json"
+    arquivo.write_text(MUNICIPIOS_EXEMPLO_JSON, encoding="utf-8")
+    monkeypatch.setenv("RADAR_MUNICIPIOS_ARQUIVO", str(arquivo))
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    try:
+        command.downgrade(configuracao, "0012")
+        _gravar_configuracao_0012(engine, ["VILA AURORA"], {"vila aurora": "2.5"})
+        command.upgrade(configuracao, "head")
+        with engine.connect() as conexao:
+            estados, itbi = conexao.execute(
+                text("SELECT estados, itbi_por_municipio FROM configuracao")
+            ).one()
+        assert estados == {"RS": [{"codigo": "4399001", "nome": "Vila Aurora"}]}
+        assert itbi == [
+            {"codigo": "4399001", "nome": "Vila Aurora", "uf": "RS", "percentual": "2.5"}
+        ]
+        command.downgrade(configuracao, "0012")
+        with engine.connect() as conexao:
+            cidades, itbi_antigo = conexao.execute(
+                text("SELECT cidades, itbi_por_cidade FROM configuracao")
+            ).one()
+        assert cidades == ["Vila Aurora"] and itbi_antigo == {"Vila Aurora": "2.5"}
+    finally:
+        command.upgrade(configuracao, "head")
+        with engine.begin() as conexao:
+            conexao.execute(text("TRUNCATE configuracao"))
+    with engine.connect() as conexao:
+        assert _diferencas(conexao) == []
+
+
+def test_migracao_0013_cidade_sem_par(
+    url_teste: str, engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arquivo = tmp_path / "municipios.json"
+    arquivo.write_text(MUNICIPIOS_EXEMPLO_JSON, encoding="utf-8")
+    monkeypatch.setenv("RADAR_MUNICIPIOS_ARQUIVO", str(arquivo))
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    try:
+        command.downgrade(configuracao, "0012")
+        _gravar_configuracao_0012(engine, ["Cidade Que Nao Existe"], {})
+        with pytest.raises(RuntimeError, match="sem par no IBGE .RS.: Cidade Que Nao Existe"):
+            command.upgrade(configuracao, "head")
+    finally:
+        with engine.begin() as conexao:
+            conexao.execute(text("TRUNCATE configuracao"))
+        command.upgrade(configuracao, "head")
+
+
+def test_migracao_0014_preenche_rs(url_teste: str, engine: Engine) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    try:
+        command.downgrade(configuracao, "0013")
+        colunas = {c["name"] for c in inspect(engine).get_columns("coletas")}
+        assert "uf" not in colunas
+        with engine.begin() as conexao:
+            conexao.execute(
+                text("TRUNCATE coletas, historico_imoveis, imoveis, versoes_csv CASCADE")
+            )
+            conexao.execute(
+                text(
+                    "INSERT INTO versoes_csv (hash, data_geracao, arquivo, criada_em) "
+                    "VALUES ('a', '11/12/2026', 'x.csv', now())"
+                )
+            )
+            conexao.execute(
+                text(
+                    "INSERT INTO coletas (iniciada_em, origem, resultado) "
+                    "VALUES (now(), 'download', 'falha')"
+                )
+            )
+        command.upgrade(configuracao, "head")
+        with engine.connect() as conexao:
+            assert conexao.execute(text("SELECT uf FROM versoes_csv")).scalars().all() == ["RS"]
+            assert conexao.execute(text("SELECT uf FROM coletas")).scalars().all() == ["RS"]
+        command.downgrade(configuracao, "0013")
+        assert "uf" not in {c["name"] for c in inspect(engine).get_columns("versoes_csv")}
+    finally:
+        command.upgrade(configuracao, "head")
+        with engine.begin() as conexao:
+            conexao.execute(
+                text("TRUNCATE coletas, historico_imoveis, imoveis, versoes_csv CASCADE")
+            )
+    with engine.connect() as conexao:
+        assert _diferencas(conexao) == []
+
+
+def test_migracao_0015_preenche_rs(url_teste: str, engine: Engine) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    try:
+        command.downgrade(configuracao, "0014")
+        assert "uf" not in {c["name"] for c in inspect(engine).get_columns("lugares_evitados")}
+        with engine.begin() as conexao:
+            conexao.execute(text("TRUNCATE lugares_evitados"))
+            conexao.execute(
+                text(
+                    "INSERT INTO lugares_evitados "
+                    "(cidade, bairro, chave_cidade, chave_bairro, criado_em) "
+                    "VALUES ('Cidade A', NULL, 'CIDADE A', '', now())"
+                )
+            )
+        command.upgrade(configuracao, "head")
+        with engine.connect() as conexao:
+            ufs = conexao.execute(text("SELECT uf FROM lugares_evitados")).scalars().all()
+            assert ufs == ["RS"]
+        command.downgrade(configuracao, "0014")
+        assert "uf" not in {c["name"] for c in inspect(engine).get_columns("lugares_evitados")}
+    finally:
+        command.upgrade(configuracao, "head")
+        with engine.begin() as conexao:
+            conexao.execute(text("TRUNCATE lugares_evitados"))
     with engine.connect() as conexao:
         assert _diferencas(conexao) == []

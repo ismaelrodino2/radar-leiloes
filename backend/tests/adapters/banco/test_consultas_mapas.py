@@ -80,14 +80,21 @@ def test_sem_municipios_carregados_cidade_e_nao_verificada(
 def test_cidade_com_apostrofo_acha_o_codigo(mapas_vazios: Engine, tmp_path: Path) -> None:
     carregar_exemplo(mapas_vazios, tmp_path)
     with mapas_vazios.connect() as c:
-        assert municipio_por_nome(c, "SANTANA DO INVENTADO") == "4300002"
-        assert municipio_por_nome(c, "Cidade Inventada") == MUNICIPIO
+        assert municipio_por_nome(c, "RS", "SANTANA DO INVENTADO") == "4300002"
+        assert municipio_por_nome(c, "RS", "Cidade Inventada") == MUNICIPIO
 
 
 def test_cidade_desconhecida_devolve_none(mapas_vazios: Engine, tmp_path: Path) -> None:
     carregar_exemplo(mapas_vazios, tmp_path)
     with mapas_vazios.connect() as c:
-        assert municipio_por_nome(c, "CIDADE QUE NAO EXISTE") is None
+        assert municipio_por_nome(c, "RS", "CIDADE QUE NAO EXISTE") is None
+
+
+def test_municipio_de_outra_uf_nao_casa(mapas_vazios: Engine, tmp_path: Path) -> None:
+    carregar_exemplo(mapas_vazios, tmp_path)
+    with mapas_vazios.connect() as c:
+        assert municipio_por_nome(c, "SP", "Cidade Inventada") is None
+        assert municipio_por_nome(c, "RS", "Cidade Inventada") == MUNICIPIO
 
 
 def test_candidatos_da_rua(mapas_vazios: Engine, tmp_path: Path) -> None:

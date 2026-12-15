@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ErroApi } from "../../src/api"
 import { MENSAGEM_DINHEIRO } from "../../src/radar/dinheiro"
 import { Configuracoes } from "../../src/radar/telas/Configuracoes"
-import type { Simulacao } from "../../src/radar/api"
+import type { Configuracao, Simulacao } from "../../src/radar/api"
 import { apiFalsa } from "./apiFalsa"
 import { CONFIG } from "./dados"
 
@@ -93,26 +93,83 @@ describe("Configuracoes", () => {
     expect(await screen.findByText(/preco_minimo não pode ser maior que preco_maximo/)).toBeInTheDocument()
   })
 
-  it("salva o formulário inteiro com cidades, ITBI por cidade e switches", async () => {
+  it("salva o formulário inteiro com estados, cidades, ITBI por cidade e switches", async () => {
     const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 3, total: 10 } })
     render(<Configuracoes api={api} esperaMs={0} />)
-    const cidades = await screen.findByLabelText("Cidades")
-    expect(cidades).toHaveValue("CANOAS, PORTO ALEGRE")
-    await userEvent.clear(cidades)
-    await userEvent.type(cidades, "PORTO ALEGRE")
-    const itbi = screen.getByLabelText("ITBI por cidade")
-    await userEvent.clear(itbi)
-    await userEvent.type(itbi, "PORTO ALEGRE = 3")
+    await userEvent.click(await screen.findByRole("checkbox", { name: "MG" }))
+    const mg = screen.getByLabelText("Cidades de MG")
+    await userEvent.type(mg, "sao")
+    await userEvent.click(await screen.findByRole("option", { name: "São Teste" }))
+    const itbi = screen.getByLabelText("ITBI por cidade de SP")
+    await userEvent.type(itbi, "vila")
+    await userEvent.click(await screen.findByRole("option", { name: "Vila Aurora" }))
+    const percentual = screen.getByLabelText("ITBI de Vila Aurora – SP (%)")
+    await userEvent.type(percentual, "3")
     await userEvent.click(screen.getByRole("switch", { name: "gravame" }))
     await userEvent.click(screen.getByRole("switch", { name: "fração ideal" }))
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
     expect(api.salvarConfiguracao).toHaveBeenCalledWith({
       ...CONFIG,
-      preferencias: { ...CONFIG.preferencias, cidades: ["PORTO ALEGRE"] },
-      custos: { ...CONFIG.custos, itbi_por_cidade: { "PORTO ALEGRE": "3" } },
+      preferencias: {
+        ...CONFIG.preferencias,
+        estados: { ...CONFIG.preferencias.estados, MG: [{ codigo: "3199001", nome: "São Teste" }] },
+      },
+      custos: {
+        ...CONFIG.custos,
+        itbi_por_municipio: [
+          ...CONFIG.custos.itbi_por_municipio,
+          { codigo: "3599001", nome: "Vila Aurora", uf: "SP", percentual: "3" },
+        ],
+      },
       regras: { ...CONFIG.regras, ligadas: ["ocupado", "fracao_ideal"] },
     })
     expect(await screen.findByText("Salvo.")).toBeInTheDocument()
+  })
+
+  it("mostra as cidades escolhidas de cada estado marcado e '(todas as cidades)' quando não há nenhuma", async () => {
+    const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 3, total: 10 } })
+    render(<Configuracoes api={api} esperaMs={0} />)
+    expect(await screen.findByRole("checkbox", { name: "RS" })).toBeChecked()
+    expect(screen.getByRole("checkbox", { name: "SP" })).toBeChecked()
+    expect(screen.getByRole("checkbox", { name: "MG" })).not.toBeChecked()
+    expect(screen.queryByLabelText("Cidades de MG")).toBeNull()
+    const rs = within(screen.getByRole("group", { name: "Escolha: Cidades de RS" }))
+    expect(rs.getByText("Vila Aurora")).toBeInTheDocument()
+    const sp = within(screen.getByRole("group", { name: "Escolha: Cidades de SP" }))
+    expect(sp.getByText("(todas as cidades)")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("checkbox", { name: "MG" }))
+    const mg = within(screen.getByRole("group", { name: "Escolha: Cidades de MG" }))
+    expect(mg.getByText("(todas as cidades)")).toBeInTheDocument()
+  })
+
+  it("desmarcar o último estado mostra o erro do campo que veio do 422", async () => {
+    const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 3, total: 10 } })
+    api.simular.mockImplementation(async (c: Configuracao) => {
+      if (Object.keys(c.preferencias.estados).length === 0) {
+        throw new ErroApi("o servidor respondeu com erro 422", 422, [
+          { campo: "preferencias.estados", mensagem: "escolha pelo menos um estado" },
+        ])
+      }
+      return { passam: 3, total: 10 }
+    })
+    render(<Configuracoes api={api} esperaMs={0} />)
+    await userEvent.click(await screen.findByRole("checkbox", { name: "RS" }))
+    expect(screen.queryByText("escolha pelo menos um estado")).toBeNull()
+    await userEvent.click(screen.getByRole("checkbox", { name: "SP" }))
+    expect(await screen.findByText("escolha pelo menos um estado")).toBeInTheDocument()
+    expect(screen.getByRole("group", { name: "Estados" })).toHaveAccessibleDescription("escolha pelo menos um estado")
+  })
+
+  it("desmarcar um estado tira o ITBI das cidades dele", async () => {
+    const api = apiFalsa({ configuracao: CONFIG, simulacao: { passam: 3, total: 10 } })
+    render(<Configuracoes api={api} esperaMs={0} />)
+    await userEvent.click(await screen.findByRole("checkbox", { name: "RS" }))
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }))
+    expect(api.salvarConfiguracao).toHaveBeenCalledWith({
+      ...CONFIG,
+      preferencias: { ...CONFIG.preferencias, estados: { SP: [] } },
+      custos: { ...CONFIG.custos, itbi_por_municipio: [] },
+    })
   })
 
   it("perfil aplica pela API e atualiza os switches", async () => {

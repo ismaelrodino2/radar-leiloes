@@ -12,7 +12,15 @@ from radar.api.app import criar_app
 from radar.cli.main import app as app_cli
 from radar.servicos.verificacao import reprocessar_visitas
 from tests.cli import ENV, runner
-from tests.fabricas import AUTH, LINHA_OK, LINK_OK, VISITA_JSON, _configurar, _preparar
+from tests.fabricas import (
+    AUTH,
+    LINHA_OK,
+    LINK_OK,
+    MUNICIPIOS_API,
+    VISITA_JSON,
+    _configurar,
+    _preparar,
+)
 from tests.paginas import LINKS_SFI, PAGINA_GRAVAME_COMPRADOR
 
 CODIGO = "EL00000000CPAEX"
@@ -25,7 +33,14 @@ def _cliente(
     fabrica: FabricaSessao, token: str = "segredo", dados_dir: Path = Path("dados-nao-usado")
 ) -> TestClient:
     return TestClient(
-        criar_app(fabrica, token, dados_dir, NotificadorArquivo(dados_dir / "emails"), None)
+        criar_app(
+            fabrica,
+            token,
+            dados_dir,
+            NotificadorArquivo(dados_dir / "emails"),
+            None,
+            MUNICIPIOS_API,
+        )
     )
 
 
