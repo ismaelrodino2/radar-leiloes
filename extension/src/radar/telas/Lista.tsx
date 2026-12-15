@@ -273,7 +273,7 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
                         {item.numero}
                       </a>
                       {item.novo_na_lista && (
-                        <span className="mr-1 inline-block rounded-full bg-marca-suave px-2 text-[11px] font-bold text-marca-texto">
+                        <span className="ml-1 mr-1 inline-block rounded-full bg-marca-suave px-2 text-[11px] font-bold text-marca-texto">
                           novo
                         </span>
                       )}
