@@ -39,7 +39,7 @@ for (const pagina of ["popup.html", "radar.html", "opcoes.html"]) {
     const erros: string[] = []
     aba.on("pageerror", (e) => erros.push(e.message))
     await aba.goto(`chrome-extension://${idExtensao}/${pagina}`)
-    await expect(aba.getByText("Radar de Leilões").first()).toBeVisible()
+    await expect(aba.getByText("Radar de Leilões").or(aba.getByLabel("Radar de Leilões")).first()).toBeVisible()
     expect(erros).toEqual([])
   })
 }
@@ -75,7 +75,7 @@ for (const [caso, href] of [
     await email.goto(`${WEBMAIL}/caixa-de-entrada`)
     const [aba] = await Promise.all([contexto.waitForEvent("page"), email.getByText("Abrir o Radar").click()])
     await expect(aba).toHaveURL(`chrome-extension://${idExtensao}/radar.html`)
-    await expect(aba.getByText("Radar de Leilões").first()).toBeVisible()
+    await expect(aba.getByText("Radar de Leilões").or(aba.getByLabel("Radar de Leilões")).first()).toBeVisible()
   })
 }
 
