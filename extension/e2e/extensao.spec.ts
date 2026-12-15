@@ -103,3 +103,85 @@ test("o mapa de fundo carrega numa página da extensão", async ({ contexto, idE
   )
   expect(largura).toBeGreaterThan(0)
 })
+
+// O mapa com a API e o fundo de mentira: nada de internet, nada de servidor de verdade.
+const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+)
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }
+
+function itemDoMapa(numero: string, muda: Record<string, unknown>) {
+  return {
+    numero,
+    cidade: "PORTO ALEGRE",
+    uf: "RS",
+    bairro: "CENTRO",
+    modalidade: "Venda Direta Online",
+    preco: "150000.00",
+    rotulo_preco: "preço",
+    caixa_necessario: "60300.00",
+    sobra: "700.00",
+    so_pela_folga: false,
+    desconto: "20.00",
+    desconto_real: null,
+    estado: "cabe_no_caixa",
+    motivos: [],
+    alertas: [],
+    red_flags: [],
+    informativos: [],
+    acompanhado: false,
+    verificacao_antiga: false,
+    dados_mudaram: false,
+    link: "https://venda-imoveis.caixa.gov.br/exemplo",
+    nota_localizacao: null,
+    localizacao_fraca: false,
+    nota_provisoria: false,
+    novidade: null,
+    queda_percentual: null,
+    fotos: [],
+    ponto: null,
+    precisao_ponto: null,
+    motivo_sem_ponto: "nao_achado",
+    passou_na_etapa1: true,
+    texto_precisao: null,
+    ...muda,
+  }
+}
+
+test("o mapa abre com os pontos e o fundo liso", async ({ contexto, idExtensao }) => {
+  const itens = [
+    itemDoMapa("1000000000001", {
+      ponto: { lat: -30.03, lon: -51.2 },
+      precisao_ponto: "numero",
+      motivo_sem_ponto: null,
+    }),
+    itemDoMapa("1000000000002", {
+      ponto: { lat: -30.05, lon: -51.18 },
+      precisao_ponto: "rua",
+      motivo_sem_ponto: null,
+      red_flags: [{ regra: "gravame", fonte: "página da Caixa", nota: null }],
+    }),
+    itemDoMapa("1000000000003", {}),
+  ]
+  await contexto.route("http://127.0.0.1:9/**", (rota) => {
+    const { pathname } = new URL(rota.request().url())
+    if (rota.request().method() === "OPTIONS") return rota.fulfill({ status: 204, headers: CORS })
+    if (pathname === "/imoveis") return rota.fulfill({ json: itens, headers: CORS })
+    if (pathname === "/inicio")
+      return rota.fulfill({ json: { desde: "2026-12-14T10:00:00Z", melhores: [], novidades: [] }, headers: CORS })
+    return rota.fulfill({ status: 404, json: { detail: "fora do teste" }, headers: CORS })
+  })
+  await contexto.route("https://tile.openstreetmap.org/**", (rota) =>
+    rota.fulfill({ contentType: "image/png", body: PNG_1X1 }),
+  )
+  const aba = await contexto.newPage()
+  const erros: string[] = []
+  aba.on("pageerror", (e) => erros.push(e.message))
+  await aba.goto(`chrome-extension://${idExtensao}/radar.html#/?ver=mapa`)
+  await expect(aba.getByText("Sem ponto no mapa (1)")).toBeVisible()
+  await expect(aba.locator(".leaflet-container canvas")).toBeVisible()
+  await expect(aba.locator(".leaflet-control-attribution")).toContainText("OpenStreetMap")
+  await expect(aba.getByText("endereço não achado no mapa")).toBeVisible()
+  expect(erros).toEqual([])
+})
