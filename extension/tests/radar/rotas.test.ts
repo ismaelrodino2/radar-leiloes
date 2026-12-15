@@ -8,6 +8,12 @@ describe("rotas", () => {
     expect(lerRota("#/qualquer")).toEqual({ tela: "lista" })
   })
 
+  it("lê a visão do mapa e ignora visão desconhecida", () => {
+    expect(lerRota("#/?ver=mapa")).toEqual({ tela: "lista", ver: "mapa" })
+    expect(lerRota("#/?ver=outra")).toEqual({ tela: "lista" })
+    expect(lerRota("#/?ver=outra")).not.toHaveProperty("ver")
+  })
+
   it("vazio e imóvel sem número vão para a lista", () => {
     expect(lerRota("")).toEqual({ tela: "lista" })
     expect(lerRota("#/")).toEqual({ tela: "lista" })
@@ -23,5 +29,6 @@ describe("rotas", () => {
     expect(hashDe({ tela: "lista" })).toBe("#/")
     expect(hashDe({ tela: "imovel", numero: "1000000000001" })).toBe("#/imovel/1000000000001")
     expect(hashDe({ tela: "configuracoes" })).toBe("#/configuracoes")
+    expect(hashDe({ tela: "lista", ver: "mapa" })).toBe("#/?ver=mapa")
   })
 })

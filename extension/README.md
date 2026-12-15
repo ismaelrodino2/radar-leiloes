@@ -38,6 +38,8 @@ Vermelho só para risco (red flag, alertas, "cabe só pela folga"); a única exc
 
 ## Ícone
 
+O mapa dos imóveis (Imóveis, alternância "Mapa") usa Leaflet e o mapa do OpenStreetMap, que a página pede à internet (só os pedaços do mapa; nenhum dado de imóvel sai do computador). O `npm run test:e2e` troca o mapa de fundo por um quadrado liso e a API por uma de mentira; `RADAR_E2E_REDE=1 npm run test:e2e` roda também a sonda que confere que o OpenStreetMap carrega numa página da extensão.
+
 O ícone nasce de `icones/icone.svg` (versionado). `npm run icones` converte o SVG em PNG (16, 32, 48 e 128) em `public/icons/`, com o Playwright que já é dependência. Rode de novo só quando mudar o SVG.
 
 ## Link "Abrir o Radar"

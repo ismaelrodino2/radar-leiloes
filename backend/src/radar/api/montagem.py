@@ -6,6 +6,7 @@ Dinheiro e percentual saem como texto com 2 casas ("18750.00"); a página só fo
 from collections.abc import Sequence
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal, cast
 
 from radar.adapters.configuracao import resolver_estados, resolver_itbi
 from radar.api.esquemas import (
@@ -26,6 +27,7 @@ from radar.api.esquemas import (
     MunicipioSaida,
     ParcelaLocalizacaoSaida,
     ParcelaSaida,
+    PontoSaida,
     PreferenciasSaida,
     RedFlagSaida,
     RegrasSaida,
@@ -46,6 +48,7 @@ from radar.core.localizacao import (
     ROTULO_FAIXA,
     ROTULO_SINAL,
     SINAL_DA_FAIXA,
+    AvaliacaoLocalizacao,
     Faixa,
     ParametrosLocalizacao,
     aviso_calibracao,
@@ -106,6 +109,7 @@ def montar_item(
 ) -> ImovelSaida:
     resultado = item.resultado
     imovel = resultado.imovel
+    localizacao = resultado.localizacao
     return ImovelSaida(
         numero=imovel.numero,
         cidade=imovel.cidade,
@@ -134,7 +138,35 @@ def montar_item(
         novidade=novidade.tipo if novidade is not None else None,
         queda_percentual=_texto_ou_none(novidade.queda_percentual if novidade else None),
         fotos=list(fotos),
+        ponto=_ponto(localizacao),
+        precisao_ponto=_precisao_ponto(localizacao),
+        motivo_sem_ponto=_motivo_sem_ponto(localizacao),
+        passou_na_etapa1=resultado.passou,
+        texto_precisao=texto_precisao(localizacao) if localizacao else None,
     )
+
+
+def _ponto(localizacao: AvaliacaoLocalizacao | None) -> PontoSaida | None:
+    if localizacao is None or localizacao.ponto is None:
+        return None
+    return PontoSaida(lat=localizacao.ponto.lat, lon=localizacao.ponto.lon)
+
+
+def _precisao_ponto(
+    localizacao: AvaliacaoLocalizacao | None,
+) -> Literal["numero", "numero_vizinho", "rua"] | None:
+    if localizacao is None or localizacao.ponto is None:
+        return None
+    return cast(Literal["numero", "numero_vizinho", "rua"], localizacao.precisao.value)
+
+
+def _motivo_sem_ponto(
+    localizacao: AvaliacaoLocalizacao | None,
+) -> Literal["nao_achado", "nao_medido"] | None:
+    """Sem medição válida (nunca medido, ou medido para outro endereço): "nao_medido"."""
+    if localizacao is None:
+        return "nao_medido"
+    return None if localizacao.ponto is not None else "nao_achado"
 
 
 def _localizacao(item: ImovelAvaliado) -> LocalizacaoSaida:
@@ -263,7 +295,6 @@ def montar_detalhe(
         financiamento_preferido=(
             texto_decimal(preferencias.percentual_financiado) if preferencias.financiar else None
         ),
-        passou_na_etapa1=item.resultado.passou,
     )
 
 

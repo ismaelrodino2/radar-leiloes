@@ -75,7 +75,19 @@ export interface ItemImovel {
   /** Queda de preço em % (texto, "8.00"); só vem com `novidade` "caiu". */
   queda_percentual: string | null
   fotos: string[]
+  /** Onde o endereço foi achado nos mapas; `null` sem ponto (nunca inventado). */
+  ponto: { lat: number; lon: number } | null
+  precisao_ponto: PrecisaoPonto | null
+  /** Por que não há ponto; `null` quando há. */
+  motivo_sem_ponto: MotivoSemPonto | null
+  /** Passou na etapa 1: é o servidor que diz, a página não deduz. */
+  passou_na_etapa1: boolean
+  /** Como o endereço foi achado, em texto (o mesmo do detalhe); `null` sem medição. */
+  texto_precisao: string | null
 }
+
+export type PrecisaoPonto = "numero" | "numero_vizinho" | "rua"
+export type MotivoSemPonto = "nao_achado" | "nao_medido"
 
 /** A abertura do Radar: os melhores e o que mudou desde a abertura anterior. */
 export interface Inicio {
