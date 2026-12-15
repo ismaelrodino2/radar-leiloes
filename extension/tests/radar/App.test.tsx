@@ -19,6 +19,12 @@ describe("App", () => {
     expect(screen.getByText(RODAPE)).toBeInTheDocument()
   })
 
+  it("o cabeçalho tem a marca com nome acessível", async () => {
+    render(<App api={apiFalsa({ imoveis: [ITEM] })} />)
+    expect(screen.getByLabelText("Radar de Leilões")).toBeInTheDocument()
+    await screen.findAllByText(/Vila Aurora/)
+  })
+
   it("token recusado manda conferir as opções", async () => {
     render(<App api={apiFalsa({ falha: new ErroApi("token recusado: confira nas opções", 401) })} />)
     expect(await screen.findByText(/token recusado/)).toBeInTheDocument()

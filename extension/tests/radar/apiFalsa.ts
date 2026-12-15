@@ -6,6 +6,7 @@ import type {
   DetalheImovel,
   EnvioEmail,
   ErroCampo,
+  Inicio,
   ItemImovel,
   LugarEvitado,
   Municipio,
@@ -18,6 +19,7 @@ interface Opcoes {
   configuracao?: Configuracao
   simulacao?: Simulacao
   email?: EnvioEmail
+  inicio?: Inicio
   /** Todas as chamadas falham com este erro. */
   falha?: Error
   /** `salvarConfiguracao` responde 422 com este erro de campo. */
@@ -54,6 +56,7 @@ export function apiFalsa(o: Opcoes) {
   const detalhe = resposta(o.detalhe)
   const api = {
     listarImoveis: resposta(o.imoveis),
+    abrirInicio: resposta(o.inicio ?? { desde: "2026-12-14T10:00:00Z", melhores: [], novidades: [] }),
     detalhar: detalhe,
     lerConfiguracao: resposta(o.configuracao),
     salvarConfiguracao: vi.fn(async (c: Configuracao): Promise<Configuracao> => {

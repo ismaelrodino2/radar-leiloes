@@ -5,8 +5,10 @@ import {
   formatarPercentual,
   formatarPontos,
   formatarReais,
+  formatarReaisCurto,
   linkSeguro,
   rotuloEstado,
+  rotuloDesconto,
   rotuloMotivo,
   rotuloRegra,
 } from "../../src/radar/formato"
@@ -84,5 +86,15 @@ describe("formato", () => {
     expect(linkSeguro("ftp://leiloeiro-exemplo.test")).toBeNull()
     expect(linkSeguro("")).toBeNull()
     expect(linkSeguro("http://")).toBeNull()
+  })
+
+  it("formata dinheiro curto", () => {
+    expect(semNbsp(formatarReaisCurto("38400.00"))).toBe("R$ 38 mil")
+    expect(formatarReaisCurto("700.00")).toBe(formatarReais("700.00"))
+  })
+
+  it("rotula o desconto, real ou sobre a avaliação", () => {
+    expect(rotuloDesconto("48.00", "52.00")).toBe("desconto real 52,00%")
+    expect(rotuloDesconto("48.00", null)).toBe("48,00% abaixo da avaliação")
   })
 })
