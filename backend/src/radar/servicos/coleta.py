@@ -247,6 +247,8 @@ class ResultadoEstado:
     adiada_ate: datetime | None = None
     pulado_por_bloqueio: bool = False
     adiada_por_bloqueio: bool = False  # o adiamento vem de um bloqueio, não deste estado
+    # O ciclo diário adiou porque outro estado baixou há pouco: um download por vez, com pausa.
+    adiada_por_download_recente: bool = False
 
 
 def coletar_estados(

@@ -3,7 +3,7 @@ import os
 import secrets
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -95,6 +95,7 @@ from radar.core.textos import (
 from radar.servicos.analise import analisar_pendentes
 from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado, documentos_que_valem
 from radar.servicos.avaliacao_ia import avaliar
+from radar.servicos.ciclo import executar_rodada
 from radar.servicos.coleta import (
     RelatorioColeta,
     ResultadoEstado,
@@ -297,11 +298,12 @@ def _imprimir_estado(
     elif resultado.adiada_ate is not None:
         quando = _hora_local(resultado.adiada_ate)
         minutos = int(intervalo.total_seconds() // 60)
-        motivo = (
-            "a Caixa bloqueou um download há pouco"
-            if resultado.adiada_por_bloqueio
-            else f"o último download de {uf} foi há menos de {minutos} min"
-        )
+        if resultado.adiada_por_bloqueio:
+            motivo = "a Caixa bloqueou um download há pouco"
+        elif resultado.adiada_por_download_recente:
+            motivo = f"o último download (de outro estado) foi há menos de {minutos} min"
+        else:
+            motivo = f"o último download de {uf} foi há menos de {minutos} min"
         console.print(f"{prefixo} · {uf} · adiado: {motivo}; tente depois das {quando}.")
     elif bloqueio is not None:
         quando = _hora_local(bloqueio.iniciada_em + intervalo)
@@ -309,6 +311,29 @@ def _imprimir_estado(
             f"{prefixo} · {uf} · pulado: a Caixa bloqueou o download de {bloqueio.uf}; "
             f"tente depois das {quando}."
         )
+
+
+OPCAO_DADOS_DIR = typer.Option(
+    help="Pasta dos dados (o .eml vai para <pasta>/emails). Padrão: RADAR_DADOS_DIR ou dados/."
+)
+
+
+def _agora() -> datetime:
+    """O relógio do ciclo diário (os testes o trocam: a hora decide se o e-mail sai)."""
+    return datetime.now(UTC)
+
+
+def _criar_baixador(dados_dir: Path) -> Callable[[str], bytes]:
+    """O download do CSV da Caixa de um estado, guardando a cópia em `<dados>/caixa/`."""
+
+    def baixar(uf: str) -> bytes:
+        with criar_cliente() as cliente:
+            destino = baixar_csv_caixa(
+                cliente, dados_dir / "caixa" / f"Lista_imoveis_{uf}.csv", url_csv(uf)
+            )
+        return destino.read_bytes()
+
+    return baixar
 
 
 @app.command()
@@ -351,16 +376,9 @@ def coletar(
                 )
                 raise typer.Exit(code=1)
 
-            def baixar(uf: str) -> bytes:
-                with criar_cliente() as cliente:
-                    destino = baixar_csv_caixa(
-                        cliente, dados_dir / "caixa" / f"Lista_imoveis_{uf}.csv", url_csv(uf)
-                    )
-                return destino.read_bytes()
-
             resultados = coletar_estados(
                 fabrica,
-                baixar,
+                _criar_baixador(dados_dir),
                 ufs,
                 municipios,
                 dados_dir,
@@ -396,6 +414,75 @@ def coletar(
                 _baixar_matriculas(
                     fabrica, dados_dir, agora, 20, console, depois_de_baixar_o_csv=True
                 )
+    if deu_problema:
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def ciclo(
+    dados_dir: Annotated[Path | None, OPCAO_DADOS_DIR] = None,
+) -> None:
+    """Uma rodada do ciclo diário: baixa um estado e, fechado o dia, manda o e-mail."""
+    agora = _agora()
+    console = Console(soft_wrap=True)
+    prefixo = formatar_horario(agora)
+    with _erros_de_banco(prefixo):
+        ambiente = carregar_ambiente()
+        pasta = _pasta_de_dados(dados_dir, ambiente)
+        notificador = criar_notificador(ambiente, pasta)
+        fabrica = criar_fabrica(criar_engine(ambiente.database_url))
+        intervalo = timedelta(minutes=ambiente.intervalo_minimo_minutos)
+        with fabrica() as sessao:
+            configuracao = ler_configuracao(sessao)
+        ufs = sorted(configuracao.preferencias.estados) if configuracao else []
+        if not ufs:
+            console.print(f"{prefixo} · Nenhum estado escolhido: rode `radar configurar` antes.")
+            raise typer.Exit(code=1)
+
+        def depois_da_coleta() -> None:
+            _localizar_depois_da_coleta(fabrica, agora, console)
+            _baixar_matriculas(fabrica, pasta, agora, 20, console, depois_de_baixar_o_csv=True)
+
+        rodada = executar_rodada(
+            fabrica,
+            _criar_baixador(pasta),
+            ufs,
+            _carregar_lista_municipios(),
+            pasta,
+            _agora,
+            intervalo,
+            notificador,
+            ambiente.link_radar or None,
+            depois_da_coleta,
+        )
+
+    deu_problema = False
+    if rodada.estado is not None:
+        relatorio = rodada.estado.relatorio
+        bloqueio = (
+            relatorio.registro
+            if relatorio is not None and foi_bloqueio(relatorio.registro)
+            else None
+        )
+        _imprimir_estado(rodada.estado, bloqueio, intervalo, prefixo, console)
+        deu_problema = relatorio is not None and relatorio.registro.resultado == (
+            ResultadoColeta.FALHA
+        )
+    if rodada.pendentes_depois:
+        console.print(f"{prefixo} · Ainda faltam: {', '.join(rodada.pendentes_depois)}.")
+    if rodada.estado is None and rodada.email is None:
+        console.print(
+            f"{prefixo} · Nada a fazer: todos os estados já atualizaram hoje "
+            "e o e-mail de hoje já saiu."
+        )
+    if rodada.email is not None:
+        if rodada.email.ok:
+            arquivo = _arquivo_gravado(notificador)
+            onde = f"e-mail gravado em {arquivo}" if arquivo else "e-mail enviado"
+            console.print(f"{prefixo} · {onde} · {rodada.email.assunto}")
+        else:
+            typer.echo(f"{prefixo} · falha no envio: {rodada.email.erro}", err=True)
+            deu_problema = True
     if deu_problema:
         raise typer.Exit(code=1)
 
@@ -1031,11 +1118,6 @@ def _pasta_de_dados(dados_dir: Path | None, ambiente: Ambiente) -> Path:
 def _arquivo_gravado(notificador: Notificador) -> Path | None:
     """O `.eml` que o notificador de arquivo acabou de gravar (None para o SMTP)."""
     return notificador.ultimo_arquivo if isinstance(notificador, NotificadorArquivo) else None
-
-
-OPCAO_DADOS_DIR = typer.Option(
-    help="Pasta dos dados (o .eml vai para <pasta>/emails). Padrão: RADAR_DADOS_DIR ou dados/."
-)
 
 
 @email_app.command("diario")

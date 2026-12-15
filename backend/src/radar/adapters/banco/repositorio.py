@@ -237,6 +237,15 @@ def ultima_tentativa_download(sessao: Session, uf: str) -> datetime | None:
     ).first()
 
 
+def ultimo_download(sessao: Session) -> datetime | None:
+    """Quando foi o último download (certo ou não) da Caixa, de qualquer estado."""
+    return sessao.scalars(
+        select(ColetaModelo.iniciada_em)
+        .where(ColetaModelo.origem == OrigemColeta.DOWNLOAD.value)
+        .order_by(ColetaModelo.iniciada_em.desc())
+    ).first()
+
+
 def ultimo_bloqueio(sessao: Session) -> datetime | None:
     """Quando a Caixa respondeu com redirecionamento (bloqueio) pela última vez, em qualquer UF."""
     return sessao.scalars(

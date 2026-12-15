@@ -26,6 +26,8 @@ A **nota de localização** ajuda a não perder tempo com imóvel em lugar ruim.
 
 Na lista, a alternância **Tabela | Mapa** mostra cada imóvel com endereço medido como um ponto (Leaflet com o mapa do OpenStreetMap, sem Google e sem chave): verde para quem passou na etapa 1, vermelho para red flag, cinza para o resto e vazado quando o endereço só foi achado pela rua. Quem não tem ponto fica numa lista ao lado; nenhum ponto é inventado.
 
+A coleta pode rodar sozinha em **ciclo diário**: o comando `radar ciclo` baixa um estado por rodada, e o `scripts/agendar_ciclo.ps1` o agenda de 2 em 2 horas, de madrugada, para não pedir tudo de uma vez à Caixa. Quando os estados fecham, sai o e-mail diário; se um estado não atualizou até as 10h, o e-mail sai assim mesmo e diz qual ficou de fora. O computador (e o contêiner do banco) precisa estar ligado nesse horário.
+
 Uma imagem da página do Radar ainda não está no repositório: ela mostraria dados reais, e este repositório é público.
 
 ## 3. Arquitetura
