@@ -7,14 +7,18 @@ import type {
   EnvioEmail,
   ErroCampo,
   Inicio,
+  FiltroImoveis,
   ItemImovel,
   LugarEvitado,
   Municipio,
+  PaginaImoveis,
   Simulacao,
 } from "../../src/radar/api"
 
 interface Opcoes {
   imoveis?: ItemImovel[]
+  /** Total que `listarPagina` devolve; sem ele, o número de `imoveis`. */
+  total?: number
   detalhe?: DetalheImovel
   configuracao?: Configuracao
   simulacao?: Simulacao
@@ -56,6 +60,11 @@ export function apiFalsa(o: Opcoes) {
   const detalhe = resposta(o.detalhe)
   const api = {
     listarImoveis: resposta(o.imoveis),
+    listarPagina: vi.fn<(filtro: FiltroImoveis, pagina: number) => Promise<PaginaImoveis>>(async () => {
+      if (o.falha) throw o.falha
+      if (o.imoveis === undefined) throw new ErroApi("sem resposta no teste")
+      return { itens: o.imoveis, total: o.total ?? o.imoveis.length }
+    }),
     abrirInicio: resposta(o.inicio ?? { desde: "2026-12-14T10:00:00Z", melhores: [], novidades: [] }),
     detalhar: detalhe,
     lerConfiguracao: resposta(o.configuracao),

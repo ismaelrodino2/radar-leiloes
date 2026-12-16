@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { BotaoEmail } from "../BotaoEmail"
-import type { ApiPagina, EstadoImovel, FiltroImoveis, Inicio, ItemImovel, OrdemImoveis } from "../api"
+import { POR_PAGINA, type ApiPagina, type EstadoImovel, type FiltroImoveis, type Inicio, type ItemImovel, type OrdemImoveis } from "../api"
 import { Carregando, Desconto, NotaLocalizacao, Preco, SeloEstado, Sobra, mensagemDe } from "../componentes"
 import { ESTADOS_EM_ORDEM, formatarCidade, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
 import { Destaques } from "../inicio"
@@ -163,6 +164,8 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
   const [soNovos, setSoNovos] = useState(false)
   const [ordem, setOrdem] = useState<OrdemImoveis>("relevancia")
   const [uf, setUf] = useState("")
+  const [pagina, setPagina] = useState(1)
+  const [total, setTotal] = useState<number | null>(null)
   const ufs = useUfsEscolhidas(api)
   const [itens, setItens] = useState<ItemImovel[] | null>(null)
   const [erro, setErro] = useState<unknown>(null)
@@ -181,19 +184,33 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
     if (soNovos) filtro.novos = true
     if (ordem !== "relevancia") filtro.ordem = ordem
     if (uf) filtro.uf = uf
-    api.listarImoveis(filtro).then(
-      (lista) => valendo && setItens(lista),
+    // O mapa precisa de todos os pontos; só a tabela vem em páginas.
+    const pedido = noMapa
+      ? api.listarImoveis(filtro).then((lista) => ({ itens: lista, total: null }))
+      : api.listarPagina(filtro, pagina)
+    pedido.then(
+      (resultado) => {
+        if (!valendo) return
+        setItens(resultado.itens)
+        setTotal(resultado.total)
+      },
       (e: unknown) => valendo && setErro(e),
     )
     return () => {
       valendo = false
     }
-  }, [api, abertura, aba, soAcompanhados, soNovos, ordem, uf])
+  }, [api, abertura, aba, soAcompanhados, soNovos, ordem, uf, noMapa, pagina])
 
   /** Troca o filtro e volta ao "Carregando...": a lista da aba anterior não fica na tela. */
   function filtrar(mudar: () => void) {
     setItens(null)
+    setPagina(1)
     mudar()
+  }
+
+  function irParaPagina(nova: number) {
+    setItens(null)
+    setPagina(nova)
   }
 
   if (erro) return <Erro erro={erro} />
@@ -344,9 +361,31 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
                 ))}
               </TableBody>
             </Table>
+            {total !== null && <Paginacao pagina={pagina} total={total} irPara={irParaPagina} />}
           </div>
         )}
       </section>
+    </div>
+  )
+}
+
+function Paginacao({ pagina, total, irPara }: { pagina: number; total: number; irPara: (pagina: number) => void }) {
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA))
+  const quantos = `${total.toLocaleString("pt-BR")} ${total === 1 ? "imóvel" : "imóveis"}`
+  if (paginas === 1) return <p className="px-2 py-3 text-xs text-muted-foreground">{quantos}</p>
+  return (
+    <div className="flex items-center justify-between gap-4 px-2 py-3 text-xs text-muted-foreground">
+      <span>
+        Página {pagina} de {paginas} · {quantos}
+      </span>
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" disabled={pagina <= 1} onClick={() => irPara(pagina - 1)}>
+          Anterior
+        </Button>
+        <Button size="sm" variant="outline" disabled={pagina >= paginas} onClick={() => irPara(pagina + 1)}>
+          Próxima
+        </Button>
+      </div>
     </div>
   )
 }

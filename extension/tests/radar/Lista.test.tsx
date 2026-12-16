@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { ErroApi } from "../../src/api"
 import type { Inicio } from "../../src/radar/api"
 import type { PropsMapaLeaflet } from "../../src/radar/mapa/MapaLeaflet"
+import { rotuloEstado } from "../../src/radar/formato"
 import { Lista } from "../../src/radar/telas/Lista"
 import { apiFalsa } from "./apiFalsa"
 import { CONFIG, ITEM, ITEM_FOLGA } from "./dados"
@@ -122,11 +123,11 @@ describe("Lista", () => {
     const api = apiFalsa({ imoveis: [ITEM] })
     render(<Lista api={api} />)
     await screen.findByText("Vila Aurora – SP")
-    expect(api.listarImoveis).toHaveBeenLastCalledWith({})
+    expect(api.listarPagina).toHaveBeenLastCalledWith({}, 1)
     await userEvent.click(screen.getByRole("tab", { name: "Red flag" }))
-    expect(api.listarImoveis).toHaveBeenLastCalledWith({ estado: "red_flag" })
+    expect(api.listarPagina).toHaveBeenLastCalledWith({ estado: "red_flag" }, 1)
     await userEvent.click(screen.getByLabelText("só acompanhados"))
-    expect(api.listarImoveis).toHaveBeenLastCalledWith({ estado: "red_flag", acompanhados: true })
+    expect(api.listarPagina).toHaveBeenLastCalledWith({ estado: "red_flag", acompanhados: true }, 1)
   })
 
   it('a aba "Quase passou" pede quase_passou=true, fica entre "Cabe no caixa" e "Não verificado" e "Todos" não manda o parâmetro', async () => {
@@ -138,9 +139,9 @@ describe("Lista", () => {
     expect(quase).toBe(nomes.indexOf("Cabe no caixa") + 1)
     expect(nomes[quase + 1]).toBe("Não verificado")
     await userEvent.click(screen.getByRole("tab", { name: "Quase passou" }))
-    expect(api.listarImoveis).toHaveBeenLastCalledWith({ quase_passou: true })
+    expect(api.listarPagina).toHaveBeenLastCalledWith({ quase_passou: true }, 1)
     await userEvent.click(screen.getByRole("tab", { name: "Todos" }))
-    expect(api.listarImoveis).toHaveBeenLastCalledWith({})
+    expect(api.listarPagina).toHaveBeenLastCalledWith({}, 1)
   })
 
   it('o seletor "Estado" lista os estados escolhidos na configuração e pede só o estado escolhido', async () => {
@@ -151,11 +152,11 @@ describe("Lista", () => {
     expect(within(seletor).getAllByRole("option").map((o) => o.textContent)).toEqual(["Todos", "RS", "SP"])
     expect(seletor).toHaveValue("")
     await userEvent.selectOptions(seletor, "SP")
-    expect(api.listarImoveis).toHaveBeenLastCalledWith({ uf: "SP" })
+    expect(api.listarPagina).toHaveBeenLastCalledWith({ uf: "SP" }, 1)
     await userEvent.click(screen.getByRole("tab", { name: "Quase passou" }))
-    expect(api.listarImoveis).toHaveBeenLastCalledWith({ quase_passou: true, uf: "SP" })
+    expect(api.listarPagina).toHaveBeenLastCalledWith({ quase_passou: true, uf: "SP" }, 1)
     await userEvent.selectOptions(seletor, "")
-    expect(api.listarImoveis).toHaveBeenLastCalledWith({ quase_passou: true })
+    expect(api.listarPagina).toHaveBeenLastCalledWith({ quase_passou: true }, 1)
   })
 
   it('sem configuração, o seletor "Estado" não aparece e a lista segue normal', async () => {
@@ -164,6 +165,40 @@ describe("Lista", () => {
     await screen.findByText("Vila Aurora – SP")
     await waitFor(() => expect(api.lerConfiguracao).toHaveBeenCalled())
     expect(screen.queryByLabelText("Estado")).not.toBeInTheDocument()
+  })
+
+  it("a tabela vem em páginas: mostra a página e o total, e Anterior/Próxima pedem a outra página", async () => {
+    const api = apiFalsa({ imoveis: [ITEM], total: 120 })
+    render(<Lista api={api} />)
+    await screen.findByText("Vila Aurora – SP")
+    expect(screen.getByText("Página 1 de 3 · 120 imóveis")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Anterior" })).toBeDisabled()
+    await userEvent.click(screen.getByRole("button", { name: "Próxima" }))
+    expect(api.listarPagina).toHaveBeenLastCalledWith({}, 2)
+    expect(await screen.findByText("Página 2 de 3 · 120 imóveis")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Próxima" }))
+    expect(await screen.findByText("Página 3 de 3 · 120 imóveis")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Próxima" })).toBeDisabled()
+    await userEvent.click(screen.getByRole("button", { name: "Anterior" }))
+    expect(api.listarPagina).toHaveBeenLastCalledWith({}, 2)
+  })
+
+  it("trocar o filtro volta para a primeira página", async () => {
+    const api = apiFalsa({ imoveis: [ITEM], total: 120 })
+    render(<Lista api={api} />)
+    await screen.findByText("Vila Aurora – SP")
+    await userEvent.click(screen.getByRole("button", { name: "Próxima" }))
+    await screen.findByText("Página 2 de 3 · 120 imóveis")
+    await userEvent.click(screen.getByRole("tab", { name: rotuloEstado("red_flag") }))
+    expect(api.listarPagina).toHaveBeenLastCalledWith({ estado: "red_flag" }, 1)
+  })
+
+  it("com uma página só, mostra o total sem os botões de página", async () => {
+    const api = apiFalsa({ imoveis: [ITEM] })
+    render(<Lista api={api} />)
+    await screen.findByText("Vila Aurora – SP")
+    expect(screen.getByText("1 imóvel")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Próxima" })).not.toBeInTheDocument()
   })
 
   it('o seletor "Ordenar por" tem as quatro opções com Relevância marcada e, ao trocar, pede a ordem escolhida', async () => {
@@ -179,18 +214,18 @@ describe("Lista", () => {
     ])
     expect(seletor).toHaveValue("relevancia")
     await userEvent.selectOptions(seletor, "menor_caixa")
-    expect(api.listarImoveis).toHaveBeenLastCalledWith({ ordem: "menor_caixa" })
+    expect(api.listarPagina).toHaveBeenLastCalledWith({ ordem: "menor_caixa" }, 1)
     await userEvent.selectOptions(seletor, "novos")
-    expect(api.listarImoveis).toHaveBeenLastCalledWith({ ordem: "novos" })
+    expect(api.listarPagina).toHaveBeenLastCalledWith({ ordem: "novos" }, 1)
     await userEvent.selectOptions(seletor, "relevancia")
-    expect(api.listarImoveis).toHaveBeenLastCalledWith({})
+    expect(api.listarPagina).toHaveBeenLastCalledWith({}, 1)
   })
 
   it('trocar a ordem volta ao "Carregando..."', async () => {
     const api = apiFalsa({ imoveis: [ITEM] })
     render(<Lista api={api} />)
     await screen.findByText("Vila Aurora – SP")
-    api.listarImoveis.mockImplementationOnce(() => new Promise(() => {}))
+    api.listarPagina.mockImplementationOnce(() => new Promise(() => {}))
     await userEvent.selectOptions(screen.getByLabelText("Ordenar por"), "maior_desconto")
     expect(screen.getByText("Carregando...")).toBeInTheDocument()
     expect(screen.queryByText("Vila Aurora – SP")).toBeNull()
@@ -201,9 +236,9 @@ describe("Lista", () => {
     render(<Lista api={api} />)
     await screen.findByText("Vila Aurora – SP")
     await userEvent.click(screen.getByLabelText("só novos"))
-    expect(api.listarImoveis).toHaveBeenLastCalledWith({ novos: true })
+    expect(api.listarPagina).toHaveBeenLastCalledWith({ novos: true }, 1)
     await userEvent.click(screen.getByLabelText("só novos"))
-    expect(api.listarImoveis).toHaveBeenLastCalledWith({})
+    expect(api.listarPagina).toHaveBeenLastCalledWith({}, 1)
   })
 
   it('o selo "novo" aparece no imóvel com novo_na_lista e não nos outros', async () => {
@@ -250,7 +285,7 @@ describe("Lista", () => {
     const api = apiFalsa({ imoveis: [ITEM] })
     render(<Lista api={api} />)
     await screen.findByText("Vila Aurora – SP")
-    api.listarImoveis.mockImplementationOnce(() => new Promise(() => {}))
+    api.listarPagina.mockImplementationOnce(() => new Promise(() => {}))
     await userEvent.click(screen.getByRole("tab", { name: "Red flag" }))
     expect(screen.getByText("Carregando...")).toBeInTheDocument()
     expect(screen.queryByText("Vila Aurora – SP")).toBeNull()
@@ -344,11 +379,11 @@ describe("Lista", () => {
     // Dá tempo de qualquer chamada acontecer: nenhuma pode ter saído antes da abertura.
     await new Promise((r) => setTimeout(r, 20))
     expect(api.abrirInicio).toHaveBeenCalledTimes(1)
-    expect(api.listarImoveis).not.toHaveBeenCalled()
+    expect(api.listarPagina).not.toHaveBeenCalled()
     terminar({ desde: "2026-12-14T10:00:00Z", melhores: [], novidades: [] })
     expect(await screen.findByText("Vila Aurora – SP")).toBeInTheDocument()
-    expect(api.listarImoveis).toHaveBeenCalledTimes(1)
-    expect(api.abrirInicio.mock.invocationCallOrder[0]).toBeLessThan(api.listarImoveis.mock.invocationCallOrder[0] as number)
+    expect(api.listarPagina).toHaveBeenCalledTimes(1)
+    expect(api.abrirInicio.mock.invocationCallOrder[0]).toBeLessThan(api.listarPagina.mock.invocationCallOrder[0] as number)
   })
 
   it("carrega a lista mesmo quando a abertura falha", async () => {
@@ -356,7 +391,7 @@ describe("Lista", () => {
     api.abrirInicio.mockRejectedValueOnce(new ErroApi("servidor do radar fora do ar"))
     render(<Lista api={api} aoAbrir={() => {}} />)
     expect(await screen.findByText("Vila Aurora – SP")).toBeInTheDocument()
-    expect(api.listarImoveis).toHaveBeenCalledTimes(1)
+    expect(api.listarPagina).toHaveBeenCalledTimes(1)
   })
 
   it("alterna para o mapa, o hash guarda a visão e a tabela volta", async () => {
