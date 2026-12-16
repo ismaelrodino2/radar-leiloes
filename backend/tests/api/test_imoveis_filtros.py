@@ -306,3 +306,52 @@ def test_uf_invalida_da_422(fabrica: FabricaSessao, tmp_path: Path, uf: str) -> 
     r = _cliente(fabrica).get(f"/imoveis?uf={uf}", headers=AUTH)
     assert r.status_code == 422
     assert r.json()["detail"][0]["campo"] == "uf"
+
+
+def test_paginacao_devolve_a_pagina_e_o_total(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_A, LINHA_B, LINHA_C], caixa_disponivel=CAIXA_GRANDE)
+    cliente = _cliente(fabrica)
+    todos = _numeros(_lista(fabrica, "?ordem=maior_desconto"))
+    assert len(todos) == 3
+    r = cliente.get("/imoveis?ordem=maior_desconto&pagina=1&por_pagina=2", headers=AUTH)
+    assert r.status_code == 200, r.text
+    assert _numeros(r.json()) == todos[:2]
+    assert r.headers["X-Total-Count"] == "3"
+    r = cliente.get("/imoveis?ordem=maior_desconto&pagina=2&por_pagina=2", headers=AUTH)
+    assert _numeros(r.json()) == todos[2:]
+    assert r.headers["X-Total-Count"] == "3"
+    r = cliente.get("/imoveis?pagina=3&por_pagina=2", headers=AUTH)
+    assert r.json() == []
+    assert r.headers["X-Total-Count"] == "3"
+
+
+def test_paginacao_conta_o_total_depois_do_filtro(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_A, LINHA_C], caixa_disponivel=CAIXA_GRANDE)
+    r = _cliente(fabrica).get("/imoveis?quase_passou=true&pagina=1", headers=AUTH)
+    assert _numeros(r.json()) == [C]
+    assert r.headers["X-Total-Count"] == "1"
+
+
+def test_sem_pagina_devolve_tudo_com_o_total(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_A, LINHA_B, LINHA_C], caixa_disponivel=CAIXA_GRANDE)
+    r = _cliente(fabrica).get("/imoveis?por_pagina=1", headers=AUTH)
+    assert len(r.json()) == 3
+    assert r.headers["X-Total-Count"] == "3"
+
+
+@pytest.mark.parametrize(
+    ("consulta", "campo"),
+    [
+        ("pagina=0", "pagina"),
+        ("pagina=x", "pagina"),
+        ("pagina=1&por_pagina=0", "por_pagina"),
+        ("pagina=1&por_pagina=201", "por_pagina"),
+    ],
+)
+def test_paginacao_invalida_da_422(
+    fabrica: FabricaSessao, tmp_path: Path, consulta: str, campo: str
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _cliente(fabrica).get(f"/imoveis?{consulta}", headers=AUTH)
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["campo"] == campo

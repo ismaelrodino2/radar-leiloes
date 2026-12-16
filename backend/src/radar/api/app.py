@@ -85,6 +85,9 @@ from radar.servicos.inicio import (
 from radar.servicos.verificacao import ImovelDesconhecido, VisitaRecebida, registrar_visita
 
 MENSAGEM_TOKEN = "token ausente ou inválido"
+# Paginação da lista de imóveis (só a tabela usa; o mapa pede a lista inteira).
+POR_PAGINA_PADRAO = 50
+POR_PAGINA_MAXIMO = 200
 MENSAGEM_SEM_CONFIGURACAO = "rode `radar configurar` primeiro"
 
 PREFIXO_DE_VALOR = "Value error, "
@@ -273,6 +276,10 @@ def criar_app(
         quase_passou_: Annotated[bool | None, Query(alias="quase_passou")] = None,
         novos: bool | None = None,
         uf: Annotated[str | None, Query(pattern=r"^[A-Za-z]{2}$")] = None,
+        pagina: Annotated[int | None, Query(ge=1)] = None,
+        por_pagina: Annotated[int, Query(ge=1, le=POR_PAGINA_MAXIMO)] = POR_PAGINA_PADRAO,
+        *,
+        resposta: Response,
     ) -> list[ImovelSaida]:
         with fabrica() as sessao:
             configuracao = _exigir_configuracao(sessao)
@@ -299,6 +306,11 @@ def criar_app(
             and (novos is None or (a.resultado.imovel.numero in novos_na_lista) is novos)
         ]
         escolhidos.sort(key=lambda a: chave_de_ordem(a, ordem, novos_na_lista))
+        # O total vai sempre no cabeçalho; sem `pagina`, a lista vem inteira (o mapa precisa).
+        resposta.headers["X-Total-Count"] = str(len(escolhidos))
+        if pagina is not None:
+            inicio_da_pagina = (pagina - 1) * por_pagina
+            escolhidos = escolhidos[inicio_da_pagina : inicio_da_pagina + por_pagina]
         return [
             montar_item(
                 a,

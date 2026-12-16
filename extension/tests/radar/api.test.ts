@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { ErroApi } from "../../src/api"
-import { criarApiPagina } from "../../src/radar/api"
+import { POR_PAGINA, criarApiPagina } from "../../src/radar/api"
 import { CONFIG, DETALHE, ITEM } from "./dados"
 
 function falso(resposta: () => Response) {
@@ -33,6 +33,20 @@ describe("criarApiPagina", () => {
     expect(chamadas[0]?.[0]).toBe("http://x:1/imoveis?ordem=menor_caixa&quase_passou=true&novos=true")
     await api.listarImoveis({})
     expect(chamadas[1]?.[0]).toBe("http://x:1/imoveis")
+  })
+
+  it("lista uma página com o filtro e lê o total do cabeçalho", async () => {
+    const { chamadas, buscar } = falso(
+      () => new Response(JSON.stringify([ITEM]), { headers: { "X-Total-Count": "123" } }),
+    )
+    const api = criarApiPagina("http://x:1/", "abc", buscar)
+    expect(await api.listarPagina({ estado: "red_flag", uf: "SP" }, 3)).toEqual({ itens: [ITEM], total: 123 })
+    expect(chamadas[0]?.[0]).toBe(`http://x:1/imoveis?estado=red_flag&uf=SP&pagina=3&por_pagina=${POR_PAGINA}`)
+  })
+
+  it("sem o cabeçalho do total, a página conta os itens que vieram", async () => {
+    const { buscar } = falso(json([ITEM]))
+    expect(await criarApiPagina("http://x", "t", buscar).listarPagina({}, 1)).toEqual({ itens: [ITEM], total: 1 })
   })
 
   it("detalha com o número na rota", async () => {
