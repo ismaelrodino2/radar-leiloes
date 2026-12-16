@@ -15,6 +15,8 @@ class Regra(StrEnum):
     # Localização (spec 2026-12-13-localizacao-design.md, seção 6.5).
     LUGAR_EVITADO = "lugar_evitado"
     LOCALIZACAO_FRACA = "localizacao_fraca"
+    # Tipo do imóvel, pela descrição do CSV: terreno e gleba não são imóvel para morar.
+    TERRENO = "terreno"
 
 
 class Perfil(StrEnum):
@@ -26,7 +28,8 @@ class Perfil(StrEnum):
 REGRAS_POR_PERFIL: Mapping[Perfil, frozenset[Regra]] = MappingProxyType(
     {
         # A nota de localização vem desligada em todos os perfis (na dúvida, o radar mostra), e
-        # a lista de lugares evitados vem ligada em todos (é escolha explícita do usuário).
+        # a lista de lugares evitados vem ligada em todos (é escolha explícita do usuário), e a de
+        # terreno também (o radar procura imóvel para morar ou alugar, não terreno).
         Perfil.CONSERVADOR: frozenset(Regra) - {Regra.LOCALIZACAO_FRACA},
         Perfil.EQUILIBRADO: frozenset(
             {
@@ -35,9 +38,10 @@ REGRAS_POR_PERFIL: Mapping[Perfil, frozenset[Regra]] = MappingProxyType(
                 Regra.MATRICULA_INDISPONIVEL,
                 Regra.OCUPADO,
                 Regra.LUGAR_EVITADO,
+                Regra.TERRENO,
             }
         ),
-        Perfil.AGRESSIVO: frozenset({Regra.LUGAR_EVITADO}),
+        Perfil.AGRESSIVO: frozenset({Regra.LUGAR_EVITADO, Regra.TERRENO}),
     }
 )
 

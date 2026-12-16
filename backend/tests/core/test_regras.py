@@ -20,8 +20,9 @@ def test_tabela_dos_perfis() -> None:
         Regra.MATRICULA_INDISPONIVEL,
         Regra.OCUPADO,
         Regra.LUGAR_EVITADO,
+        Regra.TERRENO,
     }
-    assert REGRAS_POR_PERFIL[Perfil.AGRESSIVO] == {Regra.LUGAR_EVITADO}
+    assert REGRAS_POR_PERFIL[Perfil.AGRESSIVO] == {Regra.LUGAR_EVITADO, Regra.TERRENO}
     assert FOLGA_POR_PERFIL == {
         Perfil.CONSERVADOR: 0,
         Perfil.EQUILIBRADO: 0,
@@ -36,6 +37,12 @@ def test_lugar_evitado_ligada_em_todos_os_perfis() -> None:
         assert Regra.LUGAR_EVITADO in REGRAS_POR_PERFIL[perfil]
 
 
+def test_terreno_ligada_em_todos_os_perfis() -> None:
+    # O radar procura imóvel para morar ou alugar: terreno e gleba ficam de fora por padrão.
+    for perfil in Perfil:
+        assert Regra.TERRENO in REGRAS_POR_PERFIL[perfil]
+
+
 def test_localizacao_fraca_desligada_em_todos_os_perfis() -> None:
     # Na dúvida, o radar mostra: a nota só tira imóvel do funil se o usuário ligar.
     for perfil in Perfil:
@@ -43,7 +50,8 @@ def test_localizacao_fraca_desligada_em_todos_os_perfis() -> None:
 
 
 def test_ordem_das_regras_novas() -> None:
-    assert list(Regra)[-2:] == [Regra.LUGAR_EVITADO, Regra.LOCALIZACAO_FRACA]
+    assert list(Regra)[-3:] == [Regra.LUGAR_EVITADO, Regra.LOCALIZACAO_FRACA, Regra.TERRENO]
+    assert Regra.TERRENO.value == "terreno"
     assert Regra.LUGAR_EVITADO.value == "lugar_evitado"
     assert Regra.LOCALIZACAO_FRACA.value == "localizacao_fraca"
 
@@ -57,7 +65,7 @@ def test_tabelas_sao_somente_leitura() -> None:
 
 def test_aplicar_perfil_copia_regras_folga_e_area() -> None:
     cfg = aplicar_perfil(Perfil.AGRESSIVO)
-    assert cfg.ligadas == {Regra.LUGAR_EVITADO}
+    assert cfg.ligadas == {Regra.LUGAR_EVITADO, Regra.TERRENO}
     assert cfg.folga_caixa_percentual == Decimal(10)
     assert cfg.area_minima_m2 == Decimal(30)
     assert aplicar_perfil(Perfil.CONSERVADOR, Decimal(40)).area_minima_m2 == 40

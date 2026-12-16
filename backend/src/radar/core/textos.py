@@ -32,6 +32,7 @@ ROTULO_REGRA = {
     Regra.OCUPADO: "ocupado",
     Regra.LUGAR_EVITADO: "lugar que você evita",
     Regra.LOCALIZACAO_FRACA: "localização fraca",
+    Regra.TERRENO: "terreno ou gleba",
 }
 ROTULO_VERIFICACAO_ANTIGA = "verificação antiga"
 # Rótulos curtos da tabela do `funil`: todo imóvel dela já passou na etapa 1.

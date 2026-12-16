@@ -115,6 +115,7 @@ const REGRAS: Record<Regra, string> = {
   ocupado: "ocupado",
   lugar_evitado: "lugar que você evita",
   localizacao_fraca: "localização fraca",
+  terreno: "terreno ou gleba",
 }
 
 export const REGRAS_EM_ORDEM = Object.keys(REGRAS) as Regra[]
