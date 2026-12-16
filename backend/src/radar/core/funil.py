@@ -52,6 +52,19 @@ class ResultadoEtapa1:
         return not self.motivos
 
 
+# As regras de localização precisam do ponto: não contam para decidir quem merece ser procurado.
+REGRAS_DE_LOCALIZACAO = frozenset({Regra.LUGAR_EVITADO, Regra.LOCALIZACAO_FRACA})
+
+
+def perto_de_passar(resultado: ResultadoEtapa1) -> bool:
+    """Passa na etapa 1, ou só um motivo o reprova, sem contar as regras de localização.
+
+    Só esses gastam consulta no geocodificador: quem está longe do que o usuário procura não é
+    procurado no mapa.
+    """
+    return sum(1 for m in resultado.motivos if m not in REGRAS_DE_LOCALIZACAO) <= 1
+
+
 def alertas(
     resultado: ResultadoEtapa1, ligadas: AbstractSet[Regra], visita: Iterable[Achado] = ()
 ) -> tuple[Regra, ...]:

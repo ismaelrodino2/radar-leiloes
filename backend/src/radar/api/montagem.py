@@ -25,6 +25,7 @@ from radar.api.esquemas import (
     LocalizacaoConfigSaida,
     LocalizacaoSaida,
     MatriculaSaida,
+    MotivoSemPonto,
     MunicipioSaida,
     ParcelaLocalizacaoSaida,
     ParcelaSaida,
@@ -38,6 +39,7 @@ from radar.core.anotacoes import Anotacao
 from radar.core.caixa import CaixaNecessario
 from radar.core.configuracao import Configuracao
 from radar.core.documentos import url_edital, url_matricula
+from radar.core.funil import perto_de_passar
 from radar.core.geocodificacao import chave_cidade
 from radar.core.historico import RegistroHistorico
 from radar.core.imovel import Modalidade
@@ -125,7 +127,9 @@ def montar_item(
         fotos=list(fotos),
         ponto=_ponto(localizacao),
         precisao_ponto=_precisao_ponto(localizacao),
-        motivo_sem_ponto=_motivo_sem_ponto(localizacao, imovel.uf, ufs_com_mapa),
+        motivo_sem_ponto=_motivo_sem_ponto(
+            localizacao, imovel.uf, ufs_com_mapa, perto_de_passar(resultado)
+        ),
         passou_na_etapa1=resultado.passou,
         texto_precisao=texto_precisao(localizacao) if localizacao else None,
         quase_passou=quase_passou(item),
@@ -149,17 +153,23 @@ def _precisao_ponto(
 
 
 def _motivo_sem_ponto(
-    localizacao: AvaliacaoLocalizacao | None, uf: str, ufs_com_mapa: AbstractSet[str]
-) -> Literal["nao_achado", "nao_medido", "sem_mapa_do_estado"] | None:
+    localizacao: AvaliacaoLocalizacao | None,
+    uf: str,
+    ufs_com_mapa: AbstractSet[str],
+    perto: bool,
+) -> MotivoSemPonto | None:
     """Por que não há ponto. Estado sem mapa carregado nem foi procurado: não é "não achado".
 
-    Sem medição válida (nunca medida, ou medida para outro endereço): "nao_medido".
+    Sem medição válida (nunca medida, ou medida para outro endereço): "nao_medido", ou
+    "longe_do_que_procura" quando o `localizar` não gasta consulta com ele (`perto_de_passar`).
     """
     if localizacao is not None and localizacao.ponto is not None:
         return None
     if uf.upper() not in ufs_com_mapa:
         return "sem_mapa_do_estado"
-    return "nao_medido" if localizacao is None else "nao_achado"
+    if localizacao is not None:
+        return "nao_achado"
+    return "nao_medido" if perto else "longe_do_que_procura"
 
 
 def _localizacao(item: ImovelAvaliado) -> LocalizacaoSaida:

@@ -240,6 +240,9 @@ def texto_resumo_localizacao(resumo: ResumoLocalizacao) -> str:
     detalhe = f" ({', '.join(partes)})" if partes else ""
     ja = _quantos(resumo.ja_medidos, "já medido", "já medidos")
     texto = f"Localização: {medidos}{detalhe}; {ja}."
+    if resumo.longe:
+        texto += f" {_quantos(resumo.longe, 'imóvel', 'imóveis')} longe do que você procura, "
+        texto += "sem procurar no mapa."
     if resumo.pendentes:
         faltam = _quantos(resumo.pendentes, "endereço ficou", "endereços ficaram")
         texto += f" {faltam} para a próxima rodada ({resumo.aviso})."

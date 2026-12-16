@@ -98,5 +98,6 @@ describe("textoMotivoSemPonto", () => {
     expect(textoMotivoSemPonto("nao_achado")).toBe("endereço não achado no mapa")
     expect(textoMotivoSemPonto("nao_medido")).toBe("ainda sem medição de localização")
     expect(textoMotivoSemPonto("sem_mapa_do_estado")).toBe("ainda sem mapa deste estado")
+    expect(textoMotivoSemPonto("longe_do_que_procura")).toBe("longe do que você procura")
   })
 })
