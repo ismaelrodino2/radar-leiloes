@@ -11,6 +11,7 @@ import {
   rotuloEstado,
   rotuloDesconto,
   rotuloMotivo,
+  REGRAS_EM_ORDEM,
   rotuloRegra,
 } from "../../src/radar/formato"
 
@@ -68,6 +69,12 @@ describe("formato", () => {
   it("dá nome às regras de localização", () => {
     expect(rotuloRegra("lugar_evitado")).toBe("lugar que você evita")
     expect(rotuloMotivo("localizacao_fraca")).toBe("localização fraca")
+  })
+
+  it("dá nome à regra de terreno, como regra e como motivo", () => {
+    expect(rotuloRegra("terreno")).toBe("terreno ou gleba")
+    expect(rotuloMotivo("terreno")).toBe("terreno ou gleba")
+    expect(REGRAS_EM_ORDEM).toContain("terreno")
   })
 
   it("link seguro ganha https só quando não tem esquema", () => {
