@@ -35,7 +35,8 @@ ALTER TABLE mapas.municipios ALTER COLUMN uf DROP DEFAULT;
 ALTER TABLE mapas.municipios DROP CONSTRAINT municipios_chave_key;
 ALTER TABLE mapas.municipios ADD CONSTRAINT municipios_uf_chave_key UNIQUE (uf, chave);
 DROP INDEX mapas.comercio_geom;
-DROP TABLE mapas.enderecos
+DROP TABLE mapas.enderecos;
+DELETE FROM mapas.fontes WHERE nome = 'enderecos'
 """
 
 _DESCER = """

@@ -378,6 +378,7 @@ def test_migracao_0019_mapas_por_estado_sobe_e_desce(url_teste: str, engine: Eng
             conexao.execute(
                 text(
                     "INSERT INTO mapas.fontes VALUES ('setores', 'RS_setores.gpkg', 1, now());"
+                    "INSERT INTO mapas.fontes VALUES ('enderecos', '43_RS.zip', 1, now());"
                     "INSERT INTO mapas.referencias VALUES ('crescimento_uf_pct', 0.15);"
                     "INSERT INTO mapas.municipios (codigo, nome, chave) "
                     "VALUES ('4300001', 'Bom Jesus', 'bom jesus')"
@@ -385,7 +386,8 @@ def test_migracao_0019_mapas_por_estado_sobe_e_desce(url_teste: str, engine: Eng
             )
         command.upgrade(configuracao, "head")
         with engine.begin() as conexao:
-            assert conexao.execute(text("SELECT uf FROM mapas.fontes")).scalar() == "RS"
+            fontes = conexao.execute(text("SELECT nome, uf FROM mapas.fontes")).all()
+            assert fontes == [("setores", "RS")]
             assert conexao.execute(text("SELECT uf FROM mapas.referencias")).scalar() == "RS"
             assert conexao.execute(text("SELECT uf FROM mapas.municipios")).scalar() == "RS"
             # A mesma cidade em outro estado agora cabe.
