@@ -18,7 +18,7 @@ from radar.servicos.localizacao import (
     localizar,
     medir_endereco,
 )
-from tests.fabricas import LINHA_OK, _coletar_arquivo
+from tests.fabricas import LINHA_OK, _coletar_arquivo, _configurar
 from tests.mapas_exemplo import CIDADE, PONTO, GeocoderDuble, carregar_exemplo
 
 AGORA = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
@@ -258,3 +258,39 @@ def test_limite_de_consultas_deixa_o_resto_para_depois(
     assert len(geocoder.consultas) == 1
     resumo = localizar(fabrica, AGORA, geocodificador=geocoder, limite_consultas=1)
     assert (resumo.medidos, resumo.pendentes) == (1, 0)
+
+
+LINHA_LONGE = (
+    LINHA_FLORES.replace("1000000000001", "1000000000003")
+    .replace("RUA DAS FLORES, N. 10", "RUA DAS FLORES, N. 20")
+    .replace("150.000,00;187.500,00", "900.000,00;1.125.000,00")
+)
+
+
+def test_com_configuracao_so_procura_quem_esta_perto_de_passar(
+    fabrica: sessionmaker[Session], mapas_vazios: Engine, tmp_path: Path
+) -> None:
+    carregar_exemplo(mapas_vazios, tmp_path)
+    _configurar(fabrica)
+    # A cidade do mapa inventado não está na configuração: um motivo para os dois. O caro ainda
+    # sai do preço e do caixa, e fica longe.
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_FLORES, LINHA_LONGE], AGORA)
+    geocoder = GeocoderDuble()
+    resumo = localizar(fabrica, AGORA, geocodificador=geocoder)
+    assert [c[0] for c in geocoder.consultas] == [10]
+    assert (resumo.medidos, resumo.longe, resumo.pendentes) == (1, 1, 0)
+    with fabrica() as s:
+        assert ler_medicao(s, "1000000000003") is None
+
+
+def test_longe_ja_no_cache_e_medido_sem_consultar(
+    fabrica: sessionmaker[Session], mapas_vazios: Engine, tmp_path: Path
+) -> None:
+    carregar_exemplo(mapas_vazios, tmp_path)
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_LONGE], AGORA)
+    localizar(fabrica, AGORA, geocodificador=GeocoderDuble())
+    _configurar(fabrica)
+    geocoder = GeocoderDuble()
+    resumo = localizar(fabrica, AGORA, todos=True, geocodificador=geocoder)
+    assert geocoder.consultas == []
+    assert (resumo.medidos, resumo.longe) == (1, 0)

@@ -118,3 +118,28 @@ def test_inicio_traz_os_mesmos_campos(fabrica: FabricaSessao, tmp_path: Path) ->
     item = _item(fabrica, "/inicio")
     assert item["ponto"] == {"lat": -30.0, "lon": -51.2}
     assert {"precisao_ponto", "motivo_sem_ponto", "passou_na_etapa1", "texto_precisao"} <= set(item)
+
+
+def test_sem_medicao_e_longe_do_que_procura_diz_longe(
+    fabrica: FabricaSessao, tmp_path: Path
+) -> None:
+    # Caixa e preço reprovam: o `localizar` não gasta consulta com ele.
+    _preparar(
+        fabrica,
+        tmp_path,
+        [LINHA_OK],
+        caixa_disponivel=Decimal("1000"),
+        preco_minimo=Decimal("50000"),
+        preco_maximo=Decimal("100000"),
+    )
+    item = _item(fabrica)
+    assert item["ponto"] is None
+    assert item["motivo_sem_ponto"] == "longe_do_que_procura"
+
+
+def test_longe_mas_ja_medido_mostra_o_ponto(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK], caixa_disponivel=Decimal("1000"))
+    _medir(fabrica, MEDICAO_FRACA)
+    item = _item(fabrica)
+    assert item["ponto"] is not None
+    assert item["motivo_sem_ponto"] is None

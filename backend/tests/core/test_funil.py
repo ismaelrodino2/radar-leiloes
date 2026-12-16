@@ -7,7 +7,13 @@ import pytest
 
 from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra
 from radar.core.documentos import StatusDocumento
-from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
+from radar.core.funil import (
+    MotivoReprovacao,
+    ResultadoEtapa1,
+    alertas,
+    aplicar_etapa1,
+    perto_de_passar,
+)
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.localizacao import (
     PONTOS_PADRAO,
@@ -345,3 +351,20 @@ def test_sem_pacote_nao_ha_achado_de_localizacao() -> None:
     r = _um(imovel())
     assert {a.regra for a in r.achados}.isdisjoint({Regra.LUGAR_EVITADO, Regra.LOCALIZACAO_FRACA})
     assert r.localizacao is None
+
+
+@pytest.mark.parametrize(
+    ("motivos", "esperado"),
+    [
+        ((), True),
+        ((MotivoReprovacao.CAIXA,), True),
+        ((MotivoReprovacao.CAIXA, MotivoReprovacao.PRECO), False),
+        ((Regra.NAO_ACEITA_FINANCIAMENTO, MotivoReprovacao.CAIXA), False),
+        ((MotivoReprovacao.CAIXA, Regra.LUGAR_EVITADO, Regra.LOCALIZACAO_FRACA), True),
+    ],
+)
+def test_perto_de_passar_ignora_as_regras_de_localizacao(
+    motivos: tuple[Any, ...], esperado: bool
+) -> None:
+    r = replace(_um(imovel()), motivos=motivos)
+    assert perto_de_passar(r) is esperado

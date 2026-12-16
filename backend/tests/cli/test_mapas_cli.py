@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from radar.adapters.banco.conexao import criar_engine
 from radar.adapters.mapas.download import CopiaMapa, FonteMapa, criar_cliente_mapas
 from radar.cli.main import app
-from radar.cli.mapas import TIMEOUT_CARGA_S
+from radar.cli.mapas import TIMEOUT_CARGA_S, texto_resumo_localizacao
+from radar.servicos.localizacao import ResumoLocalizacao
 from radar.servicos.mapas import CargaMapas, FonteCarregada
 from tests.cli import AVISO, ENV, _arquivos, _invocar_banco, runner
 from tests.fabricas import LINHA_OK, montar_csv
@@ -299,3 +300,8 @@ def test_localizar_com_o_nominatim_fora_avisa_o_que_ficou(
         "Localização: 0 medidos; 0 já medidos. 1 endereço ficou para a próxima rodada "
         "(o Nominatim respondeu 429)."
     ) in r.output
+
+
+def test_resumo_diz_quantos_ficaram_de_fora_por_estar_longe() -> None:
+    texto = texto_resumo_localizacao(ResumoLocalizacao(0, 0, longe=4302))
+    assert "4.302 imóveis longe do que você procura, sem procurar no mapa" in texto

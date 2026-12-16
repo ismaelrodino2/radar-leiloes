@@ -26,6 +26,9 @@ from radar.core.inicio import TipoNovidade
 from radar.core.municipios import UFS
 from radar.core.regras import Perfil, Regra
 
+# Por que um imóvel não tem ponto no mapa.
+MotivoSemPonto = Literal["nao_achado", "nao_medido", "sem_mapa_do_estado", "longe_do_que_procura"]
+
 
 class Saude(BaseModel):
     ok: bool
@@ -119,7 +122,7 @@ class ImovelSaida(BaseModel):
     # se o imóvel passou na etapa 1 e o texto da precisão (o mesmo do detalhe).
     ponto: PontoSaida | None
     precisao_ponto: Literal["numero", "numero_vizinho", "rua"] | None
-    motivo_sem_ponto: Literal["nao_achado", "nao_medido", "sem_mapa_do_estado"] | None
+    motivo_sem_ponto: MotivoSemPonto | None
     passou_na_etapa1: bool
     texto_precisao: str | None
     # A lista: fora do funil por um motivo só, quanto falta de caixa (só quando o motivo é o

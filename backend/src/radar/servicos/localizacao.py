@@ -20,10 +20,13 @@ from radar.adapters.banco.repositorio import (
     gravar_medicao,
     guardar_geocodificacao,
     imoveis_ativos,
+    ler_configuracao,
     medicoes_gravadas,
+    status_matriculas,
 )
 from radar.adapters.mapas.consultas import medir, municipio_por_nome, ufs_com_mapa, versao_mapas
 from radar.adapters.nominatim import GeocoderFalhou
+from radar.core.funil import aplicar_etapa1, perto_de_passar
 from radar.core.geocodificacao import (
     EnderecoLido,
     ResultadoGeocoder,
@@ -149,6 +152,26 @@ class ResumoLocalizacao:
     # Endereços que ficaram sem medição porque o geocodificador não pôde responder agora.
     pendentes: int = 0
     aviso: str | None = None
+    # Longe do que o usuário procura e fora do cache: não gastam consulta no geocodificador.
+    longe: int = 0
+
+
+def numeros_perto(sessao: Session, imoveis: Mapping[str, Imovel]) -> frozenset[str] | None:
+    """Quem está perto de passar na etapa 1 (`perto_de_passar`); `None` sem configuração (todos).
+
+    A etapa 1 roda sem os dados de localização: as regras dela dependem do ponto que se procura.
+    """
+    configuracao = ler_configuracao(sessao)
+    if configuracao is None:
+        return None
+    resultados = aplicar_etapa1(
+        imoveis.values(),
+        configuracao.preferencias,
+        configuracao.custos,
+        configuracao.regras,
+        status_matriculas(sessao),
+    )
+    return frozenset(r.imovel.numero for r in resultados if perto_de_passar(r))
 
 
 def localizar(
@@ -172,6 +195,7 @@ def localizar(
             return ResumoLocalizacao(0, 0, faltam_fontes=("municipios",))
         imoveis = imoveis_ativos(sessao)
         gravadas = medicoes_gravadas(sessao)
+        perto = numeros_perto(sessao, imoveis)
     pendentes = [
         (imovel, hash_)
         for imovel in imoveis.values()
@@ -179,7 +203,7 @@ def localizar(
         if todos or gravadas.get(imovel.numero) != (hash_, versao)
     ]
     contagem: Counter[PrecisaoEndereco] = Counter()
-    sem_resposta = 0
+    sem_resposta = longe = 0
     aviso: str | None = None
     # A trava fica presa enquanto esta transação estiver aberta.
     with fabrica() as trava:
@@ -193,21 +217,28 @@ def localizar(
                 conexao = sessao.connection()
                 for imovel, hash_ in pendentes[inicio : inicio + LOTE]:
                     argumentos = (imovel.uf, imovel.cidade, imovel.bairro, imovel.endereco, None)
+                    procura = perto is None or imovel.numero in perto
                     try:
-                        medicao = medir_endereco(conexao, *argumentos, geocodificador, agora)
+                        medicao = medir_endereco(
+                            conexao, *argumentos, geocodificador if procura else None, agora
+                        )
                     except GeocoderFalhou as erro:
                         # Para de consultar nesta rodada: não insiste com o serviço.
                         geocodificador, aviso = None, str(erro)
                         medicao = medir_endereco(conexao, *argumentos)
                     if medicao is None:
-                        sem_resposta += 1
+                        if procura:
+                            sem_resposta += 1
+                        else:
+                            longe += 1
                         continue
                     gravar_medicao(sessao, imovel.numero, medicao, hash_, versao, agora)
                     contagem[medicao.precisao] += 1
     return ResumoLocalizacao(
-        len(pendentes) - sem_resposta,
+        len(pendentes) - sem_resposta - longe,
         len(imoveis) - len(pendentes),
         dict(contagem),
         pendentes=sem_resposta,
         aviso=aviso,
+        longe=longe,
     )

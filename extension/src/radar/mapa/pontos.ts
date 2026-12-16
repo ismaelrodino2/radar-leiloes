@@ -60,6 +60,7 @@ const MOTIVOS: Record<MotivoSemPonto, string> = {
   nao_achado: "endereço não achado no mapa",
   nao_medido: "ainda sem medição de localização",
   sem_mapa_do_estado: "ainda sem mapa deste estado",
+  longe_do_que_procura: "longe do que você procura",
 }
 
 export function textoMotivoSemPonto(motivo: MotivoSemPonto): string {
