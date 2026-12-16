@@ -27,6 +27,7 @@ from radar.adapters.banco.repositorio import (
 )
 from radar.adapters.configuracao import ItemInvalido
 from radar.adapters.download_caixa import criar_cliente
+from radar.adapters.mapas.consultas import ufs_com_mapa
 from radar.api.esquemas import (
     AchadoSaida,
     AcompanharEntrada,
@@ -294,6 +295,7 @@ def criar_app(
                 if a.estado is not EstadoImovel.SAIU_DA_LISTA
             }
             novos_na_lista = entraram & na_lista
+            com_mapa = ufs_com_mapa(sessao.connection())
         alvo = normalizar_texto(cidade) if cidade is not None else None
         escolhidos = [
             a
@@ -318,6 +320,7 @@ def criar_app(
                 novas.get(a.resultado.imovel.numero),
                 fotos.get(a.resultado.imovel.numero, ()),
                 a.resultado.imovel.numero in novos_na_lista,
+                ufs_com_mapa=com_mapa,
             )
             for a in escolhidos
         ]
@@ -327,6 +330,7 @@ def criar_app(
         with fabrica.begin() as sessao:
             configuracao = _exigir_configuracao(sessao)
             dados = abrir_radar(sessao, configuracao, datetime.now(UTC))
+            com_mapa = ufs_com_mapa(sessao.connection())
         regras = configuracao.regras
 
         def saida(itens: list[ImovelAvaliado]) -> list[ImovelSaida]:
@@ -336,6 +340,7 @@ def criar_app(
                     regras,
                     dados.marcas.get(a.resultado.imovel.numero),
                     dados.fotos.get(a.resultado.imovel.numero, ()),
+                    ufs_com_mapa=com_mapa,
                 )
                 for a in itens
             ]
@@ -373,6 +378,7 @@ def criar_app(
             confianca_minima,
             novidade,
             preferencias=configuracao.preferencias,
+            ufs_com_mapa=ufs_com_mapa(sessao.connection()),
         )
 
     @app.get("/imoveis/{numero}", dependencies=[exigir_token])

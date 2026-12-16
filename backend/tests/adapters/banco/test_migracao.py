@@ -110,7 +110,6 @@ TABELAS_MAPAS = {
     "enchente",
     "enchente_cobertura",
     "comercio",
-    "enderecos",
 }
 
 
@@ -362,8 +361,51 @@ def test_migracao_0016_marca_da_copia_do_ipea_sobe_e_desce(url_teste: str, engin
         command.downgrade(configuracao, "0015")
         colunas = {c["name"] for c in inspect(engine).get_columns("medicoes_localizacao")}
         assert "enderecos_reserva" not in colunas
-        command.upgrade(configuracao, "head")
+        command.upgrade(configuracao, "0016")
         colunas = {c["name"] for c in inspect(engine).get_columns("medicoes_localizacao")}
         assert "enderecos_reserva" in colunas
     finally:
         command.upgrade(configuracao, "head")
+
+
+def test_migracao_0019_mapas_por_estado_sobe_e_desce(url_teste: str, engine: Engine) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    try:
+        command.downgrade(configuracao, "0018")
+        with engine.begin() as conexao:
+            conexao.execute(text("TRUNCATE mapas.fontes, mapas.referencias, mapas.municipios"))
+            conexao.execute(
+                text(
+                    "INSERT INTO mapas.fontes VALUES ('setores', 'RS_setores.gpkg', 1, now());"
+                    "INSERT INTO mapas.fontes VALUES ('enderecos', '43_RS.zip', 1, now());"
+                    "INSERT INTO mapas.referencias VALUES ('crescimento_uf_pct', 0.15);"
+                    "INSERT INTO mapas.municipios (codigo, nome, chave) "
+                    "VALUES ('4300001', 'Bom Jesus', 'bom jesus')"
+                )
+            )
+        command.upgrade(configuracao, "head")
+        with engine.begin() as conexao:
+            fontes = conexao.execute(text("SELECT nome, uf FROM mapas.fontes")).all()
+            assert fontes == [("setores", "RS")]
+            assert conexao.execute(text("SELECT uf FROM mapas.referencias")).scalar() == "RS"
+            assert conexao.execute(text("SELECT uf FROM mapas.municipios")).scalar() == "RS"
+            # A mesma cidade em outro estado agora cabe.
+            conexao.execute(
+                text(
+                    "INSERT INTO mapas.municipios (codigo, uf, nome, chave) "
+                    "VALUES ('4200001', 'SC', 'Bom Jesus', 'bom jesus')"
+                )
+            )
+        tabelas = set(inspect(engine).get_table_names(schema="mapas"))
+        assert "enderecos" not in tabelas
+        assert "geocodificacoes" in set(inspect(engine).get_table_names())
+        command.downgrade(configuracao, "0018")
+        assert "enderecos" in set(inspect(engine).get_table_names(schema="mapas"))
+        assert "geocodificacoes" not in set(inspect(engine).get_table_names())
+    finally:
+        command.upgrade(configuracao, "head")
+        with engine.begin() as conexao:
+            conexao.execute(text("TRUNCATE mapas.fontes, mapas.referencias, mapas.municipios"))
+    with engine.connect() as conexao:
+        assert _diferencas(conexao) == []

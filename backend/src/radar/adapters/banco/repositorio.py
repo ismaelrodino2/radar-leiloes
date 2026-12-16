@@ -6,7 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ColumnElement, Select, func, select
+from sqlalchemy import ColumnElement, Connection, Select, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from radar.adapters.banco.modelos import (
     ConfiguracaoModelo,
     DocumentoModelo,
     EnvioModelo,
+    GeocodificacaoModelo,
     HistoricoImovelModelo,
     ImovelModelo,
     LugarEvitadoModelo,
@@ -1392,6 +1393,42 @@ def maior_id_do_historico(sessao: Session) -> int:
     return sessao.scalar(select(func.coalesce(func.max(HistoricoImovelModelo.id), 0))) or 0
 
 
+def geocodificacao_guardada(
+    conexao: Connection, chave: str
+) -> tuple[PrecisaoEndereco, Ponto | None] | None:
+    """O que o geocodificador respondeu para o endereço, se já foi consultado."""
+    linha = conexao.execute(
+        select(
+            GeocodificacaoModelo.precisao, GeocodificacaoModelo.lon, GeocodificacaoModelo.lat
+        ).where(GeocodificacaoModelo.chave == chave)
+    ).first()
+    if linha is None:
+        return None
+    precisao, lon, lat = linha
+    ponto = None if lon is None or lat is None else Ponto(lon, lat)
+    return PrecisaoEndereco(precisao), ponto
+
+
+def guardar_geocodificacao(
+    conexao: Connection,
+    chave: str,
+    precisao: PrecisaoEndereco,
+    ponto: Ponto | None,
+    agora: datetime,
+) -> None:
+    valores = {
+        "precisao": precisao.value,
+        "lon": ponto.lon if ponto else None,
+        "lat": ponto.lat if ponto else None,
+        "consultado_em": agora,
+    }
+    conexao.execute(
+        pg_insert(GeocodificacaoModelo)
+        .values(chave=chave, **valores)
+        .on_conflict_do_update(index_elements=["chave"], set_=valores)
+    )
+
+
 def medicoes_gravadas(sessao: Session) -> dict[str, tuple[str, str]]:
     """Número do imóvel → (hash do endereço medido, versão dos mapas usada)."""
     linhas = sessao.execute(
@@ -1429,7 +1466,6 @@ def gravar_medicao(
             cidade_crescimento_pp=cidade.crescimento_vs_uf_pp if cidade else None,
             cidade_uso_ocasional_pct=cidade.uso_ocasional_pct if cidade else None,
             cidade_renda_relativa=cidade.renda_vs_mediana_uf if cidade else None,
-            enderecos_reserva=medicao.enderecos_reserva,
             versao_mapas=versao_mapas,
             medido_em=agora,
         )
@@ -1452,7 +1488,7 @@ def medicoes(sessao: Session, numeros: Collection[str] | None = None) -> dict[st
 def _medicao(m: MedicaoLocalizacaoModelo) -> Medicao:
     precisao = PrecisaoEndereco(m.precisao)
     if precisao is PrecisaoEndereco.NAO_ACHADO or m.lon is None or m.lat is None:
-        return Medicao(precisao, None, None, m.enderecos_reserva)
+        return Medicao(precisao, None, None)
     numeros_cidade = (m.cidade_crescimento_pp, m.cidade_uso_ocasional_pct, m.cidade_renda_relativa)
     cidade = None if all(v is None for v in numeros_cidade) else SinaisCidade(*numeros_cidade)
     return Medicao(
@@ -1466,7 +1502,6 @@ def _medicao(m: MedicaoLocalizacaoModelo) -> Medicao:
             urbano=m.urbano,
             cidade=cidade,
         ),
-        m.enderecos_reserva,
     )
 
 

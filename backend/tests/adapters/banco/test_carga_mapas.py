@@ -6,21 +6,17 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
-import pytest
 from sqlalchemy import Engine, text
 
 from radar.adapters.mapas.carga import (
-    LinhaCnefe,
     LinhaRenda,
     carregar_comercio,
     carregar_enchente,
-    carregar_enderecos,
     carregar_favelas,
     carregar_favelas_wkb,
     carregar_municipios,
     carregar_renda_setores,
     carregar_setores,
-    ler_cnefe,
     ler_ibge_agregado,
     ler_renda,
     ler_renda_completa,
@@ -49,7 +45,7 @@ def setores_csv(tmp_path: Path) -> Path:
 
 def test_carrega_setor_urbano_e_rural(mapas_vazios: Engine, tmp_path: Path) -> None:
     with mapas_vazios.begin() as c:
-        assert carregar_setores(c, setores_csv(tmp_path)) == 2
+        assert carregar_setores(c, "RS", setores_csv(tmp_path)) == 2
         linhas = c.execute(
             text("SELECT codigo, municipio, urbano, ST_GeometryType(geom) FROM mapas.setores")
         ).all()
@@ -61,13 +57,13 @@ def test_carrega_setor_urbano_e_rural(mapas_vazios: Engine, tmp_path: Path) -> N
 
 def test_carregar_de_novo_troca_o_conteudo(mapas_vazios: Engine, tmp_path: Path) -> None:
     with mapas_vazios.begin() as c:
-        carregar_setores(c, setores_csv(tmp_path))
+        carregar_setores(c, "RS", setores_csv(tmp_path))
     so_um = escrever(
         tmp_path / "um.csv",
         f"WKT,codigo,municipio,situacao\n{QUADRADO_A},430000000000009,4300002,Urbana\n",
     )
     with mapas_vazios.begin() as c:
-        assert carregar_setores(c, so_um) == 1
+        assert carregar_setores(c, "RS", so_um) == 1
         assert c.execute(text("SELECT codigo FROM mapas.setores")).scalars().all() == [
             "430000000000009"
         ]
@@ -82,7 +78,7 @@ def test_setor_sem_municipio_fica_de_fora(mapas_vazios: Engine, tmp_path: Path) 
         f"{QUADRADO_B},430000100000000,,\n",
     )
     with mapas_vazios.begin() as c:
-        assert carregar_setores(c, arquivo) == 1
+        assert carregar_setores(c, "RS", arquivo) == 1
         codigos = c.execute(text("SELECT codigo FROM mapas.setores")).scalars().all()
     assert codigos == ["430000000000001"]
 
@@ -96,7 +92,7 @@ def test_setor_em_dois_pedacos_vira_um_so(mapas_vazios: Engine, tmp_path: Path) 
         f'"POLYGON((5 5,5 6,6 6,6 5,5 5))",431490205001131,4314902,Urbana\n',
     )
     with mapas_vazios.begin() as c:
-        assert carregar_setores(c, arquivo) == 1
+        assert carregar_setores(c, "RS", arquivo) == 1
         linha = c.execute(
             text(
                 "SELECT codigo, municipio, urbano, ST_NumGeometries(geom), ST_Area(geom) "
@@ -114,7 +110,7 @@ def test_codigo_de_setor_gravado_como_numero_real(mapas_vazios: Engine, tmp_path
         f"{QUADRADO_B},4.30003405000002e+14,4300034,\n",
     )
     with mapas_vazios.begin() as c:
-        assert carregar_setores(c, reais) == 2
+        assert carregar_setores(c, "RS", reais) == 2
         linhas = c.execute(
             text("SELECT codigo, municipio, urbano FROM mapas.setores ORDER BY codigo")
         ).all()
@@ -152,9 +148,15 @@ def test_renda_da_cidade_pela_media_ponderada_dos_setores() -> None:
     }
 
 
-def test_favelas_do_ipea_em_wkb(mapas_vazios: Engine) -> None:
+def test_favelas_do_ipea_em_wkb(mapas_vazios: Engine, tmp_path: Path) -> None:
+    setor = escrever(
+        tmp_path / "s.csv",
+        'WKT,codigo,municipio,situacao\n"POLYGON((-52 -31,-52 -29,-50 -29,-50 -31,-52 -31))",'
+        "430000000000001,4300001,Urbana\n",
+    )
     with mapas_vazios.begin() as c:
-        assert carregar_favelas_wkb(c, [wkb_quadrado(-51.2, -30.0).hex()]) == 1
+        carregar_setores(c, "RS", setor)
+        assert carregar_favelas_wkb(c, "RS", [wkb_quadrado(-51.2, -30.0).hex()]) == 1
         srid, x = c.execute(
             text("SELECT ST_SRID(geom), round(ST_XMin(geom)::numeric, 4) FROM mapas.favelas")
         ).one()
@@ -192,9 +194,10 @@ def test_renda_dos_municipios_vem_em_latin1(tmp_path: Path) -> None:
 
 def test_renda_entra_no_setor(mapas_vazios: Engine, tmp_path: Path) -> None:
     with mapas_vazios.begin() as c:
-        carregar_setores(c, setores_csv(tmp_path))
+        carregar_setores(c, "RS", setores_csv(tmp_path))
         gravados = carregar_renda_setores(
             c,
+            "RS",
             [
                 ("430000000000001", Decimal("2000")),
                 ("430000000000002", None),
@@ -215,7 +218,8 @@ def test_favelas_de_dois_arquivos_e_poligono_invalido(mapas_vazios: Engine, tmp_
     )
     pontos = escrever(tmp_path / "nao_setorizadas.csv", 'WKT\n"POINT (0.5 0.5)"\n')
     with mapas_vazios.begin() as c:
-        assert carregar_favelas(c, [poligonos, pontos]) == 2
+        carregar_setores(c, "RS", setores_csv(tmp_path))
+        assert carregar_favelas(c, "RS", [poligonos, pontos]) == 2
         validas = c.execute(text("SELECT bool_and(ST_IsValid(geom)) FROM mapas.favelas")).scalar()
     assert validas is True
 
@@ -235,15 +239,6 @@ def test_geometria_com_nome_do_gpkg(mapas_vazios: Engine, tmp_path: Path) -> Non
         assert carregar_enchente(c, manchas, cobertura) == (1, 1)
 
 
-def test_endereco_sem_localidade_fica_com_localidade_vazia(mapas_vazios: Engine) -> None:
-    # A cópia do IPEA tem endereços sem localidade.
-    sem = LinhaCnefe("4316907", "travessa dos remadores", 2202, "", -53.79, -29.66)
-    with mapas_vazios.begin() as c:
-        assert carregar_enderecos(c, [sem]) == 1
-        localidade = c.execute(text("SELECT localidade FROM mapas.enderecos")).scalar()
-    assert localidade == ""
-
-
 def test_shopping_pesa_dez(mapas_vazios: Engine, tmp_path: Path) -> None:
     pontos = escrever(
         tmp_path / "pontos.csv",
@@ -254,7 +249,8 @@ def test_shopping_pesa_dez(mapas_vazios: Engine, tmp_path: Path) -> None:
         'WKT,shop,amenity,leisure\n"POINT (0.3 0.3)",,,fitness_centre\n',
     )
     with mapas_vazios.begin() as c:
-        assert carregar_comercio(c, [pontos, areas]) == 3
+        carregar_setores(c, "RS", setores_csv(tmp_path))
+        assert carregar_comercio(c, "RS", [pontos, areas]) == 3
         assert c.execute(text("SELECT sum(peso) FROM mapas.comercio")).scalar() == 12
 
 
@@ -262,51 +258,13 @@ def test_registrar_fonte_atualiza(mapas_vazios: Engine) -> None:
     antes = datetime(2026, 12, 1, tzinfo=UTC)
     depois = datetime(2026, 12, 14, tzinfo=UTC)
     with mapas_vazios.begin() as c:
-        registrar_fonte(c, "setores", "RS_setores_CD2022.gpkg", 10, antes)
-        registrar_fonte(c, "setores", "RS_setores_CD2022.gpkg", 12, depois)
-        linhas = c.execute(text("SELECT nome, linhas, carregada_em FROM mapas.fontes")).all()
-    assert linhas == [("setores", 12, depois)]
-
-
-CABECALHO_CNEFE = (
-    "COD_UNICO_ENDERECO;COD_UF;COD_MUNICIPIO;COD_SETOR;DSC_LOCALIDADE;NOM_TIPO_SEGLOGR;"
-    "NOM_TITULO_SEGLOGR;NOM_SEGLOGR;NUM_ENDERECO;LATITUDE;LONGITUDE;NV_GEO_COORD"
-)
-
-
-def cnefe_zip(tmp_path: Path, linhas: list[str]) -> Path:
-    arquivo = tmp_path / "43_RS.zip"
-    with zipfile.ZipFile(arquivo, "w") as z:
-        z.writestr("43_RS.csv", "\n".join([CABECALHO_CNEFE, *linhas]) + "\n")
-    return arquivo
-
-
-def test_le_cnefe_e_pula_coordenada_larga(tmp_path: Path) -> None:
-    arquivo = cnefe_zip(
-        tmp_path,
-        [
-            "1;43;4300001;430000000000001;CENTRO;RUA;CORONEL;INVENTADO;10;-30.0;-51.2;1",
-            "2;43;4300001;430000000000001;CENTRO;RUA;;DAS FLORES;0;-30.0;-51.2;1",
-            "3;43;4300001;430000000000001;CENTRO;RUA;;DAS FLORES;20;-30.0;-51.2;5",
-            "4;43;4300001;430000000000001;CENTRO;RUA;;DAS FLORES;22;;;1",
-        ],
-    )
-    assert list(ler_cnefe(arquivo)) == [
-        LinhaCnefe("4300001", "rua coronel inventado", 10, "centro", -51.2, -30.0),
-        LinhaCnefe("4300001", "rua das flores", None, "centro", -51.2, -30.0),
-    ]
-
-
-def test_apartamentos_do_mesmo_numero_viram_um_ponto(mapas_vazios: Engine) -> None:
-    linhas = [
-        LinhaCnefe("4300001", "rua das flores", 10, "centro", -51.2000, -30.0),
-        LinhaCnefe("4300001", "rua das flores", 10, "centro", -51.2002, -30.0),
-        LinhaCnefe("4300001", "rua das flores", 12, "centro", -51.2010, -30.0),
-    ]
-    with mapas_vazios.begin() as c:
-        assert carregar_enderecos(c, linhas) == 2
-        dez = c.execute(text("SELECT lon FROM mapas.enderecos WHERE numero = 10")).scalar()
-    assert dez == pytest.approx(-51.2001)
+        registrar_fonte(c, "setores", "RS", "RS_setores_CD2022.gpkg", 10, antes)
+        registrar_fonte(c, "setores", "RS", "RS_setores_CD2022.gpkg", 12, depois)
+        registrar_fonte(c, "setores", "SC", "SC_setores_CD2022.gpkg", 7, depois)
+        linhas = c.execute(
+            text("SELECT nome, uf, linhas, carregada_em FROM mapas.fontes ORDER BY uf")
+        ).all()
+    assert linhas == [("setores", "RS", 12, depois), ("setores", "SC", 7, depois)]
 
 
 def agregado_json(caminho: Path, variavel: str, series: list[tuple[str, str, str]]) -> Path:
@@ -361,7 +319,7 @@ def test_carrega_municipios_e_referencias(mapas_vazios: Engine, tmp_path: Path) 
     )
     renda = [("4300001", Decimal("3000")), ("4300002", Decimal("1000"))]
     with mapas_vazios.begin() as c:
-        assert carregar_municipios(c, crescimento, ocasional, renda) == 2
+        assert carregar_municipios(c, "RS", crescimento, ocasional, renda) == 2
         municipios = c.execute(
             text(
                 "SELECT codigo, nome, chave, crescimento_pct, uso_ocasional_pct, renda_media "
@@ -370,7 +328,9 @@ def test_carrega_municipios_e_referencias(mapas_vazios: Engine, tmp_path: Path) 
         ).all()
         referencias: dict[str, Decimal] = {
             chave: valor
-            for chave, valor in c.execute(text("SELECT chave, valor FROM mapas.referencias"))
+            for chave, valor in c.execute(
+                text("SELECT chave, valor FROM mapas.referencias WHERE uf = 'RS'")
+            )
         }
     assert municipios[0] == (
         "4300001",
@@ -384,3 +344,108 @@ def test_carrega_municipios_e_referencias(mapas_vazios: Engine, tmp_path: Path) 
         "crescimento_uf_pct": Decimal("0.15"),
         "mediana_renda_municipios": Decimal("2000"),
     }
+
+
+SETOR_SC = '"POLYGON((5 0,5 1,6 1,6 0,5 0))"'
+
+
+def _dois_estados(engine: Engine, tmp_path: Path) -> None:
+    sc = escrever(
+        tmp_path / "sc.csv",
+        f"WKT,codigo,municipio,situacao\n{SETOR_SC},420000000000001,4200001,Urbana\n",
+    )
+    with engine.begin() as c:
+        carregar_setores(c, "RS", setores_csv(tmp_path))
+        carregar_setores(c, "SC", sc)
+
+
+def test_carregar_um_estado_nao_mexe_no_outro(mapas_vazios: Engine, tmp_path: Path) -> None:
+    _dois_estados(mapas_vazios, tmp_path)
+    so_um = escrever(
+        tmp_path / "um.csv",
+        f"WKT,codigo,municipio,situacao\n{QUADRADO_A},430000000000009,4300002,Urbana\n",
+    )
+    with mapas_vazios.begin() as c:
+        assert carregar_setores(c, "RS", so_um) == 1
+        codigos = c.execute(text("SELECT codigo FROM mapas.setores ORDER BY 1")).scalars().all()
+    assert codigos == ["420000000000001", "430000000000009"]
+
+
+def test_setor_de_outro_estado_no_arquivo_fica_de_fora(
+    mapas_vazios: Engine, tmp_path: Path
+) -> None:
+    misturado = escrever(
+        tmp_path / "m.csv",
+        "WKT,codigo,municipio,situacao\n"
+        f"{QUADRADO_A},430000000000001,4300001,Urbana\n"
+        f"{SETOR_SC},420000000000001,4200001,Urbana\n",
+    )
+    with mapas_vazios.begin() as c:
+        assert carregar_setores(c, "RS", misturado) == 1
+
+
+def test_comercio_e_favela_ficam_no_estado_onde_caem(mapas_vazios: Engine, tmp_path: Path) -> None:
+    _dois_estados(mapas_vazios, tmp_path)
+    # O recorte retangular de cada estado pega um pouco do vizinho: cada ponto entra uma vez.
+    pontos = escrever(
+        tmp_path / "pontos.csv",
+        'WKT,shop,amenity,leisure\n"POINT (0.5 0.5)",bakery,,\n"POINT (5.5 0.5)",bakery,,\n'
+        '"POINT (3 3)",bakery,,\n',
+    )
+    favelas = escrever(
+        tmp_path / "favelas.csv",
+        'WKT\n"POLYGON((0.1 0.1,0.1 0.2,0.2 0.2,0.2 0.1,0.1 0.1))"\n'
+        '"POLYGON((5.1 0.1,5.1 0.2,5.2 0.2,5.2 0.1,5.1 0.1))"\n',
+    )
+    with mapas_vazios.begin() as c:
+        assert carregar_comercio(c, "RS", [pontos]) == 1
+        assert carregar_comercio(c, "SC", [pontos]) == 1
+        assert carregar_favelas(c, "RS", [favelas]) == 1
+        assert carregar_favelas(c, "SC", [favelas]) == 1
+        assert carregar_comercio(c, "RS", [pontos]) == 1
+        por_uf = c.execute(text("SELECT uf, count(*) FROM mapas.comercio GROUP BY 1 ORDER BY 1"))
+        assert por_uf.all() == [("RS", 1), ("SC", 1)]
+
+
+def test_municipios_e_reguas_por_estado(mapas_vazios: Engine, tmp_path: Path) -> None:
+    rs = agregado_json(
+        tmp_path / "rs.json",
+        "10605",
+        [("43", "Rio Grande do Sul", "0.15"), ("4300001", "Bom Jesus - RS", "1.20")],
+    )
+    sc = agregado_json(
+        tmp_path / "sc.json",
+        "10605",
+        [("42", "Santa Catarina", "1.66"), ("4200001", "Bom Jesus - SC", "2.00")],
+    )
+    vazio = agregado_json(tmp_path / "o.json", "1000617", [])
+    with mapas_vazios.begin() as c:
+        carregar_municipios(c, "RS", rs, vazio, [("4300001", Decimal(1000))])
+        carregar_municipios(c, "SC", sc, vazio, [("4200001", Decimal(3000))])
+        carregar_municipios(c, "RS", rs, vazio, [("4300001", Decimal(1000))])
+        municipios = c.execute(
+            text("SELECT codigo, uf, chave FROM mapas.municipios ORDER BY codigo")
+        ).all()
+        reguas = c.execute(
+            text("SELECT uf, chave, valor FROM mapas.referencias ORDER BY uf, chave")
+        ).all()
+    assert municipios == [("4200001", "SC", "bom jesus"), ("4300001", "RS", "bom jesus")]
+    assert reguas == [
+        ("RS", "crescimento_uf_pct", Decimal("0.15")),
+        ("RS", "mediana_renda_municipios", Decimal("1000")),
+        ("SC", "crescimento_uf_pct", Decimal("1.66")),
+        ("SC", "mediana_renda_municipios", Decimal("3000")),
+    ]
+
+
+def test_setor_e_simplificado(mapas_vazios: Engine, tmp_path: Path) -> None:
+    # Um vértice a 0,00001° da reta (uns 1 m) some; o desenho do setor fica.
+    quase_reto = '"POLYGON((0 0,0 0.5,0.00001 0.50001,0 1,1 1,1 0,0 0))"'
+    arquivo = escrever(
+        tmp_path / "s.csv",
+        f"WKT,codigo,municipio,situacao\n{quase_reto},430000000000001,4300001,Urbana\n",
+    )
+    with mapas_vazios.begin() as c:
+        carregar_setores(c, "RS", arquivo)
+        pontos = c.execute(text("SELECT ST_NPoints(geom) FROM mapas.setores")).scalar()
+    assert pontos == 5

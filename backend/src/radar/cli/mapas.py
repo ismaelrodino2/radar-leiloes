@@ -7,32 +7,44 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from sqlalchemy import Connection
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError, SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
 
-from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
+from radar.adapters.ambiente import Ambiente, AmbienteInvalido, carregar_ambiente
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
+from radar.adapters.banco.repositorio import ler_configuracao
 from radar.adapters.mapas.carga import NOMES_FONTES, PREFIXO_IPEA
 from radar.adapters.mapas.consultas import versao_mapas
 from radar.adapters.mapas.conversao import ConversaoFalhou
 from radar.adapters.mapas.download import (
-    FONTES,
     StatusDownloadMapa,
     baixar_fontes,
     criar_cliente_mapas,
     falhou,
+    fontes_para,
 )
-from radar.adapters.mapas.referencias import ReferenciasInvalidas, ler_referencias
+from radar.adapters.mapas.referencias import Referencia, ReferenciasInvalidas, ler_referencias
+from radar.adapters.nominatim import GeocoderFalhou, Nominatim, criar_cliente_nominatim
 from radar.core.localizacao import (
     ATRIBUICAO_MAPAS,
     AvaliacaoLocalizacao,
+    Medicao,
     Opiniao,
     PrecisaoEndereco,
     avaliar_localizacao,
     conferir_calibracao,
     texto_precisao,
 )
+from radar.core.municipios import UFS
 from radar.core.resumo import AVISO_TRIAGEM
-from radar.servicos.localizacao import ResumoLocalizacao, localizar, medir_endereco
+from radar.servicos.localizacao import (
+    NAO_ACHADO,
+    Geocodificador,
+    ResumoLocalizacao,
+    localizar,
+    medir_endereco,
+)
 from radar.servicos.mapas import ArquivoDeMapaAusente, carregar_mapas
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[3]
@@ -42,6 +54,13 @@ MENSAGEM_BANCO = "Não consegui falar com o banco. Ele está no ar (docker compo
 # A carga agrupa milhões de endereços numa consulta só: o timeout padrão (5 s) cortaria.
 TIMEOUT_CARGA_S = 60 * 60
 SEM_MAPAS = "Mapas não carregados: rode `radar mapas baixar` e `radar mapas carregar`."
+SEM_ESTADOS = "Nenhum estado escolhido: rode `radar configurar` antes (ou passe --uf)."
+# Depois da coleta (e no ciclo diário), no máximo tantos endereços novos vão ao Nominatim: a
+# 1,1 s cada, uns 6 minutos. O resto fica para a próxima rodada ou para `radar localizar`.
+LIMITE_CONSULTAS_COLETA = 300
+OPCAO_UF = typer.Option(
+    "--uf", help="Só este estado (sigla; pode repetir). Sem ela, os estados da configuração."
+)
 
 mapas_app = typer.Typer(no_args_is_help=True, help="Mapas públicos e nota de localização.")
 
@@ -55,7 +74,13 @@ def _falhar(mensagem: str) -> typer.Exit:
 def _erros() -> Iterator[None]:
     try:
         yield
-    except (AmbienteInvalido, ReferenciasInvalidas, ConversaoFalhou, ArquivoDeMapaAusente) as erro:
+    except (
+        AmbienteInvalido,
+        ReferenciasInvalidas,
+        ConversaoFalhou,
+        ArquivoDeMapaAusente,
+        GeocoderFalhou,
+    ) as erro:
         raise _falhar(str(erro)) from erro
     except (InterfaceError, OperationalError) as erro:
         raise _falhar(MENSAGEM_BANCO) from erro
@@ -74,8 +99,59 @@ def _motivo_do_banco(erro: DBAPIError) -> str:
     return str(bruto)
 
 
-# As referências ainda não têm UF; o RS é o único estado com mapas hoje.
+# As referências do usuário ainda não têm UF: são lugares do RS.
 UF_REFERENCIAS = "RS"
+
+
+def criar_geocodificador(ambiente: Ambiente) -> Nominatim:
+    """O Nominatim da URL configurada (`RADAR_NOMINATIM_URL`); os testes trocam por um dublê."""
+    return Nominatim(criar_cliente_nominatim(), ambiente.nominatim_url)
+
+
+def localizar_com_geocodificador(
+    fabrica: sessionmaker[Session],
+    agora: datetime,
+    ambiente: Ambiente,
+    todos: bool = False,
+    limite_consultas: int | None = None,
+) -> ResumoLocalizacao:
+    with criar_geocodificador(ambiente) as geocodificador:
+        return localizar(fabrica, agora, todos, geocodificador, limite_consultas)
+
+
+def _estados(engine_url: str, escolhidos: list[str] | None) -> list[str]:
+    """Os estados pedidos com --uf, ou os da configuração gravada."""
+    if escolhidos:
+        siglas = [uf.upper() for uf in escolhidos]
+        desconhecidas = [uf for uf in siglas if uf not in UFS]
+        if desconhecidas:
+            raise _falhar(f"estado desconhecido: {', '.join(desconhecidas)}.")
+        return list(dict.fromkeys(siglas))
+    engine = criar_engine(engine_url)
+    try:
+        with criar_fabrica(engine)() as sessao:
+            configuracao = ler_configuracao(sessao)
+    finally:
+        engine.dispose()
+    ufs = sorted(configuracao.preferencias.estados) if configuracao else []
+    if not ufs:
+        raise _falhar(SEM_ESTADOS)
+    return ufs
+
+
+def _medir_referencia(
+    conexao: Connection, lugar: Referencia, geocodificador: Geocodificador
+) -> Medicao | None:
+    return medir_endereco(
+        conexao,
+        UF_REFERENCIAS,
+        lugar.cidade,
+        lugar.bairro,
+        lugar.endereco,
+        lugar.ponto,
+        geocodificador,
+        datetime.now(UTC),
+    )
 
 
 def _pontos(valor: int) -> str:
@@ -106,9 +182,10 @@ def calibrar(
     """Mostra a nota dos lugares de referência e diz se ela separa os bons dos ruins."""
     with _erros():
         lugares = ler_referencias(arquivo)
-        engine = criar_engine(carregar_ambiente().database_url)
+        ambiente = carregar_ambiente()
+        engine = criar_engine(ambiente.database_url)
         try:
-            with engine.connect() as conexao:
+            with engine.begin() as conexao, criar_geocodificador(ambiente) as geocodificador:
                 if versao_mapas(conexao) is None:
                     raise _falhar(SEM_MAPAS)
                 avaliados: list[tuple[str, Opiniao, AvaliacaoLocalizacao]] = [
@@ -116,14 +193,7 @@ def calibrar(
                         lugar.nome,
                         lugar.opiniao,
                         avaliar_localizacao(
-                            medir_endereco(
-                                conexao,
-                                UF_REFERENCIAS,
-                                lugar.cidade,
-                                lugar.bairro,
-                                lugar.endereco,
-                                lugar.ponto,
-                            )
+                            _medir_referencia(conexao, lugar, geocodificador) or NAO_ACHADO
                         ),
                     )
                     for lugar in lugares
@@ -169,7 +239,11 @@ def texto_resumo_localizacao(resumo: ResumoLocalizacao) -> str:
     medidos = _quantos(resumo.medidos, "medido", "medidos")
     detalhe = f" ({', '.join(partes)})" if partes else ""
     ja = _quantos(resumo.ja_medidos, "já medido", "já medidos")
-    return f"Localização: {medidos}{detalhe}; {ja}."
+    texto = f"Localização: {medidos}{detalhe}; {ja}."
+    if resumo.pendentes:
+        faltam = _quantos(resumo.pendentes, "endereço ficou", "endereços ficaram")
+        texto += f" {faltam} para a próxima rodada ({resumo.aviso})."
+    return texto
 
 
 def localizar_comando(
@@ -177,10 +251,15 @@ def localizar_comando(
         bool, typer.Option("--todos", help="Mede de novo até quem já foi medido.")
     ] = False,
 ) -> None:
-    """Mede nos mapas a localização dos imóveis da lista (só os novos ou que mudaram)."""
+    """Acha o ponto dos imóveis no Nominatim e mede os mapas em volta (só os novos ou que mudaram).
+
+    O Nominatim público aceita 1 consulta por segundo: a primeira vez leva tempo (cada endereço
+    é consultado uma vez e fica guardado).
+    """
     with _erros():
-        fabrica = criar_fabrica(criar_engine(carregar_ambiente().database_url))
-        resumo = localizar(fabrica, datetime.now(UTC), todos=todos)
+        ambiente = carregar_ambiente()
+        fabrica = criar_fabrica(criar_engine(ambiente.database_url))
+        resumo = localizar_com_geocodificador(fabrica, datetime.now(UTC), ambiente, todos)
     typer.echo(texto_resumo_localizacao(resumo))
 
 
@@ -189,18 +268,22 @@ _COM_COPIA = (StatusDownloadMapa.COPIA, StatusDownloadMapa.CONTINUA_COPIA)
 
 @mapas_app.command("baixar")
 def baixar(
+    uf: Annotated[list[str] | None, OPCAO_UF] = None,
     dados_dir: Annotated[Path, typer.Option(help="Pasta dos dados coletados.")] = DADOS_PADRAO,
 ) -> None:
-    """Baixa os mapas públicos (IBGE, UFRGS, OpenStreetMap; IPEA se o IBGE não responde)."""
+    """Baixa os mapas públicos dos estados (IBGE, UFRGS, OpenStreetMap; IPEA se o IBGE falha)."""
+    with _erros():
+        ufs = _estados(carregar_ambiente().database_url, uf)
     pasta = dados_dir / "mapas"
     typer.echo(
-        f"Vou baixar cerca de 1 GB de mapas públicos para {pasta}, um arquivo por vez "
-        "(o que já está baixado fica)."
+        f"Vou baixar os mapas públicos de {', '.join(ufs)} para {pasta}, um arquivo por vez "
+        "(algumas centenas de MB por estado; o que já está baixado fica)."
     )
     with criar_cliente_mapas() as cliente:
-        resultado = baixar_fontes(cliente, pasta, datetime.now(UTC), FONTES)
+        resultado = baixar_fontes(cliente, pasta, datetime.now(UTC), fontes_para(ufs))
     for fonte, status, mensagem in resultado:
-        typer.echo(f"{fonte.nome}: {status.value} ({mensagem or fonte.arquivo})")
+        nome = f"{fonte.nome} {fonte.uf}" if fonte.uf else fonte.nome
+        typer.echo(f"{nome}: {status.value} ({mensagem or fonte.arquivo})")
     if any(s in _COM_COPIA for _, s, _ in resultado):
         typer.echo(
             "Usei cópias do IPEA porque o IBGE não respondeu. Quando o IBGE volta, "
@@ -213,6 +296,7 @@ def baixar(
 
 @mapas_app.command("carregar")
 def carregar(
+    uf: Annotated[list[str] | None, OPCAO_UF] = None,
     so: Annotated[
         list[str] | None,
         typer.Option(help=f"Só esta fonte (pode repetir): {', '.join(NOMES_FONTES)}."),
@@ -227,24 +311,34 @@ def carregar(
         )
     with _erros():
         ambiente = carregar_ambiente()
+        ufs = _estados(ambiente.database_url, uf)
         engine = criar_engine(ambiente.database_url, timeout_s=TIMEOUT_CARGA_S)
         try:
-            linhas = carregar_mapas(
+            carga = carregar_mapas(
                 engine,
                 dados_dir / "mapas",
                 datetime.now(UTC),
+                ufs,
                 comando=ambiente.gdal_comando,
                 so=so or [],
             )
         finally:
             engine.dispose()
-    for fonte, carregada in linhas.items():
-        typer.echo(
-            f"{fonte}: {_quantos(carregada.linhas, 'linha', 'linhas')} ({carregada.arquivo})"
-        )
-    if any(PREFIXO_IPEA in c.arquivo for c in linhas.values()):
-        typer.echo(
-            "Algumas fontes vieram da cópia do IPEA (o IBGE não respondeu). Os endereços da cópia "
-            "têm precisão reduzida, e a nota avisa disso."
-        )
+    for sigla, fontes in carga.carregadas.items():
+        for fonte, carregada in fontes.items():
+            linhas = _quantos(carregada.linhas, "linha", "linhas")
+            typer.echo(f"{sigla} {fonte}: {linhas} ({carregada.arquivo})")
+    if any(PREFIXO_IPEA in c.arquivo for f in carga.carregadas.values() for c in f.values()):
+        typer.echo("Algumas fontes vieram da cópia do IPEA (o IBGE não respondeu).")
+    for sigla, (fonte, erro) in carga.falhas.items():
+        typer.echo(f"Erro: {sigla} parou em {fonte}: {_motivo(erro)}", err=True)
+    if carga.falhas:
+        typer.echo("Os outros estados ficaram carregados; o que falhou manteve a carga anterior.")
+        raise typer.Exit(code=1)
     typer.echo("Mapas carregados. Rode `radar localizar` para medir os imóveis com os mapas novos.")
+
+
+def _motivo(erro: Exception) -> str:
+    if isinstance(erro, DBAPIError):
+        return f"o banco recusou a carga: {_motivo_do_banco(erro)}"
+    return str(erro)

@@ -3,6 +3,9 @@
 Um arquivo por vez, com o User-Agent do projeto e pausa entre downloads. O arquivo é gravado em
 `.tmp` e só troca o antigo no fim: uma conexão que cai no meio não estraga o que já havia.
 
+Cada estado da configuração baixa os seus arquivos (`fontes_para`); os do país inteiro e o OSM de
+cada região são baixados uma vez só.
+
 Quando o IBGE não responde, as fontes dele que têm cópia no GitHub do IPEA baixam a cópia
 (spec `2026-12-14-ipea-reserva-design.md`). O original é tentado de novo a cada rodada, enquanto
 faltar, e a cópia é apagada quando todos os originais que ela substitui estão na pasta.
@@ -18,6 +21,7 @@ from pathlib import Path
 import httpx
 
 from radar.adapters.download_caixa import USER_AGENT
+from radar.core.municipios import UFS
 
 _IBGE_FTP = "https://ftp.ibge.gov.br"
 _RENDA = (
@@ -28,14 +32,48 @@ _FAVELAS = (
     f"{_IBGE_FTP}/Censos/Censo_Demografico_2022/"
     "Favelas_e_comunidades_urbanas_Resultados_do_universo/arquivos_vetoriais"
 )
+_SETORES = (
+    "https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/"
+    "malhas_de_setores_censitarios__divisoes_intramunicipais/censo_2022/setores/gpkg/UF"
+)
 _AGREGADOS = "https://servicodados.ibge.gov.br/api/v3/agregados"
 _GITHUB = "https://github.com"
+_GEOFABRIK = "https://download.geofabrik.de/south-america/brazil"
 
-# Cópias do Censo 2022 publicadas pelo IPEA (geobr, censobr e padronizacao_cnefe).
-CNEFE_IPEA = "municipio_logradouro_numero_cep_localidade.parquet"
-SETORES_IPEA = "43census_tract_2022.gpkg"
+# Cópias do Censo 2022 publicadas pelo IPEA (geobr e censobr).
 RENDA_IPEA = "2022_tracts_responsavelrenda_v1.0.0.parquet"
 FAVELAS_IPEA = "favelas_2022.parquet"
+
+# O extrato do OpenStreetMap que o Geofabrik publica por região (um arquivo serve vários estados).
+REGIAO_OSM = {
+    **dict.fromkeys(("RS", "SC", "PR"), "sul"),
+    **dict.fromkeys(("SP", "MG", "RJ", "ES"), "sudeste"),
+    **dict.fromkeys(("DF", "GO", "MS", "MT"), "centro-oeste"),
+    **dict.fromkeys(("AL", "BA", "CE", "MA", "PB", "PE", "PI", "RN", "SE"), "nordeste"),
+    **dict.fromkeys(("AC", "AM", "AP", "PA", "RO", "RR", "TO"), "norte"),
+}
+assert set(REGIAO_OSM) == set(UFS)
+
+
+def setores_ipea(uf: str) -> str:
+    """A malha de setores do estado na cópia do IPEA (geobr): `43census_tract_2022.gpkg`."""
+    return f"{UFS[uf]}census_tract_2022.gpkg"
+
+
+def arquivo_setores(uf: str) -> str:
+    return f"{uf}_setores_CD2022.gpkg"
+
+
+def arquivo_crescimento(uf: str) -> str:
+    return f"ibge_4709_crescimento_{uf}.json"
+
+
+def arquivo_ocasional(uf: str) -> str:
+    return f"ibge_4711_uso_ocasional_{uf}.json"
+
+
+def arquivo_osm(uf: str) -> str:
+    return f"{REGIAO_OSM[uf]}-latest.osm.pbf"
 
 
 @dataclass(frozen=True)
@@ -55,25 +93,16 @@ class FonteMapa:
     reserva: CopiaMapa | None = None
     # Sem cópia: o que acontece quando o original não vem (a falta não faz o comando falhar).
     sem_copia: str | None = None
+    # O estado da fonte; `None` para a fonte do país inteiro ou de uma região.
+    uf: str | None = None
 
 
 _COPIA_FAVELAS = CopiaMapa(
     f"{_GITHUB}/ipea/geobr_prep_data/releases/download/v2.0.0/{FAVELAS_IPEA}", FAVELAS_IPEA
 )
 
-
-FONTES: tuple[FonteMapa, ...] = (
-    FonteMapa(
-        "cnefe",
-        f"{_IBGE_FTP}/Cadastro_Nacional_de_Enderecos_para_Fins_Estatisticos/"
-        "Censo_Demografico_2022/Arquivos_CNEFE/CSV/UF/43_RS.zip",
-        "43_RS.zip",
-        None,
-        CopiaMapa(
-            f"{_GITHUB}/ipeaGIT/padronizacao_cnefe/releases/download/v0.5.0/{CNEFE_IPEA}",
-            CNEFE_IPEA,
-        ),
-    ),
+# Do país inteiro: cada estado filtra o seu na carga.
+NACIONAIS: tuple[FonteMapa, ...] = (
     FonteMapa(
         "renda_setores",
         f"{_RENDA}/Agregados_por_setores_renda_responsavel_BR_20260508_csv.zip",
@@ -98,15 +127,6 @@ FONTES: tuple[FonteMapa, ...] = (
         sem_copia="é só o dicionário dos dados; não faz falta para carregar",
     ),
     FonteMapa(
-        "setores",
-        "https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/"
-        "malhas_de_setores_censitarios__divisoes_intramunicipais/censo_2022/setores/gpkg/UF/RS/"
-        "RS_setores_CD2022.gpkg",
-        "RS_setores_CD2022.gpkg",
-        None,
-        CopiaMapa(f"{_GITHUB}/ipeaGIT/geobr/releases/download/v1.7.0/{SETORES_IPEA}", SETORES_IPEA),
-    ),
-    FonteMapa(
         "favelas",
         f"{_FAVELAS}/poligonos_FCUs_shp.zip",
         "poligonos_FCUs_shp.zip",
@@ -120,32 +140,65 @@ FONTES: tuple[FonteMapa, ...] = (
         None,
         _COPIA_FAVELAS,
     ),
-    FonteMapa(
-        "enchente",
-        "https://zenodo.org/records/14617475/files/cheias_rhguaiba_2024_db_v14.gpkg?download=1",
-        "cheias_rhguaiba_2024_db_v14.gpkg",
-        None,
-    ),
-    FonteMapa(
-        "osm",
-        "https://download.geofabrik.de/south-america/brazil/sul/sul-latest.osm.pbf",
-        "sul-latest.osm.pbf",
-        30,
-    ),
-    FonteMapa(
-        "crescimento",
-        f"{_AGREGADOS}/4709/periodos/2022/variaveis/10605?localidades=N3[43]|N6[N3[43]]",
-        "ibge_4709_crescimento.json",
-        None,
-    ),
-    FonteMapa(
-        "ocasional",
-        f"{_AGREGADOS}/4711/periodos/2022/variaveis/1000617"
-        "?localidades=N6[N3[43]]&classificacao=3[60003]",
-        "ibge_4711_uso_ocasional.json",
-        None,
-    ),
 )
+
+ENCHENTE = FonteMapa(
+    "enchente",
+    "https://zenodo.org/records/14617475/files/cheias_rhguaiba_2024_db_v14.gpkg?download=1",
+    "cheias_rhguaiba_2024_db_v14.gpkg",
+    None,
+)
+
+
+def _do_estado(uf: str) -> tuple[FonteMapa, ...]:
+    codigo = UFS[uf]
+    localidades = f"N3[{codigo}]|N6[N3[{codigo}]]"
+    copia = setores_ipea(uf)
+    return (
+        FonteMapa(
+            "setores",
+            f"{_SETORES}/{uf}/{arquivo_setores(uf)}",
+            arquivo_setores(uf),
+            None,
+            CopiaMapa(f"{_GITHUB}/ipeaGIT/geobr/releases/download/v1.7.0/{copia}", copia),
+            uf=uf,
+        ),
+        FonteMapa(
+            "crescimento",
+            f"{_AGREGADOS}/4709/periodos/2022/variaveis/10605?localidades={localidades}",
+            arquivo_crescimento(uf),
+            None,
+            uf=uf,
+        ),
+        FonteMapa(
+            "ocasional",
+            f"{_AGREGADOS}/4711/periodos/2022/variaveis/1000617"
+            f"?localidades=N6[N3[{codigo}]]&classificacao=3[60003]",
+            arquivo_ocasional(uf),
+            None,
+            uf=uf,
+        ),
+    )
+
+
+def _osm(uf: str) -> FonteMapa:
+    arquivo = arquivo_osm(uf)
+    return FonteMapa("osm", f"{_GEOFABRIK}/{arquivo}", arquivo, 30)
+
+
+def fontes_para(ufs: Sequence[str]) -> tuple[FonteMapa, ...]:
+    """O que os estados precisam, sem repetir arquivo (o OSM do Sul serve RS e SC)."""
+    siglas = [uf.upper() for uf in ufs]
+    desconhecidas = [uf for uf in siglas if uf not in UFS]
+    if desconhecidas:
+        raise ValueError(f"estado desconhecido: {', '.join(desconhecidas)}")
+    fontes = [*NACIONAIS]
+    if "RS" in siglas:
+        fontes.append(ENCHENTE)
+    for uf in siglas:
+        fontes.extend(_do_estado(uf))
+    fontes.extend(_osm(uf) for uf in siglas)
+    return tuple(dict.fromkeys(fontes))
 
 
 class StatusDownloadMapa(StrEnum):
@@ -269,7 +322,7 @@ def baixar_fontes(
     cliente: httpx.Client,
     pasta: Path,
     agora: datetime,
-    fontes: Sequence[FonteMapa] = FONTES,
+    fontes: Sequence[FonteMapa],
     pausa_s: float = 5,
     dormir: Callable[[float], None] = time.sleep,
 ) -> ResultadoDownload:
