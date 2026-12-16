@@ -21,6 +21,7 @@ VARS = (
     "RADAR_LINK_RADAR",
     "RADAR_OCR_COMANDO",
     "RADAR_IA_TIMEOUT_S",
+    "RADAR_NOMINATIM_URL",
     "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
     "LANGSMITH_API_KEY",
@@ -43,6 +44,16 @@ def test_le_o_arquivo_env(tmp_path: Path) -> None:
     assert amb.intervalo_minimo_minutos == 60
     assert amb.api_token is None
     assert amb.api_porta == 8765
+
+
+def test_nominatim_publico_por_padrao_e_trocavel(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text(f"RADAR_DATABASE_URL={URL}\n", encoding="utf-8")
+    assert carregar_ambiente(env).nominatim_url == "https://nominatim.openstreetmap.org"
+    env.write_text(
+        f"RADAR_DATABASE_URL={URL}\nRADAR_NOMINATIM_URL=http://127.0.0.1:8080\n", encoding="utf-8"
+    )
+    assert carregar_ambiente(env).nominatim_url == "http://127.0.0.1:8080"
 
 
 def test_le_token_e_porta_da_api(tmp_path: Path) -> None:

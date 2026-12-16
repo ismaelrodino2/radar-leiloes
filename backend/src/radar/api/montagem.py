@@ -4,6 +4,7 @@ Dinheiro e percentual saem como texto com 2 casas ("18750.00"); a página só fo
 """
 
 from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal, cast
@@ -47,7 +48,6 @@ from radar.core.localizacao import (
     ROTULO_FAIXA,
     ROTULO_SINAL,
     SINAL_DA_FAIXA,
-    UFS_COM_MAPA,
     AvaliacaoLocalizacao,
     Faixa,
     ParametrosLocalizacao,
@@ -89,6 +89,8 @@ def montar_item(
     novidade: Novidade | None = None,
     fotos: Sequence[str] = (),
     novo_na_lista: bool = False,
+    *,
+    ufs_com_mapa: AbstractSet[str],
 ) -> ImovelSaida:
     resultado = item.resultado
     imovel = resultado.imovel
@@ -123,7 +125,7 @@ def montar_item(
         fotos=list(fotos),
         ponto=_ponto(localizacao),
         precisao_ponto=_precisao_ponto(localizacao),
-        motivo_sem_ponto=_motivo_sem_ponto(localizacao, imovel.uf),
+        motivo_sem_ponto=_motivo_sem_ponto(localizacao, imovel.uf, ufs_com_mapa),
         passou_na_etapa1=resultado.passou,
         texto_precisao=texto_precisao(localizacao) if localizacao else None,
         quase_passou=quase_passou(item),
@@ -147,7 +149,7 @@ def _precisao_ponto(
 
 
 def _motivo_sem_ponto(
-    localizacao: AvaliacaoLocalizacao | None, uf: str
+    localizacao: AvaliacaoLocalizacao | None, uf: str, ufs_com_mapa: AbstractSet[str]
 ) -> Literal["nao_achado", "nao_medido", "sem_mapa_do_estado"] | None:
     """Por que não há ponto. Estado sem mapa carregado nem foi procurado: não é "não achado".
 
@@ -155,7 +157,7 @@ def _motivo_sem_ponto(
     """
     if localizacao is not None and localizacao.ponto is not None:
         return None
-    if uf not in UFS_COM_MAPA:
+    if uf.upper() not in ufs_com_mapa:
         return "sem_mapa_do_estado"
     return "nao_medido" if localizacao is None else "nao_achado"
 
@@ -254,12 +256,15 @@ def montar_detalhe(
     novidade: Novidade | None = None,
     *,
     preferencias: Preferencias,
+    ufs_com_mapa: AbstractSet[str],
 ) -> DetalheImovelSaida:
     item = detalhe.avaliado
     imovel = item.resultado.imovel
     status = item.status_matricula
     return DetalheImovelSaida(
-        **montar_item(item, regras, novidade, detalhe.fotos).model_dump(),
+        **montar_item(
+            item, regras, novidade, detalhe.fotos, ufs_com_mapa=ufs_com_mapa
+        ).model_dump(),
         caixa=parcelas(item.resultado.caixa),
         historico=[_historico(h) for h in detalhe.historico],
         achados=_achados(detalhe.achados, regras),

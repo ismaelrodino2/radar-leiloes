@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
+from tests.mapas_exemplo import GeocoderDuble
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
@@ -27,6 +28,9 @@ _SEM_EFEITO_FORA = {
     "ANTHROPIC_API_KEY": "",
     "OPENAI_API_KEY": "",
     "LANGSMITH_API_KEY": "",
+    # Nenhum teste consulta o Nominatim de verdade: a CLI recebe o dublê (abaixo), e uma URL que
+    # escapasse dele não resolveria.
+    "RADAR_NOMINATIM_URL": "http://nominatim.invalid",
 }
 
 
@@ -34,6 +38,7 @@ _SEM_EFEITO_FORA = {
 def _sem_efeito_fora(monkeypatch: pytest.MonkeyPatch) -> None:
     for nome, valor in _SEM_EFEITO_FORA.items():
         monkeypatch.setenv(nome, valor)
+    monkeypatch.setattr("radar.cli.mapas.criar_geocodificador", lambda _ambiente: GeocoderDuble())
 
 
 @pytest.fixture(scope="session")
@@ -76,7 +81,7 @@ def fabrica(engine: Engine) -> sessionmaker[Session]:
             text(
                 "TRUNCATE documentos, visitas, historico_imoveis, imoveis, versoes_csv, coletas, "
                 "configuracao, envios, analises, medicoes_localizacao, lugares_evitados, "
-                "aberturas_radar RESTART IDENTITY CASCADE"
+                "geocodificacoes, aberturas_radar RESTART IDENTITY CASCADE"
             )
         )
     return criar_fabrica(engine)
@@ -91,7 +96,6 @@ TABELAS_MAPAS = (
     "enchente",
     "enchente_cobertura",
     "comercio",
-    "enderecos",
 )
 
 
@@ -99,5 +103,20 @@ TABELAS_MAPAS = (
 def mapas_vazios(engine: Engine) -> Engine:
     with engine.begin() as conexao:
         tabelas = ", ".join(f"mapas.{t}" for t in TABELAS_MAPAS)
-        conexao.execute(text(f"TRUNCATE {tabelas} RESTART IDENTITY"))
+        conexao.execute(text(f"TRUNCATE {tabelas}, geocodificacoes RESTART IDENTITY"))
     return engine
+
+
+@pytest.fixture
+def rs_com_mapa(fabrica: sessionmaker[Session]) -> Iterator[None]:
+    """O RS com mapa carregado (só o registro da fonte), para a API dizer "não achado"."""
+    from datetime import UTC, datetime
+
+    from radar.adapters.mapas.carga import registrar_fonte
+
+    with fabrica.begin() as s:
+        agora = datetime(2026, 12, 14, tzinfo=UTC)
+        registrar_fonte(s.connection(), "municipios", "RS", "x.json", 1, agora)
+    yield
+    with fabrica.begin() as s:
+        s.execute(text("DELETE FROM mapas.fontes"))

@@ -1,22 +1,17 @@
 import pytest
 
 from radar.core.geocodificacao import (
-    Candidato,
     EnderecoLido,
+    ResultadoGeocoder,
     chave_cidade,
     chave_logradouro,
-    distancia_m,
-    escolher_ponto,
     ler_endereco,
+    precisao_do_geocoder,
 )
 from radar.core.localizacao import Ponto, PrecisaoEndereco
 
-# 0,001 grau de latitude são cerca de 111 m.
 BASE = Ponto(-51.20, -30.03)
-
-
-def ao_norte(metros: float, de: Ponto = BASE) -> Ponto:
-    return Ponto(de.lon, de.lat + metros / 111_195)
+OUTRO = Ponto(-51.25, -30.10)
 
 
 def test_le_rua_numero_e_ignora_complementos() -> None:
@@ -80,64 +75,76 @@ def test_chave_cidade_qualquer_uf() -> None:
     assert chave_cidade("Xangri-lá") == "xangri la"
 
 
-def test_distancia_de_um_milesimo_de_grau() -> None:
-    assert 110 < distancia_m(Ponto(-51.2, -30.0), Ponto(-51.2, -30.001)) < 112
+def _resultado(
+    ponto: Ponto = BASE,
+    rua: bool = False,
+    numero_casa: str | None = None,
+    cidade: str = "Porto Alegre",
+    uf: str | None = "RS",
+    bairro: str = "",
+) -> ResultadoGeocoder:
+    return ResultadoGeocoder(
+        ponto, rua, numero_casa, (chave_cidade(cidade),), uf, (chave_cidade(bairro),)
+    )
 
 
-def test_numero_exato_no_bairro() -> None:
-    longe = Ponto(-51.1, -30.2)
-    c = [Candidato(117, "centro", BASE), Candidato(117, "outro bairro", longe)]
-    assert escolher_ponto(117, "Centro", c) == (PrecisaoEndereco.NUMERO, BASE)
+def _precisao(
+    resultados: list[ResultadoGeocoder], numero: int | None = 117, bairro: str = "Centro"
+) -> tuple[PrecisaoEndereco, Ponto | None]:
+    return precisao_do_geocoder(numero, "RS", "PORTO ALEGRE", bairro, resultados)
 
 
-def test_numero_exato_sem_bairro_que_bata_usa_a_cidade() -> None:
-    c = [Candidato(117, "centro", BASE), Candidato(119, "centro", ao_norte(20))]
-    assert escolher_ponto(117, "BAIRRO DESCONHECIDO", c) == (PrecisaoEndereco.NUMERO, BASE)
+def test_casa_com_o_numero_pedido_e_pelo_numero() -> None:
+    assert _precisao([_resultado(numero_casa="117")]) == (PrecisaoEndereco.NUMERO, BASE)
 
 
-def test_rua_repetida_longe_sem_bairro_nao_acha() -> None:
-    c = [
-        Candidato(10, "loteamento a", Ponto(-51.20, -30.03)),
-        Candidato(10, "loteamento b", Ponto(-51.25, -30.10)),
+def test_numero_dentro_de_uma_faixa_de_numeros() -> None:
+    assert _precisao([_resultado(numero_casa="115;117")]) == (PrecisaoEndereco.NUMERO, BASE)
+
+
+def test_rua_sem_o_numero_e_pela_rua() -> None:
+    assert _precisao([_resultado(rua=True)]) == (PrecisaoEndereco.RUA, BASE)
+
+
+def test_endereco_sem_numero_que_acha_a_rua() -> None:
+    assert _precisao([_resultado(rua=True)], numero=None) == (PrecisaoEndereco.RUA, BASE)
+
+
+def test_predio_com_outro_numero_nao_e_achado() -> None:
+    assert _precisao([_resultado(numero_casa="300")]) == (PrecisaoEndereco.NAO_ACHADO, None)
+
+
+def test_bairro_ou_cidade_sozinhos_nao_sao_achados() -> None:
+    assert _precisao([_resultado()]) == (PrecisaoEndereco.NAO_ACHADO, None)
+
+
+def test_outro_estado_nunca_vale() -> None:
+    resultados = [_resultado(numero_casa="117", uf="SC")]
+    assert _precisao(resultados) == (PrecisaoEndereco.NAO_ACHADO, None)
+
+
+def test_outra_cidade_nunca_vale() -> None:
+    resultados = [_resultado(numero_casa="117", cidade="Canoas")]
+    assert _precisao(resultados) == (PrecisaoEndereco.NAO_ACHADO, None)
+
+
+def test_pula_o_resultado_de_outra_cidade() -> None:
+    resultados = [_resultado(OUTRO, numero_casa="117", cidade="Canoas"), _resultado(rua=True)]
+    assert _precisao(resultados) == (PrecisaoEndereco.RUA, BASE)
+
+
+def test_numero_ganha_da_rua() -> None:
+    resultados = [_resultado(OUTRO, rua=True), _resultado(numero_casa="117")]
+    assert _precisao(resultados) == (PrecisaoEndereco.NUMERO, BASE)
+
+
+def test_rua_no_bairro_do_imovel_ganha() -> None:
+    resultados = [
+        _resultado(OUTRO, rua=True, bairro="Sarandi"),
+        _resultado(rua=True, bairro="Centro"),
     ]
-    assert escolher_ponto(10, "bairro que nao existe", c) == (PrecisaoEndereco.NAO_ACHADO, None)
+    assert _precisao(resultados) == (PrecisaoEndereco.RUA, BASE)
 
 
-def test_numero_vizinho_da_mesma_paridade() -> None:
-    c = [Candidato(220, "centro", BASE), Candidato(121, "centro", ao_norte(50))]
-    assert escolher_ponto(120, "centro", c) == (PrecisaoEndereco.NUMERO_VIZINHO, BASE)
-
-
-def test_numero_vizinho_a_mais_de_cem_nao_vale() -> None:
-    c = [Candidato(223, "centro", BASE)]
-    precisao, ponto = escolher_ponto(121, "centro", c)
-    assert precisao is PrecisaoEndereco.RUA
-    assert ponto == BASE
-
-
-def test_numero_vizinho_empate_fica_com_o_menor() -> None:
-    c = [Candidato(110, "centro", ao_norte(100)), Candidato(130, "centro", BASE)]
-    assert escolher_ponto(120, "centro", c) == (PrecisaoEndereco.NUMERO_VIZINHO, ao_norte(100))
-
-
-def test_sem_numero_rua_curta_usa_o_ponto_medio() -> None:
-    c = [Candidato(10, "centro", BASE), Candidato(20, "centro", ao_norte(200))]
-    precisao, ponto = escolher_ponto(None, "centro", c)
-    assert precisao is PrecisaoEndereco.RUA
-    assert ponto is not None
-    assert distancia_m(ponto, ao_norte(100)) < 1
-
-
-def test_rua_comprida_nao_acha() -> None:
-    c = [Candidato(10, "centro", BASE), Candidato(2000, "centro", ao_norte(700))]
-    assert escolher_ponto(None, "centro", c) == (PrecisaoEndereco.NAO_ACHADO, None)
-
-
-def test_numero_sem_exato_nem_vizinho_cai_para_rua() -> None:
-    c = [Candidato(1000, "centro", BASE), Candidato(1002, "centro", ao_norte(10))]
-    precisao, _ = escolher_ponto(15, "centro", c)
-    assert precisao is PrecisaoEndereco.RUA
-
-
-def test_sem_candidatos() -> None:
-    assert escolher_ponto(10, "centro", []) == (PrecisaoEndereco.NAO_ACHADO, None)
+def test_sem_resultados() -> None:
+    assert _precisao([]) == (PrecisaoEndereco.NAO_ACHADO, None)

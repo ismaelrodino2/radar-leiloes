@@ -52,7 +52,13 @@ from radar.cli.formato import (
     formatar_percentual,
     formatar_reais,
 )
-from radar.cli.mapas import localizar_comando, mapas_app, texto_resumo_localizacao
+from radar.cli.mapas import (
+    LIMITE_CONSULTAS_COLETA,
+    localizar_com_geocodificador,
+    localizar_comando,
+    mapas_app,
+    texto_resumo_localizacao,
+)
 from radar.core.achados import Informativo
 from radar.core.achados_ia import (
     data_certidao_conferida,
@@ -104,7 +110,6 @@ from radar.servicos.coleta import (
 )
 from radar.servicos.documentos import ResumoDocumentos, baixar_matriculas_pendentes
 from radar.servicos.email import criar_notificador, enviar_resumo_diario
-from radar.servicos.localizacao import localizar
 from radar.servicos.verificacao import reprocessar_visitas
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[3]
@@ -492,9 +497,14 @@ def ciclo(
 def _localizar_depois_da_coleta(
     fabrica: sessionmaker[Session], agora: datetime, console: Console
 ) -> None:
-    """Consulta local nos mapas: roda também com --arquivo. Erro aqui não derruba a coleta."""
+    """Ponto pelo Nominatim (até `LIMITE_CONSULTAS_COLETA` endereços novos) e medição nos mapas.
+
+    Roda também com --arquivo. Erro aqui não derruba a coleta.
+    """
     try:
-        resumo = localizar(fabrica, agora)
+        resumo = localizar_com_geocodificador(
+            fabrica, agora, carregar_ambiente(), limite_consultas=LIMITE_CONSULTAS_COLETA
+        )
     except SQLAlchemyError:
         console.print(f"Localização: não medi ({MENSAGEM_BANCO})")
         return

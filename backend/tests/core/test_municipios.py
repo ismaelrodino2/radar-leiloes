@@ -43,3 +43,10 @@ def test_ufs() -> None:
 def test_por_nome_com_apostrofo_seguido_de_espaco() -> None:
     achado = MUNICIPIOS_EXEMPLO.por_nome("RS", "SANT' ANA DO EXEMPLO")
     assert achado is not None and achado.codigo == "4399002"
+
+
+def test_todo_estado_tem_nome() -> None:
+    from radar.core.municipios import NOMES_UF, UFS
+
+    assert set(NOMES_UF) == set(UFS)
+    assert NOMES_UF["SP"] == "São Paulo"

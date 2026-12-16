@@ -1,10 +1,8 @@
-"""Acha o ponto de um endereço da Caixa entre os endereços do CNEFE (spec da localização, 6.3).
+"""Lê o endereço da Caixa e decide a precisão do ponto que o geocodificador devolveu.
 
-Tudo aqui é puro: a lista de candidatos vem do banco, e a distância é calculada com a fórmula de
-haversine, sem biblioteca de geometria.
+Tudo aqui é puro: a consulta ao Nominatim fica no adapter (spec `2026-12-16-mapas-por-estado`).
 """
 
-import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -12,10 +10,6 @@ from types import MappingProxyType
 
 from radar.core.localizacao import Ponto, PrecisaoEndereco
 from radar.core.texto import normalizar_texto
-
-RAIO_MAXIMO_M = 300
-DIFERENCA_VIZINHO = 100
-_RAIO_TERRA_M = 6_371_000
 
 _TIPOS: Mapping[str, str] = MappingProxyType(
     {
@@ -104,67 +98,46 @@ def ler_endereco(texto: str) -> EnderecoLido | None:
 
 
 @dataclass(frozen=True)
-class Candidato:
-    numero: int | None
-    localidade: str
+class ResultadoGeocoder:
+    """Um resultado do geocodificador (Nominatim), já lido do JSON pelo adapter."""
+
     ponto: Ponto
+    # O resultado é a rua (no OSM, `category` = `highway`), não um prédio nem um bairro.
+    rua: bool
+    # O `house_number` do resultado, como veio (pode ser "115;117" ou "10-20").
+    numero_casa: str | None
+    # As chaves (`chave_cidade`) de cidade, vila e município do endereço do resultado.
+    cidades: tuple[str, ...]
+    # Sigla da UF (de `ISO3166-2-lvl4`, "BR-RS"); `None` se não veio.
+    uf: str | None
+    # As chaves dos nomes de bairro do resultado.
+    bairros: tuple[str, ...] = ()
 
 
-def distancia_m(a: Ponto, b: Ponto) -> float:
-    """Distância em linha reta (haversine), em metros."""
-    lat1, lat2 = math.radians(a.lat), math.radians(b.lat)
-    dlat = lat2 - lat1
-    dlon = math.radians(b.lon - a.lon)
-    h = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
-    return 2 * _RAIO_TERRA_M * math.asin(math.sqrt(h))
+def _tem_numero(numero: int | None, numero_casa: str | None) -> bool:
+    if numero is None or not numero_casa:
+        return False
+    return numero in {int(n) for n in re.findall(r"\d+", numero_casa)}
 
 
-def _ponto_medio(candidatos: Sequence[Candidato]) -> Ponto | None:
-    """Média dos pontos, se todos cabem num raio de 300 m dela; senão, `None`."""
-    medio = Ponto(
-        sum(c.ponto.lon for c in candidatos) / len(candidatos),
-        sum(c.ponto.lat for c in candidatos) / len(candidatos),
-    )
-    if any(distancia_m(medio, c.ponto) > RAIO_MAXIMO_M for c in candidatos):
-        return None
-    return medio
-
-
-def _resultado(
-    precisao: PrecisaoEndereco, candidatos: Sequence[Candidato]
+def precisao_do_geocoder(
+    numero: int | None,
+    uf: str,
+    cidade: str,
+    bairro: str,
+    resultados: Sequence[ResultadoGeocoder],
 ) -> tuple[PrecisaoEndereco, Ponto | None]:
-    ponto = _ponto_medio(candidatos)
-    if ponto is None:
-        return PrecisaoEndereco.NAO_ACHADO, None
-    return precisao, ponto
+    """Pelo número, pela rua ou não achado, entre os resultados da mesma UF e da mesma cidade.
 
-
-def escolher_ponto(
-    numero: int | None, bairro: str, candidatos: Sequence[Candidato]
-) -> tuple[PrecisaoEndereco, Ponto | None]:
-    """Número exato, número vizinho (mesma paridade, até 100) ou a rua inteira.
-
-    Busca entre os endereços do bairro do CSV; se nenhum é do bairro, na cidade inteira. Os
-    pontos usados precisam caber em 300 m, senão o endereço fica "não achado": uma rua com o
-    mesmo nome em dois lugares da cidade nunca vira um ponto no lugar errado.
+    O número pedido no `house_number` é "pelo número"; uma rua é "pela rua" (a do bairro do
+    imóvel primeiro); prédio com outro número, bairro ou cidade não valem. Nunca se inventa ponto.
     """
-    no_bairro = [c for c in candidatos if c.localidade == chave_cidade(bairro)]
-    grupo = no_bairro or list(candidatos)
-    if not grupo:
+    validos = [r for r in resultados if r.uf == uf.upper() and chave_cidade(cidade) in r.cidades]
+    casa = next((r for r in validos if _tem_numero(numero, r.numero_casa)), None)
+    if casa is not None:
+        return PrecisaoEndereco.NUMERO, casa.ponto
+    ruas = [r for r in validos if r.rua]
+    if not ruas:
         return PrecisaoEndereco.NAO_ACHADO, None
-    if numero is not None:
-        exatos = [c for c in grupo if c.numero == numero]
-        if exatos:
-            return _resultado(PrecisaoEndereco.NUMERO, exatos)
-        vizinhos = [
-            c
-            for c in grupo
-            if c.numero is not None
-            and c.numero % 2 == numero % 2
-            and abs(c.numero - numero) <= DIFERENCA_VIZINHO
-        ]
-        if vizinhos:
-            perto = min(vizinhos, key=lambda c: (abs((c.numero or 0) - numero), c.numero))
-            escolhidos = [c for c in vizinhos if c.numero == perto.numero]
-            return _resultado(PrecisaoEndereco.NUMERO_VIZINHO, escolhidos)
-    return _resultado(PrecisaoEndereco.RUA, grupo)
+    no_bairro = next((r for r in ruas if chave_cidade(bairro) in r.bairros), ruas[0])
+    return PrecisaoEndereco.RUA, no_bairro.ponto

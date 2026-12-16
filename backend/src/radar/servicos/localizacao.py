@@ -1,28 +1,97 @@
-"""Mede a localização de um endereço: acha o ponto no CNEFE e mede os sinais em volta."""
+"""Mede a localização de um endereço: acha o ponto no geocodificador e mede os sinais em volta.
+
+O ponto vem do Nominatim (spec `2026-12-16-mapas-por-estado-design.md`), com cache no banco:
+cada endereço é consultado uma vez. Só um processo consulta por vez (advisory lock do Postgres),
+para nunca passar de 1 consulta por segundo no serviço público.
+"""
 
 import hashlib
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Protocol
 
-from sqlalchemy import Connection
+from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from radar.adapters.banco.repositorio import gravar_medicao, imoveis_ativos, medicoes_gravadas
-from radar.adapters.mapas.consultas import (
-    candidatos,
-    enderecos_da_reserva,
-    fontes_carregadas,
-    medir,
-    municipio_por_nome,
-    versao_mapas,
+from radar.adapters.banco.repositorio import (
+    geocodificacao_guardada,
+    gravar_medicao,
+    guardar_geocodificacao,
+    imoveis_ativos,
+    medicoes_gravadas,
 )
-from radar.core.geocodificacao import chave_cidade, chave_logradouro, escolher_ponto, ler_endereco
+from radar.adapters.mapas.consultas import medir, municipio_por_nome, ufs_com_mapa, versao_mapas
+from radar.adapters.nominatim import GeocoderFalhou
+from radar.core.geocodificacao import (
+    EnderecoLido,
+    ResultadoGeocoder,
+    chave_cidade,
+    chave_logradouro,
+    ler_endereco,
+    precisao_do_geocoder,
+)
 from radar.core.imovel import Imovel
 from radar.core.localizacao import Medicao, Ponto, PrecisaoEndereco
 
 NAO_ACHADO = Medicao(PrecisaoEndereco.NAO_ACHADO, None, None)
+# Número do advisory lock de quem consulta o geocodificador (um processo por vez).
+TRAVA_GEOCODIFICADOR = 7_324_001
+OUTRO_PROCESSO = "outro processo está consultando o Nominatim; o resto fica para a próxima rodada"
+
+
+class Geocodificador(Protocol):
+    def buscar(
+        self, numero: int | None, logradouro: str, cidade: str, uf: str
+    ) -> list[ResultadoGeocoder]: ...
+
+
+class LimiteDeConsultas(GeocoderFalhou):
+    """A rodada chegou ao número máximo de consultas; o resto fica para a próxima."""
+
+
+class _ComLimite:
+    def __init__(self, geocodificador: Geocodificador, limite: int) -> None:
+        self.geocodificador, self.limite, self.feitas = geocodificador, limite, 0
+
+    def buscar(
+        self, numero: int | None, logradouro: str, cidade: str, uf: str
+    ) -> list[ResultadoGeocoder]:
+        if self.feitas >= self.limite:
+            raise LimiteDeConsultas(
+                f"chegou ao limite de {self.limite} consultas ao Nominatim nesta rodada"
+            )
+        self.feitas += 1
+        return self.geocodificador.buscar(numero, logradouro, cidade, uf)
+
+
+def chave_geocodificacao(uf: str, cidade: str, lido: EnderecoLido) -> str:
+    """O endereço como o geocodificador o recebe: UF, cidade, rua e número."""
+    partes = [uf.upper(), chave_cidade(cidade), lido.logradouro, str(lido.numero or "")]
+    return hashlib.sha256("|".join(partes).encode("utf-8")).hexdigest()
+
+
+def _geocodificar(
+    conexao: Connection,
+    uf: str,
+    cidade: str,
+    bairro: str,
+    lido: EnderecoLido,
+    geocodificador: Geocodificador | None,
+    agora: datetime | None,
+) -> tuple[PrecisaoEndereco, Ponto | None] | None:
+    """Do cache, ou do geocodificador (e guarda); `None` se não há como saber agora."""
+    chave = chave_geocodificacao(uf, cidade, lido)
+    guardada = geocodificacao_guardada(conexao, chave)
+    if guardada is not None:
+        return guardada
+    if geocodificador is None or agora is None:
+        return None
+    resultados = geocodificador.buscar(lido.numero, lido.logradouro, cidade, uf)
+    precisao, ponto = precisao_do_geocoder(lido.numero, uf, cidade, bairro, resultados)
+    guardar_geocodificacao(conexao, chave, precisao, ponto, agora)
+    return precisao, ponto
 
 
 def medir_endereco(
@@ -32,32 +101,37 @@ def medir_endereco(
     bairro: str,
     endereco: str,
     ponto: Ponto | None = None,
-) -> Medicao:
-    """Com `ponto` dado, o endereço não é procurado (vale como achado pelo número)."""
+    geocodificador: Geocodificador | None = None,
+    agora: datetime | None = None,
+) -> Medicao | None:
+    """Mede o endereço; `None` quando ele não está no cache e não há geocodificador.
+
+    Com `ponto` dado, o endereço não é procurado (vale como achado pelo número). Cidade fora dos
+    mapas carregados (inclusive de estado sem mapa) não é consultada: fica não achada.
+    `GeocoderFalhou` sobe para quem chamou, sem nada guardado.
+    """
     municipio = municipio_por_nome(conexao, uf, cidade)
     if ponto is not None:
-        return Medicao(PrecisaoEndereco.NUMERO, ponto, medir(conexao, ponto, municipio or ""))
+        return Medicao(PrecisaoEndereco.NUMERO, ponto, medir(conexao, ponto, municipio or "", uf))
     lido = ler_endereco(endereco)
     if municipio is None or lido is None:
         return NAO_ACHADO
-    precisao, achado = escolher_ponto(
-        lido.numero, bairro, candidatos(conexao, municipio, lido.logradouro)
-    )
+    achado = _geocodificar(conexao, uf, cidade, bairro, lido, geocodificador, agora)
     if achado is None:
+        return None
+    precisao, ponto_achado = achado
+    if ponto_achado is None:
         return NAO_ACHADO
-    return Medicao(
-        precisao, achado, medir(conexao, achado, municipio), enderecos_da_reserva(conexao)
-    )
+    return Medicao(precisao, ponto_achado, medir(conexao, ponto_achado, municipio, uf))
 
 
-# Sem estas, não há como achar o endereço nem a cidade: nada é medido.
-FONTES_NECESSARIAS = ("enderecos", "municipios")
 LOTE = 100
 
 
 def hash_endereco(imovel: Imovel) -> str:
     chave = "|".join(
         [
+            imovel.uf.upper(),
             chave_cidade(imovel.cidade),
             chave_cidade(imovel.bairro),
             chave_logradouro(imovel.endereco),
@@ -72,18 +146,30 @@ class ResumoLocalizacao:
     ja_medidos: int
     por_precisao: Mapping[PrecisaoEndereco, int] = field(default_factory=dict)
     faltam_fontes: tuple[str, ...] = ()
+    # Endereços que ficaram sem medição porque o geocodificador não pôde responder agora.
+    pendentes: int = 0
+    aviso: str | None = None
 
 
 def localizar(
-    fabrica: sessionmaker[Session], agora: datetime, todos: bool = False
+    fabrica: sessionmaker[Session],
+    agora: datetime,
+    todos: bool = False,
+    geocodificador: Geocodificador | None = None,
+    limite_consultas: int | None = None,
 ) -> ResumoLocalizacao:
-    """Mede os imóveis ativos cujo endereço ou versão dos mapas mudou (todos, com `todos`)."""
+    """Mede os imóveis ativos cujo endereço ou versão dos mapas mudou (todos, com `todos`).
+
+    Com `limite_consultas`, a rodada consulta no máximo tantos endereços novos no geocodificador
+    (o ciclo diário não fica horas esperando); o resto fica pendente para a próxima.
+    """
+    if geocodificador is not None and limite_consultas is not None:
+        geocodificador = _ComLimite(geocodificador, limite_consultas)
     with fabrica() as sessao:
         conexao = sessao.connection()
-        faltam = tuple(f for f in FONTES_NECESSARIAS if f not in fontes_carregadas(conexao))
         versao = versao_mapas(conexao)
-        if faltam or versao is None:
-            return ResumoLocalizacao(0, 0, faltam_fontes=faltam or FONTES_NECESSARIAS)
+        if not ufs_com_mapa(conexao) or versao is None:
+            return ResumoLocalizacao(0, 0, faltam_fontes=("municipios",))
         imoveis = imoveis_ativos(sessao)
         gravadas = medicoes_gravadas(sessao)
     pendentes = [
@@ -93,13 +179,35 @@ def localizar(
         if todos or gravadas.get(imovel.numero) != (hash_, versao)
     ]
     contagem: Counter[PrecisaoEndereco] = Counter()
-    for inicio in range(0, len(pendentes), LOTE):
-        with fabrica.begin() as sessao:
-            conexao = sessao.connection()
-            for imovel, hash_ in pendentes[inicio : inicio + LOTE]:
-                medicao = medir_endereco(
-                    conexao, imovel.uf, imovel.cidade, imovel.bairro, imovel.endereco
-                )
-                gravar_medicao(sessao, imovel.numero, medicao, hash_, versao, agora)
-                contagem[medicao.precisao] += 1
-    return ResumoLocalizacao(len(pendentes), len(imoveis) - len(pendentes), dict(contagem))
+    sem_resposta = 0
+    aviso: str | None = None
+    # A trava fica presa enquanto esta transação estiver aberta.
+    with fabrica() as trava:
+        livre = trava.execute(
+            text("SELECT pg_try_advisory_xact_lock(:id)"), {"id": TRAVA_GEOCODIFICADOR}
+        ).scalar()
+        if not livre and geocodificador is not None:
+            geocodificador, aviso = None, OUTRO_PROCESSO
+        for inicio in range(0, len(pendentes), LOTE):
+            with fabrica.begin() as sessao:
+                conexao = sessao.connection()
+                for imovel, hash_ in pendentes[inicio : inicio + LOTE]:
+                    argumentos = (imovel.uf, imovel.cidade, imovel.bairro, imovel.endereco, None)
+                    try:
+                        medicao = medir_endereco(conexao, *argumentos, geocodificador, agora)
+                    except GeocoderFalhou as erro:
+                        # Para de consultar nesta rodada: não insiste com o serviço.
+                        geocodificador, aviso = None, str(erro)
+                        medicao = medir_endereco(conexao, *argumentos)
+                    if medicao is None:
+                        sem_resposta += 1
+                        continue
+                    gravar_medicao(sessao, imovel.numero, medicao, hash_, versao, agora)
+                    contagem[medicao.precisao] += 1
+    return ResumoLocalizacao(
+        len(pendentes) - sem_resposta,
+        len(imoveis) - len(pendentes),
+        dict(contagem),
+        pendentes=sem_resposta,
+        aviso=aviso,
+    )

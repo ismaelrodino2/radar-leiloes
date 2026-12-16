@@ -4,16 +4,17 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
+import pytest
 
 from radar.adapters.download_caixa import USER_AGENT
 from radar.adapters.mapas.download import (
-    FONTES,
     CopiaMapa,
     FonteMapa,
     StatusDownloadMapa,
     baixar_fontes,
     criar_cliente_mapas,
     falhou,
+    fontes_para,
 )
 
 AGORA = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
@@ -103,11 +104,50 @@ def test_conexao_que_cai_no_meio_nao_deixa_lixo(tmp_path: Path) -> None:
     assert sorted(p.name for p in tmp_path.iterdir()) == ["sul.osm.pbf"]
 
 
+QUATRO = fontes_para(["RS", "SP", "MG", "SC"])
+
+
 def test_fontes_tem_nomes_e_arquivos_unicos() -> None:
-    assert len({f.nome for f in FONTES}) == len(FONTES)
-    assert len({f.arquivo for f in FONTES}) == len(FONTES)
-    assert all(f.url.startswith("https://") for f in FONTES)
-    assert not any("caixa.gov.br" in f.url for f in FONTES)
+    sem_osm = [f for f in QUATRO if f.nome != "osm"]
+    assert len({(f.nome, f.uf) for f in sem_osm}) == len(sem_osm)
+    assert len({f.arquivo for f in QUATRO}) == len(QUATRO)
+    assert all(f.url.startswith("https://") for f in QUATRO)
+    assert not any("caixa.gov.br" in f.url for f in QUATRO)
+
+
+def test_sem_cnefe_os_enderecos_vem_do_geocodificador() -> None:
+    assert not any("CNEFE" in f.url or f.nome == "cnefe" for f in QUATRO)
+
+
+def test_cada_estado_tem_setores_e_dados_da_cidade() -> None:
+    por_estado = {(f.nome, f.uf): f for f in QUATRO if f.uf}
+    assert set(por_estado) == {
+        (nome, uf)
+        for uf in ("RS", "SP", "MG", "SC")
+        for nome in ("setores", "crescimento", "ocasional")
+    }
+    sp = por_estado[("setores", "SP")]
+    assert sp.arquivo == "SP_setores_CD2022.gpkg"
+    assert sp.url.endswith("/gpkg/UF/SP/SP_setores_CD2022.gpkg")
+    assert sp.reserva is not None and sp.reserva.arquivo == "35census_tract_2022.gpkg"
+    crescimento = por_estado[("crescimento", "MG")]
+    assert crescimento.arquivo == "ibge_4709_crescimento_MG.json"
+    assert "localidades=N3[31]|N6[N3[31]]" in crescimento.url
+    assert "N6[N3[42]]" in por_estado[("ocasional", "SC")].url
+
+
+def test_osm_por_regiao_sem_repetir_e_enchente_so_com_o_rs() -> None:
+    osm = [f.arquivo for f in QUATRO if f.nome == "osm"]
+    assert osm == ["sul-latest.osm.pbf", "sudeste-latest.osm.pbf"]
+    assert any(f.nome == "enchente" for f in QUATRO)
+    sem_rs = fontes_para(["SP"])
+    assert [f.arquivo for f in sem_rs if f.nome == "osm"] == ["sudeste-latest.osm.pbf"]
+    assert not any(f.nome == "enchente" for f in sem_rs)
+
+
+def test_estado_desconhecido_e_erro() -> None:
+    with pytest.raises(ValueError, match="XX"):
+        fontes_para(["XX"])
 
 
 COPIA = CopiaMapa("https://copia.test/cnefe.parquet", "cnefe_ipea.parquet")
@@ -255,9 +295,8 @@ def test_copia_que_tambem_falha_e_erro(tmp_path: Path) -> None:
 
 
 def test_fontes_do_ibge_tem_copia_ou_dizem_o_que_acontece_sem_ela() -> None:
-    do_ibge = [f for f in FONTES if "ftp.ibge.gov.br" in f.url]
+    do_ibge = [f for f in QUATRO if "ftp.ibge.gov.br" in f.url]
     assert {f.nome for f in do_ibge} == {
-        "cnefe",
         "renda_setores",
         "renda_municipios",
         "dicionario_renda",

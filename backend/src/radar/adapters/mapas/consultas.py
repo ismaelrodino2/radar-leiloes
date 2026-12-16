@@ -1,7 +1,8 @@
 """Consultas espaciais no schema `mapas`: acha o município e a rua e mede os sinais de um ponto.
 
-Sinal cuja fonte não foi carregada volta como `None` ("não verificado"), nunca como zero: sem o
-OSM carregado, zero comércio seria uma mentira.
+Sinal cuja fonte não foi carregada para o estado do ponto volta como `None` ("não verificado"),
+nunca como zero: sem o OSM carregado, zero comércio seria uma mentira. As consultas espaciais não
+filtram por estado: o comércio e a favela do outro lado da divisa também estão a pé.
 """
 
 from decimal import ROUND_HALF_UP, Decimal
@@ -9,8 +10,7 @@ from typing import Any
 
 from sqlalchemy import Connection, text
 
-from radar.adapters.mapas.carga import PREFIXO_IPEA
-from radar.core.geocodificacao import Candidato, chave_cidade
+from radar.core.geocodificacao import chave_cidade
 from radar.core.localizacao import Ponto, SinaisCidade, SinaisLocalizacao
 from radar.core.municipios import UFS
 
@@ -18,18 +18,23 @@ DISTANCIA_COMERCIO_M = 1000
 _PONTO = "ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)"
 _MILESIMO = Decimal("0.001")
 _CENTESIMO = Decimal("0.01")
+_SIGLA_POR_CODIGO = {codigo: sigla for sigla, codigo in UFS.items()}
 
 
-def fontes_carregadas(conexao: Connection) -> set[str]:
-    return set(conexao.execute(text("SELECT nome FROM mapas.fontes")).scalars())
+def fontes_carregadas(conexao: Connection, uf: str) -> set[str]:
+    """As fontes carregadas para o estado."""
+    return set(
+        conexao.execute(
+            text("SELECT nome FROM mapas.fontes WHERE uf = :uf"), {"uf": uf.upper()}
+        ).scalars()
+    )
 
 
-def enderecos_da_reserva(conexao: Connection) -> bool:
-    """Os endereços carregados vieram da cópia do IPEA (precisão reduzida)?"""
-    arquivo = conexao.execute(
-        text("SELECT arquivo FROM mapas.fontes WHERE nome = 'enderecos'")
-    ).scalar()
-    return arquivo is not None and str(arquivo).startswith(PREFIXO_IPEA)
+def ufs_com_mapa(conexao: Connection) -> frozenset[str]:
+    """Os estados com os municípios carregados: sem eles, nada do estado é medido."""
+    return frozenset(
+        conexao.execute(text("SELECT uf FROM mapas.fontes WHERE nome = 'municipios'")).scalars()
+    )
 
 
 def versao_mapas(conexao: Connection) -> str | None:
@@ -50,19 +55,6 @@ def municipio_por_nome(conexao: Connection, uf: str, cidade: str) -> str | None:
         ),
         {"chave": chave_cidade(cidade), "prefixo": prefixo},
     ).scalar()
-
-
-def candidatos(conexao: Connection, municipio: str, logradouro: str) -> list[Candidato]:
-    linhas = conexao.execute(
-        text(
-            "SELECT numero, localidade, lon, lat FROM mapas.enderecos "
-            "WHERE municipio = :municipio AND logradouro = :logradouro"
-        ),
-        {"municipio": municipio, "logradouro": logradouro},
-    )
-    return [
-        Candidato(numero, localidade, Ponto(lon, lat)) for numero, localidade, lon, lat in linhas
-    ]
 
 
 def _razao(parte: Any, todo: Any) -> Decimal | None:
@@ -115,10 +107,13 @@ def _enchente(conexao: Connection, parametros: dict[str, float]) -> bool | None:
     )
 
 
-def _cidade(conexao: Connection, municipio: str) -> SinaisCidade | None:
+def _cidade(conexao: Connection, municipio: str, uf: str) -> SinaisCidade | None:
+    """A cidade comparada com as réguas do próprio estado."""
     referencias: dict[str, Any] = {
         chave: valor
-        for chave, valor in conexao.execute(text("SELECT chave, valor FROM mapas.referencias"))
+        for chave, valor in conexao.execute(
+            text("SELECT chave, valor FROM mapas.referencias WHERE uf = :uf"), {"uf": uf}
+        )
     }
     linha = conexao.execute(
         text(
@@ -130,8 +125,10 @@ def _cidade(conexao: Connection, municipio: str) -> SinaisCidade | None:
     if linha is None:
         return None
     crescimento, ocasional, renda = linha
-    uf = referencias.get("crescimento_uf_pct")
-    acima = None if crescimento is None or uf is None else Decimal(crescimento) - Decimal(uf)
+    taxa_uf = referencias.get("crescimento_uf_pct")
+    acima = (
+        None if crescimento is None or taxa_uf is None else Decimal(crescimento) - Decimal(taxa_uf)
+    )
     return SinaisCidade(
         None if acima is None else acima.quantize(_CENTESIMO, ROUND_HALF_UP),
         ocasional,
@@ -139,9 +136,15 @@ def _cidade(conexao: Connection, municipio: str) -> SinaisCidade | None:
     )
 
 
-def medir(conexao: Connection, ponto: Ponto, municipio: str) -> SinaisLocalizacao:
-    """Os seis sinais da spec 6.4 no ponto, com as fontes que estiverem carregadas."""
-    fontes = fontes_carregadas(conexao)
+def medir(
+    conexao: Connection, ponto: Ponto, municipio: str, uf: str | None = None
+) -> SinaisLocalizacao:
+    """Os seis sinais da spec 6.4 no ponto, com as fontes carregadas do estado.
+
+    Sem `uf`, o estado vem do código do município (os dois primeiros dígitos).
+    """
+    uf = (uf or _SIGLA_POR_CODIGO.get(municipio[:2], "")).upper()
+    fontes = fontes_carregadas(conexao, uf)
     parametros = {"lon": ponto.lon, "lat": ponto.lat}
     setor = conexao.execute(
         text(
@@ -160,5 +163,5 @@ def medir(conexao: Connection, ponto: Ponto, municipio: str) -> SinaisLocalizaca
         distancia_vila_m=_vila(conexao, parametros) if "favelas" in fontes else None,
         enchente=_enchente(conexao, parametros) if "enchente" in fontes else None,
         urbano=setor[0] if tem_setores and setor else None,
-        cidade=_cidade(conexao, municipio) if "municipios" in fontes else None,
+        cidade=_cidade(conexao, municipio, uf) if "municipios" in fontes else None,
     )

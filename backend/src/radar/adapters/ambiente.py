@@ -37,6 +37,9 @@ class Ambiente(BaseSettings):
         'docker run --rm -v "{pasta}:/mapas" -w /mapas ghcr.io/osgeo/gdal:ubuntu-small-3.13.4 '
         "ogr2ogr"
     )
+    # Geocodificador que acha o ponto do imóvel (`radar localizar`). O público aceita no máximo 1
+    # consulta por segundo; troque pela URL de um Nominatim próprio quando houver.
+    nominatim_url: str = "https://nominatim.openstreetmap.org"
     # IA: "provedor:modelo". Só o Ollama local recebe o texto completo da matrícula.
     modelo_ia: str = "ollama:qwen3:8b"
     # Com false, configurar um modelo de outro provedor é erro; ligado, o texto sai anonimizado.

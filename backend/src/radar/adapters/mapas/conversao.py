@@ -11,23 +11,52 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from radar.adapters.mapas.download import arquivo_osm, arquivo_setores
+from radar.adapters.mapas.download import setores_ipea as setores_ipea_de
 from radar.adapters.ocr import OcrFalhou, dividir_comando
 
 COMANDO_GDAL_PADRAO = (
     'docker run --rm -v "{pasta}:/mapas" -w /mapas ghcr.io/osgeo/gdal:ubuntu-small-3.13.4 ogr2ogr'
 )
-# Retângulo em volta do RS (lon mín., lat mín., lon máx., lat máx.). Pega um pouco de SC e do
-# Uruguai, o que não atrapalha: comércio do outro lado da divisa também está a pé.
-RECORTE_RS = (-57.7, -33.8, -49.6, -27.0)
 OSMCONF = Path(__file__).with_name("osmconf_radar.ini")
 TIMEOUT_S = 3 * 60 * 60
 
-_RECORTE = ("-spat", *(str(v) for v in RECORTE_RS))
+# Retângulo em volta de cada estado (lon mín., lat mín., lon máx., lat máx.), com folga. Pega um
+# pouco dos vizinhos, o que não atrapalha: a carga só guarda o que cai nos setores do estado.
+# Ilhas oceânicas distantes (Trindade, Noronha) ficam de fora.
+RECORTES: dict[str, tuple[float, float, float, float]] = {
+    "AC": (-74.1, -11.3, -66.5, -7.0),
+    "AL": (-38.4, -10.7, -35.0, -8.7),
+    "AM": (-74.0, -10.0, -56.0, 2.4),
+    "AP": (-55.0, -1.4, -49.7, 4.6),
+    "BA": (-46.8, -18.5, -37.2, -8.4),
+    "CE": (-41.6, -8.0, -37.1, -2.6),
+    "DF": (-48.4, -16.2, -47.2, -15.4),
+    "ES": (-41.9, -21.4, -39.5, -17.8),
+    "GO": (-53.4, -19.6, -45.8, -12.3),
+    "MA": (-48.9, -10.4, -41.7, -0.9),
+    "MG": (-51.2, -23.0, -39.8, -14.1),
+    "MS": (-58.3, -24.2, -50.8, -17.0),
+    "MT": (-61.8, -18.2, -50.1, -7.2),
+    "PA": (-59.0, -10.0, -45.9, 2.7),
+    "PB": (-38.9, -8.4, -34.7, -5.9),
+    "PE": (-41.5, -9.6, -34.7, -7.1),
+    "PI": (-46.0, -11.0, -40.2, -2.6),
+    "PR": (-54.7, -26.8, -48.0, -22.4),
+    "RJ": (-45.0, -23.5, -40.8, -20.6),
+    "RN": (-38.7, -7.1, -34.8, -4.7),
+    "RO": (-67.0, -13.8, -59.6, -7.8),
+    "RR": (-65.0, -1.7, -58.7, 5.4),
+    "RS": (-57.7, -33.8, -49.6, -27.0),
+    "SC": (-54.0, -29.5, -48.2, -25.8),
+    "SE": (-38.4, -11.7, -36.3, -9.4),
+    "SP": (-53.2, -25.4, -44.0, -19.7),
+    "TO": (-50.9, -13.6, -45.6, -5.0),
+}
 _COMERCIO = (
     "shop IS NOT NULL OR amenity IN ('restaurant','cafe','bar','fast_food','pharmacy','bank') "
     "OR leisure = 'fitness_centre'"
 )
-_OSM = ("--config", "OSM_CONFIG_FILE", OSMCONF.name, *_RECORTE)
 
 
 class ConversaoFalhou(Exception):
@@ -42,65 +71,79 @@ class Conversao:
     argumentos: tuple[str, ...]
 
 
+def _recorte(uf: str) -> tuple[str, ...]:
+    return ("-spat", *(str(v) for v in RECORTES[uf]))
+
+
 # Nomes de campos e camadas conferidos nos arquivos reais (plano 11, Task 11).
-CONVERSOES: tuple[Conversao, ...] = (
-    Conversao(
-        "setores",
-        "RS_setores_CD2022.gpkg",
-        "convertidos/setores.csv",
-        (
-            "-dialect",
-            "OGRSQL",
-            "-sql",
-            "SELECT CD_SETOR AS codigo, CD_MUN AS municipio, SITUACAO AS situacao "
-            "FROM RS_setores_CD2022",
+def conversoes_para(uf: str) -> tuple[Conversao, ...]:
+    """O que o estado converte; as saídas ficam em `convertidos/<UF>/`."""
+    uf = uf.upper()
+    pasta = f"convertidos/{uf}"
+    setores, setores_ipea = arquivo_setores(uf), setores_ipea_de(uf)
+    osm = (*("--config", "OSM_CONFIG_FILE", OSMCONF.name), *_recorte(uf))
+    conversoes = [
+        Conversao(
+            "setores",
+            setores,
+            f"{pasta}/setores.csv",
+            (
+                "-dialect",
+                "OGRSQL",
+                "-sql",
+                "SELECT CD_SETOR AS codigo, CD_MUN AS municipio, SITUACAO AS situacao "
+                f"FROM {setores.removesuffix('.gpkg')}",
+            ),
         ),
-    ),
-    # Cópia do IPEA (geobr): códigos como número real, que a carga devolve a texto.
-    Conversao(
-        "setores_ipea",
-        "43census_tract_2022.gpkg",
-        "convertidos/setores_ipea.csv",
-        (
-            "-dialect",
-            "OGRSQL",
-            "-sql",
-            "SELECT code_tract AS codigo, code_muni AS municipio, situacao "
-            'FROM "43census_tract_2022"',
+        # Cópia do IPEA (geobr): códigos como número real, que a carga devolve a texto.
+        Conversao(
+            "setores_ipea",
+            setores_ipea,
+            f"{pasta}/setores_ipea.csv",
+            (
+                "-dialect",
+                "OGRSQL",
+                "-sql",
+                "SELECT code_tract AS codigo, code_muni AS municipio, situacao "
+                f'FROM "{setores_ipea.removesuffix(".gpkg")}"',
+            ),
         ),
-    ),
-    Conversao("favelas", "poligonos_FCUs_shp.zip", "convertidos/favelas.csv", _RECORTE),
-    Conversao(
-        "favelas_nao_setorizadas",
-        "FCUs_nao_setorizadas_shp_20260410.zip",
-        "convertidos/favelas_nao_setorizadas.csv",
-        _RECORTE,
-    ),
-    Conversao(
-        "enchente",
-        "cheias_rhguaiba_2024_db_v14.gpkg",
-        "convertidos/enchente.csv",
-        ("analise_ada_inundacao_20240506",),
-    ),
-    Conversao(
-        "enchente_cobertura",
-        "cheias_rhguaiba_2024_db_v14.gpkg",
-        "convertidos/enchente_cobertura.csv",
-        ("rhguaiba_bacia",),
-    ),
-    Conversao(
-        "comercio_pontos",
-        "sul-latest.osm.pbf",
-        "convertidos/comercio_pontos.csv",
-        (*_OSM, "points", "-where", _COMERCIO, "-select", "shop,amenity,leisure"),
-    ),
-    Conversao(
-        "comercio_areas",
-        "sul-latest.osm.pbf",
-        "convertidos/comercio_areas.csv",
-        (*_OSM, "multipolygons", "-where", _COMERCIO, "-select", "shop,amenity,leisure"),
-    ),
-)
+        Conversao("favelas", "poligonos_FCUs_shp.zip", f"{pasta}/favelas.csv", _recorte(uf)),
+        Conversao(
+            "favelas_nao_setorizadas",
+            "FCUs_nao_setorizadas_shp_20260410.zip",
+            f"{pasta}/favelas_nao_setorizadas.csv",
+            _recorte(uf),
+        ),
+        Conversao(
+            "comercio_pontos",
+            arquivo_osm(uf),
+            f"{pasta}/comercio_pontos.csv",
+            (*osm, "points", "-where", _COMERCIO, "-select", "shop,amenity,leisure"),
+        ),
+        Conversao(
+            "comercio_areas",
+            arquivo_osm(uf),
+            f"{pasta}/comercio_areas.csv",
+            (*osm, "multipolygons", "-where", _COMERCIO, "-select", "shop,amenity,leisure"),
+        ),
+    ]
+    if uf == "RS":
+        conversoes += [
+            Conversao(
+                "enchente",
+                "cheias_rhguaiba_2024_db_v14.gpkg",
+                f"{pasta}/enchente.csv",
+                ("analise_ada_inundacao_20240506",),
+            ),
+            Conversao(
+                "enchente_cobertura",
+                "cheias_rhguaiba_2024_db_v14.gpkg",
+                f"{pasta}/enchente_cobertura.csv",
+                ("rhguaiba_bacia",),
+            ),
+        ]
+    return tuple(conversoes)
 
 
 def _origem(entrada: str) -> str:
@@ -133,7 +176,7 @@ def _argumentos(comando: str, pasta: Path, conversao: Conversao) -> list[str]:
 def converter(
     pasta: Path,
     comando: str,
-    conversoes: Sequence[Conversao] = CONVERSOES,
+    conversoes: Sequence[Conversao],
     executar: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> list[Path]:
     """Converte o que falta ou mudou; devolve os CSV, na ordem das conversões."""
