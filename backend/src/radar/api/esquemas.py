@@ -122,6 +122,11 @@ class ImovelSaida(BaseModel):
     motivo_sem_ponto: Literal["nao_achado", "nao_medido", "sem_mapa_do_estado"] | None
     passou_na_etapa1: bool
     texto_precisao: str | None
+    # A lista: fora do funil por um motivo só, quanto falta de caixa (só quando o motivo é o
+    # caixa) e se entrou ou voltou desde a última abertura. No início, `novo_na_lista` é falso.
+    quase_passou: bool
+    falta_caixa: str | None
+    novo_na_lista: bool = False
 
 
 class InicioSaida(BaseModel):

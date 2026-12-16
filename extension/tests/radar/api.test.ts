@@ -26,6 +26,15 @@ describe("criarApiPagina", () => {
     expect(chamadas[1]?.[0]).toBe("http://x:1/imoveis")
   })
 
+  it("manda ordem, quase_passou e novos só quando definidos", async () => {
+    const { chamadas, buscar } = falso(json([ITEM]))
+    const api = criarApiPagina("http://x:1/", "abc", buscar)
+    await api.listarImoveis({ ordem: "menor_caixa", quase_passou: true, novos: true })
+    expect(chamadas[0]?.[0]).toBe("http://x:1/imoveis?ordem=menor_caixa&quase_passou=true&novos=true")
+    await api.listarImoveis({})
+    expect(chamadas[1]?.[0]).toBe("http://x:1/imoveis")
+  })
+
   it("detalha com o número na rota", async () => {
     const { chamadas, buscar } = falso(json(DETALHE))
     expect(await criarApiPagina("http://x", "t", buscar).detalhar("1000000000001")).toEqual(DETALHE)

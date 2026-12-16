@@ -20,8 +20,9 @@ afterEach(() => {
 describe("App", () => {
   it("API fora do ar mostra a tela de erro", async () => {
     render(<App api={apiFalsa({ falha: new ErroApi("servidor do radar fora do ar") })} />)
-    expect(await screen.findByText(/servidor do radar fora do ar/)).toBeInTheDocument()
-    expect(screen.getByText(/uv run python -m radar api/)).toBeInTheDocument()
+    // A lista só é pedida depois da abertura, então a tela de erro chega um passo depois.
+    expect(await screen.findByText(/uv run python -m radar api/)).toBeInTheDocument()
+    expect(screen.getAllByText(/servidor do radar fora do ar/).length).toBeGreaterThan(0)
     expect(screen.getByText(RODAPE)).toBeInTheDocument()
   })
 
@@ -33,8 +34,8 @@ describe("App", () => {
 
   it("token recusado manda conferir as opções", async () => {
     render(<App api={apiFalsa({ falha: new ErroApi("token recusado: confira nas opções", 401) })} />)
-    expect(await screen.findByText(/token recusado/)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "abrir as opções" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "abrir as opções" })).toBeInTheDocument()
+    expect(screen.getAllByText(/token recusado/).length).toBeGreaterThan(0)
   })
 
   it("sem configuração manda rodar o configurar", async () => {
