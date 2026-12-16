@@ -6,7 +6,7 @@ import type { Inicio } from "../../src/radar/api"
 import type { PropsMapaLeaflet } from "../../src/radar/mapa/MapaLeaflet"
 import { Lista } from "../../src/radar/telas/Lista"
 import { apiFalsa } from "./apiFalsa"
-import { ITEM, ITEM_FOLGA } from "./dados"
+import { CONFIG, ITEM, ITEM_FOLGA } from "./dados"
 
 // O Leaflet não roda em jsdom: o dublê mostra um botão por grupo.
 vi.mock("../../src/radar/mapa/MapaLeaflet", () => ({
@@ -141,6 +141,29 @@ describe("Lista", () => {
     expect(api.listarImoveis).toHaveBeenLastCalledWith({ quase_passou: true })
     await userEvent.click(screen.getByRole("tab", { name: "Todos" }))
     expect(api.listarImoveis).toHaveBeenLastCalledWith({})
+  })
+
+  it('o seletor "Estado" lista os estados escolhidos na configuração e pede só o estado escolhido', async () => {
+    const api = apiFalsa({ imoveis: [ITEM], configuracao: CONFIG })
+    render(<Lista api={api} />)
+    await screen.findByText("Vila Aurora – SP")
+    const seletor = await screen.findByLabelText("Estado")
+    expect(within(seletor).getAllByRole("option").map((o) => o.textContent)).toEqual(["Todos", "RS", "SP"])
+    expect(seletor).toHaveValue("")
+    await userEvent.selectOptions(seletor, "SP")
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({ uf: "SP" })
+    await userEvent.click(screen.getByRole("tab", { name: "Quase passou" }))
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({ quase_passou: true, uf: "SP" })
+    await userEvent.selectOptions(seletor, "")
+    expect(api.listarImoveis).toHaveBeenLastCalledWith({ quase_passou: true })
+  })
+
+  it('sem configuração, o seletor "Estado" não aparece e a lista segue normal', async () => {
+    const api = apiFalsa({ imoveis: [ITEM] })
+    render(<Lista api={api} />)
+    await screen.findByText("Vila Aurora – SP")
+    await waitFor(() => expect(api.lerConfiguracao).toHaveBeenCalled())
+    expect(screen.queryByLabelText("Estado")).not.toBeInTheDocument()
   })
 
   it('o seletor "Ordenar por" tem as quatro opções com Relevância marcada e, ao trocar, pede a ordem escolhida', async () => {

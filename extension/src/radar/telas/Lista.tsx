@@ -137,6 +137,22 @@ function mensagemVazia(aba: Aba, soNovos: boolean): string {
   return "Nenhum imóvel aqui."
 }
 
+/** Os estados escolhidos na configuração; sem configuração (ou com erro), nenhum: o seletor some. */
+function useUfsEscolhidas(api: ApiPagina): string[] {
+  const [ufs, setUfs] = useState<string[]>([])
+  useEffect(() => {
+    let valendo = true
+    api.lerConfiguracao().then(
+      (c) => valendo && setUfs(Object.keys(c.preferencias.estados).sort()),
+      () => valendo && setUfs([]),
+    )
+    return () => {
+      valendo = false
+    }
+  }, [api])
+  return ufs
+}
+
 export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero }), aoAbrir = avisarWorker }: Props) {
   const inicio = useInicio(api, aoAbrir)
   const rota = useRota()
@@ -146,6 +162,8 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
   const [soAcompanhados, setSoAcompanhados] = useState(false)
   const [soNovos, setSoNovos] = useState(false)
   const [ordem, setOrdem] = useState<OrdemImoveis>("relevancia")
+  const [uf, setUf] = useState("")
+  const ufs = useUfsEscolhidas(api)
   const [itens, setItens] = useState<ItemImovel[] | null>(null)
   const [erro, setErro] = useState<unknown>(null)
 
@@ -162,6 +180,7 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
     if (soAcompanhados) filtro.acompanhados = true
     if (soNovos) filtro.novos = true
     if (ordem !== "relevancia") filtro.ordem = ordem
+    if (uf) filtro.uf = uf
     api.listarImoveis(filtro).then(
       (lista) => valendo && setItens(lista),
       (e: unknown) => valendo && setErro(e),
@@ -169,7 +188,7 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
     return () => {
       valendo = false
     }
-  }, [api, abertura, aba, soAcompanhados, soNovos, ordem])
+  }, [api, abertura, aba, soAcompanhados, soNovos, ordem, uf])
 
   /** Troca o filtro e volta ao "Carregando...": a lista da aba anterior não fica na tela. */
   function filtrar(mudar: () => void) {
@@ -179,7 +198,7 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
 
   if (erro) return <Erro erro={erro} />
 
-  const comDestaques = aba === "todos" && !soAcompanhados && !soNovos && !noMapa
+  const comDestaques = aba === "todos" && !soAcompanhados && !soNovos && !uf && !noMapa
 
   return (
     <div className="space-y-8 p-6">
@@ -210,6 +229,24 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
                 <TabsTrigger value="mapa">Mapa</TabsTrigger>
               </TabsList>
             </Tabs>
+            {ufs.length > 0 && (
+              <div className="flex items-center gap-2">
+                <Label htmlFor="filtro-uf">Estado</Label>
+                <select
+                  id="filtro-uf"
+                  value={uf}
+                  onChange={(e) => filtrar(() => setUf(e.target.value))}
+                  className="h-8 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <option value="">Todos</option>
+                  {ufs.map((sigla) => (
+                    <option key={sigla} value={sigla}>
+                      {sigla}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <Label htmlFor="ordenar-por">Ordenar por</Label>
               <select
