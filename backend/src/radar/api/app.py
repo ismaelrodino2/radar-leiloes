@@ -51,7 +51,6 @@ from radar.api.esquemas import (
     VisitaSaida,
 )
 from radar.api.montagem import (
-    chave_de_ordem,
     configuracao_de,
     montar_configuracao,
     montar_detalhe,
@@ -63,6 +62,7 @@ from radar.core.estado import EstadoImovel
 from radar.core.localizacao import ParametrosLocalizacao
 from radar.core.municipios import UFS, Municipios
 from radar.core.notificacao import Notificador
+from radar.core.ordem import OrdemImoveis, chave_de_ordem, quase_passou
 from radar.core.pagina import Link
 from radar.core.regras import aplicar_perfil
 from radar.core.regras_localizacao import LugarEvitado
@@ -76,7 +76,12 @@ from radar.servicos.avaliacao import (
 from radar.servicos.documentos import baixar_edital, caminho_da_matricula
 from radar.servicos.email import enviar_verificacao
 from radar.servicos.fila import montar_fila
-from radar.servicos.inicio import abrir_radar, contar_oportunidades, novidades_atuais
+from radar.servicos.inicio import (
+    abrir_radar,
+    contar_oportunidades,
+    novidades_atuais,
+    novidades_e_novos_na_lista,
+)
 from radar.servicos.verificacao import ImovelDesconhecido, VisitaRecebida, registrar_visita
 
 MENSAGEM_TOKEN = "token ausente ou inválido"
@@ -264,13 +269,23 @@ def criar_app(
         estado: EstadoImovel | None = None,
         cidade: str | None = None,
         acompanhados: bool | None = None,
+        ordem: OrdemImoveis = OrdemImoveis.RELEVANCIA,
+        quase_passou_: Annotated[bool | None, Query(alias="quase_passou")] = None,
+        novos: bool | None = None,
     ) -> list[ImovelSaida]:
         with fabrica() as sessao:
             configuracao = _exigir_configuracao(sessao)
             agora = datetime.now(UTC)
             avaliados = avaliar_com_estado(sessao, configuracao, agora)
-            novas = novidades_atuais(sessao, avaliados, agora)
+            novas, entraram = novidades_e_novos_na_lista(sessao, avaliados, agora)
             fotos = fotos_das_ultimas_visitas(sessao)
+            # Quem entrou e saiu da lista depois não é "novo": só vale quem está na lista agora.
+            na_lista = {
+                a.resultado.imovel.numero
+                for a in avaliados
+                if a.estado is not EstadoImovel.SAIU_DA_LISTA
+            }
+            novos_na_lista = entraram & na_lista
         alvo = normalizar_texto(cidade) if cidade is not None else None
         escolhidos = [
             a
@@ -278,14 +293,17 @@ def criar_app(
             if (estado is None or a.estado is estado)
             and (alvo is None or normalizar_texto(a.resultado.imovel.cidade) == alvo)
             and (acompanhados is None or a.acompanhado is acompanhados)
+            and (quase_passou_ is None or quase_passou(a) is quase_passou_)
+            and (novos is None or (a.resultado.imovel.numero in novos_na_lista) is novos)
         ]
-        escolhidos.sort(key=chave_de_ordem)
+        escolhidos.sort(key=lambda a: chave_de_ordem(a, ordem, novos_na_lista))
         return [
             montar_item(
                 a,
                 configuracao.regras,
                 novas.get(a.resultado.imovel.numero),
                 fotos.get(a.resultado.imovel.numero, ()),
+                a.resultado.imovel.numero in novos_na_lista,
             )
             for a in escolhidos
         ]

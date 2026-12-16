@@ -84,6 +84,13 @@ export interface ItemImovel {
   passou_na_etapa1: boolean
   /** Como o endereço foi achado, em texto (o mesmo do detalhe); `null` sem medição. */
   texto_precisao: string | null
+  /** Fora do funil com exatamente um motivo de reprovação da etapa 1 (ainda pode ter red flag das
+   * anotações do usuário): o servidor diz, a página não deduz. */
+  quase_passou: boolean
+  /** Quanto falta de caixa (texto positivo, "2500.00"); só quando o único motivo é o caixa. */
+  falta_caixa: string | null
+  /** Entrou (ou voltou) na lista desde a última abertura do Radar. */
+  novo_na_lista: boolean
 }
 
 export type PrecisaoPonto = "numero" | "numero_vizinho" | "rua"
@@ -283,10 +290,17 @@ export interface EnvioEmail {
   erro: string | null
 }
 
+export type OrdemImoveis = "relevancia" | "novos" | "menor_caixa" | "maior_desconto"
+
 export interface FiltroImoveis {
   estado?: EstadoImovel
   cidade?: string
   acompanhados?: boolean
+  ordem?: OrdemImoveis
+  /** Só quem quase passou (um motivo só); não se combina com `estado`. */
+  quase_passou?: boolean
+  /** Só o que entrou na lista desde a última abertura. */
+  novos?: boolean
 }
 
 export interface NovaAnotacao {
@@ -382,6 +396,9 @@ export function criarApiPagina(
       if (filtro.estado) params.set("estado", filtro.estado)
       if (filtro.cidade) params.set("cidade", filtro.cidade)
       if (filtro.acompanhados !== undefined) params.set("acompanhados", String(filtro.acompanhados))
+      if (filtro.ordem !== undefined) params.set("ordem", filtro.ordem)
+      if (filtro.quase_passou !== undefined) params.set("quase_passou", String(filtro.quase_passou))
+      if (filtro.novos !== undefined) params.set("novos", String(filtro.novos))
       const consulta = params.toString()
       return ler(consulta ? `/imoveis?${consulta}` : "/imoveis")
     },
