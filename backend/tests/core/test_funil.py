@@ -3,6 +3,8 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+import pytest
+
 from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra
 from radar.core.documentos import StatusDocumento
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
@@ -110,6 +112,37 @@ def test_regra_ligada_tira_desligada_vira_alerta() -> None:
     assert Regra.NAO_ACEITA_FINANCIAMENTO not in desligada.motivos
     achado = Achado(Regra.NAO_ACEITA_FINANCIAMENTO, ResultadoRegra.ACHOU, Fonte.CSV)
     assert achado in desligada.achados
+
+
+@pytest.mark.parametrize(
+    "descricao",
+    [
+        "Terreno, 360.00 de área total, 0.00 de área privativa.",
+        "Gleba, 20000.00 de área total.",
+        "  terreno , 300.00 de área total.",
+    ],
+)
+def test_terreno_e_gleba_saem_pela_regra_terreno(descricao: str) -> None:
+    im = imovel(descricao=descricao)
+    ligada = aplicar_etapa1([im], preferencias(), custos(), regras())[0]
+    desligada = aplicar_etapa1([im], preferencias(), custos(), regras(ligadas=frozenset()))[0]
+    assert Regra.TERRENO in ligada.motivos
+    assert Regra.TERRENO not in desligada.motivos
+    assert Achado(Regra.TERRENO, ResultadoRegra.ACHOU, Fonte.CSV) in desligada.achados
+
+
+@pytest.mark.parametrize(
+    "descricao",
+    [
+        "Apartamento, 50.00 de área privativa.",
+        "Casa, 120.00 de área total.",
+        "Imóvel rural, 1 qto(s).",
+    ],
+)
+def test_quem_nao_e_terreno_passa_na_regra_terreno(descricao: str) -> None:
+    r = aplicar_etapa1([imovel(descricao=descricao)], preferencias(), custos(), regras())[0]
+    assert Regra.TERRENO not in r.motivos
+    assert Achado(Regra.TERRENO, ResultadoRegra.PASSOU, Fonte.CSV) in r.achados
 
 
 def test_quem_nao_financia_nunca_acha_financiamento() -> None:

@@ -6,7 +6,7 @@ from enum import StrEnum
 
 from radar.core.achados import Achado, Fonte, Informativo, ResultadoRegra, combinar
 from radar.core.caixa import CaixaNecessario, calcular_caixa_necessario
-from radar.core.descricao import ler_descricao
+from radar.core.descricao import Descricao, ler_descricao
 from radar.core.documentos import StatusDocumento
 from radar.core.geocodificacao import chave_cidade
 from radar.core.imovel import Imovel, Modalidade
@@ -19,6 +19,7 @@ from radar.core.regras_localizacao import (
     achado_localizacao,
     achado_lugar_evitado,
 )
+from radar.core.texto import normalizar_texto
 
 _CENTAVO = Decimal("0.01")
 
@@ -65,18 +66,24 @@ def alertas(
     )
 
 
-def _achados_csv(
-    imovel: Imovel, preferencias: Preferencias, mencionou_fracao: bool
-) -> list[Achado]:
+# O tipo é o começo da descrição do CSV ("Terreno, 360.00 de área total...").
+TIPOS_TERRENO = frozenset({"terreno", "gleba"})
+
+
+def _achados_csv(imovel: Imovel, preferencias: Preferencias, descricao: Descricao) -> list[Achado]:
     nao_financia = preferencias.financiar and not imovel.aceita_financiamento
+    terreno = descricao.tipo is not None and normalizar_texto(descricao.tipo) in TIPOS_TERRENO
     achados = [
         Achado(
             Regra.NAO_ACEITA_FINANCIAMENTO,
             ResultadoRegra.ACHOU if nao_financia else ResultadoRegra.PASSOU,
             Fonte.CSV,
-        )
+        ),
+        Achado(
+            Regra.TERRENO, ResultadoRegra.ACHOU if terreno else ResultadoRegra.PASSOU, Fonte.CSV
+        ),
     ]
-    if mencionou_fracao:
+    if descricao.menciona_fracao:
         achados.append(Achado(Regra.FRACAO_IDEAL, ResultadoRegra.ACHOU, Fonte.CSV))
     return achados
 
@@ -132,7 +139,7 @@ def aplicar_etapa1(
         if caixa.total > limite:
             motivos.append(MotivoReprovacao.CAIXA)
 
-        achados = _achados_csv(imovel, preferencias, descricao.menciona_fracao)
+        achados = _achados_csv(imovel, preferencias, descricao)
         da_matricula = _achado_matricula((status_matricula or {}).get(imovel.numero))
         if da_matricula is not None:
             achados.append(da_matricula)

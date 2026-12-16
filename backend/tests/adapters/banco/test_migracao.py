@@ -171,6 +171,37 @@ def test_migracao_0012_liga_lugar_evitado_na_configuracao_existente(
             conexao.execute(text("TRUNCATE configuracao"))
 
 
+def test_migracao_0018_liga_terreno_na_configuracao_existente(
+    url_teste: str, engine: Engine
+) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    try:
+        with engine.begin() as conexao:
+            conexao.execute(text("TRUNCATE configuracao"))
+        command.downgrade(configuracao, "0011")
+        with engine.begin() as conexao:
+            conexao.execute(text(_CONFIGURACAO_ANTIGA))
+        command.upgrade(configuracao, "0017")
+        with engine.begin() as conexao:
+            antes = conexao.execute(text("SELECT regras_ligadas FROM configuracao")).scalar_one()
+        assert "terreno" not in antes
+        command.upgrade(configuracao, "head")
+        with Session(engine) as sessao:
+            lida = ler_configuracao(sessao)
+        assert lida is not None
+        assert Regra.TERRENO in lida.regras.ligadas
+        assert not lida.regras.alterado
+        command.downgrade(configuracao, "0017")
+        with engine.begin() as conexao:
+            depois = conexao.execute(text("SELECT regras_ligadas FROM configuracao")).scalar_one()
+        assert "terreno" not in depois
+    finally:
+        command.upgrade(configuracao, "head")
+        with engine.begin() as conexao:
+            conexao.execute(text("TRUNCATE configuracao"))
+
+
 def test_migracao_0012_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None:
     configuracao = Config(str(ALEMBIC_INI))
     configuracao.attributes["url"] = url_teste
