@@ -73,6 +73,39 @@ def test_carregar_de_novo_troca_o_conteudo(mapas_vazios: Engine, tmp_path: Path)
         ]
 
 
+def test_setor_sem_municipio_fica_de_fora(mapas_vazios: Engine, tmp_path: Path) -> None:
+    # A malha original do IBGE traz as lagoas (Patos, Mirim) como polígonos sem município.
+    arquivo = escrever(
+        tmp_path / "setores.csv",
+        "WKT,codigo,municipio,situacao\n"
+        f"{QUADRADO_A},430000000000001,4300001,Urbana\n"
+        f"{QUADRADO_B},430000100000000,,\n",
+    )
+    with mapas_vazios.begin() as c:
+        assert carregar_setores(c, arquivo) == 1
+        codigos = c.execute(text("SELECT codigo FROM mapas.setores")).scalars().all()
+    assert codigos == ["430000000000001"]
+
+
+def test_setor_em_dois_pedacos_vira_um_so(mapas_vazios: Engine, tmp_path: Path) -> None:
+    # A malha original do IBGE traz alguns setores em mais de uma linha (um pedaço em cada).
+    arquivo = escrever(
+        tmp_path / "setores.csv",
+        "WKT,codigo,municipio,situacao\n"
+        f"{QUADRADO_A},431490205001131,4314902,Urbana\n"
+        f'"POLYGON((5 5,5 6,6 6,6 5,5 5))",431490205001131,4314902,Urbana\n',
+    )
+    with mapas_vazios.begin() as c:
+        assert carregar_setores(c, arquivo) == 1
+        linha = c.execute(
+            text(
+                "SELECT codigo, municipio, urbano, ST_NumGeometries(geom), ST_Area(geom) "
+                "FROM mapas.setores"
+            )
+        ).one()
+    assert tuple(linha) == ("431490205001131", "4314902", True, 2, 2.0)
+
+
 def test_codigo_de_setor_gravado_como_numero_real(mapas_vazios: Engine, tmp_path: Path) -> None:
     reais = escrever(
         tmp_path / "setores_ipea.csv",
@@ -142,6 +175,19 @@ def test_renda_em_sigilo_vira_nula(tmp_path: Path) -> None:
         ("430000000000003", None),
         ("430000000000004", Decimal("980.25")),
     ]
+
+
+def test_renda_dos_municipios_vem_em_latin1(tmp_path: Path) -> None:
+    # O CSV real do IBGE por município vem em Latin-1 ("Espigão D'Oeste"), com vírgula decimal.
+    arquivo = tmp_path / "renda_municipios.zip"
+    with zipfile.ZipFile(arquivo, "w") as z:
+        z.writestr(
+            "Agregados_por_municipios_renda_responsavel_BR.csv",
+            '"CD_MUN";"NM_MUN";"V06004"\r\n"1100098";"Espigão D\'Oeste";"2236,32"\r\n'.encode(
+                "latin-1"
+            ),
+        )
+    assert list(ler_renda(arquivo, "CD_MUN", "V06004")) == [("1100098", Decimal("2236.32"))]
 
 
 def test_renda_entra_no_setor(mapas_vazios: Engine, tmp_path: Path) -> None:

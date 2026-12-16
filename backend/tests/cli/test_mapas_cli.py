@@ -3,6 +3,7 @@ from pathlib import Path
 import httpx
 import pytest
 from sqlalchemy import Engine
+from sqlalchemy.exc import IntegrityError, InterfaceError
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.conexao import criar_engine
@@ -216,3 +217,39 @@ def test_carregar_fonte_desconhecida(url_teste: str, tmp_path: Path) -> None:
     r = _invocar_banco(url_teste, "mapas", "carregar", "--so", "praias", "--dados-dir", tmp_path)
     assert r.exit_code == 1
     assert "praias" in r.output
+
+
+def _carga_que_falha(erro: Exception) -> object:
+    def falso(engine: object, pasta: Path, agora: object, **opcoes: object) -> None:
+        raise erro
+
+    return falso
+
+
+def test_carregar_mostra_o_motivo_quando_o_banco_recusa(
+    monkeypatch: pytest.MonkeyPatch, url_teste: str, tmp_path: Path
+) -> None:
+    # O pg8000 traz o erro do Postgres como dicionário: M é a mensagem e D o detalhe.
+    motivo = {
+        "C": "23505",
+        "M": 'duplicate key value violates unique constraint "setores_pkey"',
+        "D": "Key (codigo)=(431490205001131) already exists.",
+    }
+    erro = IntegrityError("INSERT INTO mapas.setores ...", {}, Exception(motivo))
+    monkeypatch.setattr("radar.cli.mapas.carregar_mapas", _carga_que_falha(erro))
+    r = _invocar_banco(url_teste, "mapas", "carregar", "--dados-dir", tmp_path)
+    assert r.exit_code == 1
+    assert "Não consegui falar com o banco" not in r.output
+    assert "O banco recusou a carga" in r.output
+    assert "setores_pkey" in r.output
+    assert "431490205001131" in r.output
+
+
+def test_carregar_sem_banco_no_ar(
+    monkeypatch: pytest.MonkeyPatch, url_teste: str, tmp_path: Path
+) -> None:
+    erro = InterfaceError("SELECT 1", {}, Exception("Can't create a connection"))
+    monkeypatch.setattr("radar.cli.mapas.carregar_mapas", _carga_que_falha(erro))
+    r = _invocar_banco(url_teste, "mapas", "carregar", "--dados-dir", tmp_path)
+    assert r.exit_code == 1
+    assert "Não consegui falar com o banco" in r.output

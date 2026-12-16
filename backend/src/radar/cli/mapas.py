@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError, SQLAlchemyError
 
 from radar.adapters.ambiente import AmbienteInvalido, carregar_ambiente
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
@@ -57,8 +57,21 @@ def _erros() -> Iterator[None]:
         yield
     except (AmbienteInvalido, ReferenciasInvalidas, ConversaoFalhou, ArquivoDeMapaAusente) as erro:
         raise _falhar(str(erro)) from erro
+    except (InterfaceError, OperationalError) as erro:
+        raise _falhar(MENSAGEM_BANCO) from erro
+    except DBAPIError as erro:
+        # O banco respondeu, mas recusou: o motivo ajuda mais que "não consegui falar".
+        raise _falhar(f"O banco recusou a carga: {_motivo_do_banco(erro)}") from erro
     except SQLAlchemyError as erro:
         raise _falhar(MENSAGEM_BANCO) from erro
+
+
+def _motivo_do_banco(erro: DBAPIError) -> str:
+    """Mensagem e detalhe do Postgres (o pg8000 os traz num dicionário, em M e D)."""
+    bruto = erro.orig.args[0] if erro.orig is not None and erro.orig.args else erro.orig
+    if isinstance(bruto, dict):
+        return " ".join(str(bruto[chave]) for chave in ("M", "D") if bruto.get(chave))
+    return str(bruto)
 
 
 # As referências ainda não têm UF; o RS é o único estado com mapas hoje.

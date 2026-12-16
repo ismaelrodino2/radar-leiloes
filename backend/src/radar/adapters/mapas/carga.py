@@ -92,15 +92,23 @@ def _codigo_sql(coluna: str) -> str:
 
 
 def carregar_setores(conexao: Connection, csv_wkt: Path) -> int:
-    """Colunas `WKT,codigo,municipio,situacao`; urbano é a situação que começa com "urbana"."""
+    """Colunas `WKT,codigo,municipio,situacao`; urbano é a situação que começa com "urbana".
+
+    Polígono sem município (as lagoas, na malha original do IBGE) não entra, e o setor que vem
+    em várias linhas (pedaços) é gravado uma vez, com os pedaços juntos.
+    """
     _copiar_csv(conexao, csv_wkt, "_setores")
     conexao.execute(text("DELETE FROM mapas.setores"))
     return conexao.execute(
         text(
             "INSERT INTO mapas.setores (codigo, municipio, urbano, geom) "
-            f"SELECT {_codigo_sql('t.codigo')}, {_codigo_sql('t.municipio')}, "
-            "lower(t.situacao) LIKE 'urban%', "
-            f"ST_Multi(ST_CollectionExtract({_POLIGONO}, 3)) FROM _setores t"
+            f"SELECT {_codigo_sql('t.codigo')}, min({_codigo_sql('t.municipio')}), "
+            "bool_or(lower(t.situacao) LIKE 'urban%'), "
+            f"ST_Multi(ST_CollectionExtract(ST_Union({_POLIGONO}), 3)) FROM _setores t "
+            # A malha original traz as lagoas como polígonos sem município: ficam de fora.
+            "WHERE nullif(trim(t.municipio), '') IS NOT NULL "
+            # E alguns setores em mais de uma linha: os pedaços viram um setor só.
+            f"GROUP BY {_codigo_sql('t.codigo')}"
         )
     ).rowcount
 
@@ -129,6 +137,8 @@ def _csv_do_zip(caminho: Path, encoding: str, separador: str) -> Iterator[dict[s
 # Renda do responsável, agregados do Censo 2022 (dicionário
 # `dicionario_de_dados_renda_responsavel_20260508.xlsx`), conferidos no arquivo real.
 ENCODING_RENDA = "utf-8"
+# O CSV por município vem em Latin-1 (nomes como "Espigão D'Oeste"), diferente do por setor.
+ENCODING_RENDA_MUNICIPIOS = "latin-1"
 SEPARADOR_RENDA = ";"
 COLUNA_CODIGO_SETOR = "CD_SETOR"
 COLUNA_CODIGO_MUNICIPIO = "CD_MUN"
@@ -147,8 +157,8 @@ class LinhaRenda:
 def ler_renda(
     zip_csv: Path, coluna_codigo: str, coluna_renda: str
 ) -> Iterator[tuple[str, Decimal | None]]:
-    """Código e renda média do CSV do IBGE; valor em sigilo ("X", vazio) vira `None`."""
-    for linha in _csv_do_zip(zip_csv, ENCODING_RENDA, SEPARADOR_RENDA):
+    """Código e renda média do CSV do IBGE por município; sigilo ("X", vazio) vira `None`."""
+    for linha in _csv_do_zip(zip_csv, ENCODING_RENDA_MUNICIPIOS, SEPARADOR_RENDA):
         yield linha[coluna_codigo].strip(), _decimal(linha.get(coluna_renda) or "")
 
 
