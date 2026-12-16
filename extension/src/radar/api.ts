@@ -23,6 +23,7 @@ export type Regra =
   | "ocupado"
   | "lugar_evitado"
   | "localizacao_fraca"
+  | "terreno"
 
 export type Perfil = "conservador" | "equilibrado" | "agressivo"
 export type ResultadoRegra = "passou" | "nao_verificado" | "achou"

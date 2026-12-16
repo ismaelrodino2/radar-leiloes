@@ -27,7 +27,7 @@ def test_perfil_e_regra(fabrica: sessionmaker[Session], url_teste: str, tmp_path
     _, config = _arquivos(tmp_path, montar_csv(LINHA_OK))
     _invocar_banco(url_teste, "configurar", "--arquivo", config)
     r = _invocar_banco(url_teste, "perfil", "agressivo")
-    assert "folga de 10%" in r.output and "1 regras ligadas" in r.output
+    assert "folga de 10%" in r.output and "2 regras ligadas" in r.output
     r = _invocar_banco(url_teste, "regra", "gravame", "--ligar")
     assert r.exit_code == 0 and "alterado" in r.output
     saida = _invocar_banco(url_teste, "configuracao").output
