@@ -290,6 +290,15 @@ export interface EnvioEmail {
   erro: string | null
 }
 
+/** Itens por página na tabela da lista (o mapa pede a lista inteira). */
+export const POR_PAGINA = 50
+
+export interface PaginaImoveis {
+  itens: ItemImovel[]
+  /** Quantos imóveis o filtro acha, somando todas as páginas. */
+  total: number
+}
+
 export type OrdemImoveis = "relevancia" | "novos" | "menor_caixa" | "maior_desconto"
 
 export interface FiltroImoveis {
@@ -330,6 +339,8 @@ function paraEnviar(c: Configuracao) {
 
 export interface ApiPagina {
   listarImoveis(filtro?: FiltroImoveis): Promise<ItemImovel[]>
+  /** Uma página da lista (a partir de 1), com o total do filtro. */
+  listarPagina(filtro: FiltroImoveis, pagina: number): Promise<PaginaImoveis>
   /** Registra a abertura do Radar e devolve os melhores e as novidades. */
   abrirInicio(): Promise<Inicio>
   detalhar(numero: string): Promise<DetalheImovel>
@@ -369,6 +380,18 @@ const AMBIENTE_CHROME: AmbienteAbas = {
   revogarUrl: (url) => URL.revokeObjectURL(url),
 }
 
+function paramsDaLista(filtro: FiltroImoveis): URLSearchParams {
+  const params = new URLSearchParams()
+  if (filtro.estado) params.set("estado", filtro.estado)
+  if (filtro.cidade) params.set("cidade", filtro.cidade)
+  if (filtro.acompanhados !== undefined) params.set("acompanhados", String(filtro.acompanhados))
+  if (filtro.ordem !== undefined) params.set("ordem", filtro.ordem)
+  if (filtro.quase_passou !== undefined) params.set("quase_passou", String(filtro.quase_passou))
+  if (filtro.novos !== undefined) params.set("novos", String(filtro.novos))
+  if (filtro.uf) params.set("uf", filtro.uf)
+  return params
+}
+
 export function criarApiPagina(
   baseUrl: string,
   token: string,
@@ -394,16 +417,17 @@ export function criarApiPagina(
 
   return {
     listarImoveis(filtro = {}) {
-      const params = new URLSearchParams()
-      if (filtro.estado) params.set("estado", filtro.estado)
-      if (filtro.cidade) params.set("cidade", filtro.cidade)
-      if (filtro.acompanhados !== undefined) params.set("acompanhados", String(filtro.acompanhados))
-      if (filtro.ordem !== undefined) params.set("ordem", filtro.ordem)
-      if (filtro.quase_passou !== undefined) params.set("quase_passou", String(filtro.quase_passou))
-      if (filtro.novos !== undefined) params.set("novos", String(filtro.novos))
-      if (filtro.uf) params.set("uf", filtro.uf)
-      const consulta = params.toString()
+      const consulta = paramsDaLista(filtro).toString()
       return ler(consulta ? `/imoveis?${consulta}` : "/imoveis")
+    },
+    async listarPagina(filtro, pagina) {
+      const params = paramsDaLista(filtro)
+      params.set("pagina", String(pagina))
+      params.set("por_pagina", String(POR_PAGINA))
+      const resposta = await chamar(`/imoveis?${params.toString()}`)
+      const itens = (await resposta.json()) as ItemImovel[]
+      const total = Number(resposta.headers.get("X-Total-Count") ?? Number.NaN)
+      return { itens, total: Number.isFinite(total) ? total : itens.length }
     },
     abrirInicio: () => enviar("POST", "/inicio"),
     detalhar: (numero) => ler(imovel(numero)),
