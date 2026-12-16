@@ -1,7 +1,6 @@
 """API da localização (plano 12): lugares evitados, a nota no detalhe e os parâmetros da nota."""
 
 import copy
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +14,6 @@ from radar.api.app import criar_app
 from radar.core import localizacao
 from radar.core.localizacao import (
     ATRIBUICAO_MAPAS,
-    TEXTO_ENDERECOS_IPEA,
     Faixa,
 )
 from radar.core.resumo import AVISO_TRIAGEM
@@ -178,15 +176,6 @@ def test_detalhe_sem_medicao(fabrica: FabricaSessao, tmp_path: Path) -> None:
     }
     assert detalhe["nota_localizacao"] is None
     assert (detalhe["localizacao_fraca"], detalhe["nota_provisoria"]) == (False, False)
-
-
-def test_detalhe_avisa_endereco_da_copia_do_ipea(fabrica: FabricaSessao, tmp_path: Path) -> None:
-    _preparar(fabrica, tmp_path, [LINHA_OK])
-    with fabrica.begin() as s:
-        medicao = replace(MEDICAO_FRACA, enderecos_reserva=True)
-        gravar_medicao(s, NUMERO, medicao, HASH_LINHA_OK, "v1", AGORA)
-    loc = _cliente(fabrica).get(f"/imoveis/{NUMERO}", headers=AUTH).json()["localizacao"]
-    assert loc["texto_precisao"] == f"Endereço achado pelo número. {TEXTO_ENDERECOS_IPEA}"
 
 
 def test_detalhe_e_lista_com_medicao(fabrica: FabricaSessao, tmp_path: Path) -> None:

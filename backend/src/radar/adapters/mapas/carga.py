@@ -2,13 +2,15 @@
 
 Os mapas em gpkg, shp e pbf chegam aqui já convertidos pelo GDAL (num container) em CSV com a
 geometria em WKT, SRID 4326. O CSV entra por `COPY` numa tabela temporária e dali vai para a
-tabela final. Cada `carregar_*` troca todo o conteúdo da sua tabela e devolve quantas linhas
-gravou; quem chama abre a transação.
+tabela final. Cada `carregar_*` troca só o estado pedido (a UF) e devolve quantas linhas gravou;
+quem chama abre a transação. Setores e municípios sabem o estado pelo código do IBGE (os dois
+primeiros dígitos); as outras tabelas têm a coluna `uf`.
 """
 
 import csv
 import io
 import json
+import re
 import zipfile
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
@@ -19,11 +21,17 @@ from typing import IO, Any
 
 from sqlalchemy import Connection, text
 
-from radar.core.geocodificacao import chave_cidade, chave_logradouro
+from radar.core.geocodificacao import chave_cidade
+from radar.core.municipios import UFS
 
 # Arquivo em `mapas.fontes` de uma fonte que veio da cópia do IPEA, não do IBGE.
 PREFIXO_IPEA = "IPEA: "
-NOMES_FONTES = ("enderecos", "municipios", "setores", "renda", "favelas", "enchente", "comercio")
+NOMES_FONTES = ("municipios", "setores", "renda", "favelas", "enchente", "comercio")
+# A mancha da enchente de 2024 (UFRGS) só existe para o RS.
+UF_ENCHENTE = "RS"
+# Simplificação dos setores, em graus (uns 2 m): a malha do IBGE tem muito mais vértices do que a
+# medição precisa, e o ponto do geocodificador já erra mais que isso. Deixa o banco menor.
+TOLERANCIA_SETORES = 0.00002
 
 # Polígono do mapa pode vir inválido (auto-interseção): ST_MakeValid conserta.
 _POLIGONO = "ST_MakeValid(ST_GeomFromText(t.wkt, 4326))"
@@ -72,17 +80,34 @@ def _copiar_linhas(
     _copiar(conexao, tabela, colunas, io.BytesIO(buffer.getvalue().encode("utf-8")))
 
 
+def codigo_uf(uf: str) -> str:
+    """Os dois dígitos do IBGE da UF (43 = RS); sigla desconhecida é erro."""
+    try:
+        return UFS[uf.upper()]
+    except KeyError:
+        raise ValueError(f"estado desconhecido: {uf}") from None
+
+
+def _faixa(uf: str) -> dict[str, str]:
+    """Os códigos do estado vão de "43" (inclusive) a "44" (exclusive): usa o índice."""
+    codigo = codigo_uf(uf)
+    return {"ini": codigo, "fim": str(int(codigo) + 1), "uf": uf.upper(), "cod": codigo}
+
+
+_DO_ESTADO = "{coluna} >= :ini AND {coluna} < :fim"
+
+
 def registrar_fonte(
-    conexao: Connection, nome: str, arquivo: str, linhas: int, agora: datetime
+    conexao: Connection, nome: str, uf: str, arquivo: str, linhas: int, agora: datetime
 ) -> None:
     conexao.execute(
         text(
-            "INSERT INTO mapas.fontes (nome, arquivo, linhas, carregada_em) "
-            "VALUES (:nome, :arquivo, :linhas, :agora) "
-            "ON CONFLICT (nome) DO UPDATE SET arquivo = excluded.arquivo, "
+            "INSERT INTO mapas.fontes (nome, uf, arquivo, linhas, carregada_em) "
+            "VALUES (:nome, :uf, :arquivo, :linhas, :agora) "
+            "ON CONFLICT (nome, uf) DO UPDATE SET arquivo = excluded.arquivo, "
             "linhas = excluded.linhas, carregada_em = excluded.carregada_em"
         ),
-        {"nome": nome, "arquivo": arquivo, "linhas": linhas, "agora": agora},
+        {"nome": nome, "uf": uf.upper(), "arquivo": arquivo, "linhas": linhas, "agora": agora},
     )
 
 
@@ -91,25 +116,32 @@ def _codigo_sql(coluna: str) -> str:
     return f"trunc({coluna}::numeric)::bigint::text"
 
 
-def carregar_setores(conexao: Connection, csv_wkt: Path) -> int:
+def carregar_setores(conexao: Connection, uf: str, csv_wkt: Path) -> int:
     """Colunas `WKT,codigo,municipio,situacao`; urbano é a situação que começa com "urbana".
 
     Polígono sem município (as lagoas, na malha original do IBGE) não entra, e o setor que vem
-    em várias linhas (pedaços) é gravado uma vez, com os pedaços juntos.
+    em várias linhas (pedaços) é gravado uma vez, com os pedaços juntos. Só entram os setores do
+    estado, simplificados (`TOLERANCIA_SETORES`).
     """
     _copiar_csv(conexao, csv_wkt, "_setores")
-    conexao.execute(text("DELETE FROM mapas.setores"))
+    faixa = _faixa(uf)
+    conexao.execute(
+        text(f"DELETE FROM mapas.setores WHERE {_DO_ESTADO.format(coluna='municipio')}"), faixa
+    )
     return conexao.execute(
         text(
             "INSERT INTO mapas.setores (codigo, municipio, urbano, geom) "
             f"SELECT {_codigo_sql('t.codigo')}, min({_codigo_sql('t.municipio')}), "
             "bool_or(lower(t.situacao) LIKE 'urban%'), "
-            f"ST_Multi(ST_CollectionExtract(ST_Union({_POLIGONO}), 3)) FROM _setores t "
+            "ST_Multi(ST_CollectionExtract(ST_SimplifyPreserveTopology("
+            f"ST_Union({_POLIGONO}), :tolerancia), 3)) FROM _setores t "
             # A malha original traz as lagoas como polígonos sem município: ficam de fora.
             "WHERE nullif(trim(t.municipio), '') IS NOT NULL "
+            f"AND left({_codigo_sql('t.municipio')}, 2) = :cod "
             # E alguns setores em mais de uma linha: os pedaços viram um setor só.
             f"GROUP BY {_codigo_sql('t.codigo')}"
-        )
+        ),
+        {**faixa, "tolerancia": TOLERANCIA_SETORES},
     ).rowcount
 
 
@@ -145,6 +177,13 @@ COLUNA_CODIGO_MUNICIPIO = "CD_MUN"
 COLUNA_RENDA_MEDIA = "V06004"
 # Pessoas responsáveis por domicílio: o peso do setor na média da cidade.
 COLUNA_RESPONSAVEIS = "V06001"
+
+
+def _inteiro(valor: str) -> int | None:
+    try:
+        return int(valor.strip()) or None
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True)
@@ -194,192 +233,156 @@ def renda_municipios_pelos_setores(
         yield municipio, (total / pessoas).quantize(_CENTAVO, ROUND_HALF_UP)
 
 
-def atualizar_medianas(conexao: Connection) -> None:
+def atualizar_medianas(conexao: Connection, uf: str) -> None:
     """Mediana da renda dos setores de cada município: a régua da renda relativa do setor."""
     conexao.execute(
         text(
             "UPDATE mapas.municipios m SET mediana_renda_setores = x.mediana FROM ("
             " SELECT municipio, percentile_cont(0.5) WITHIN GROUP (ORDER BY renda_media) AS mediana"
-            " FROM mapas.setores WHERE renda_media IS NOT NULL GROUP BY municipio"
+            " FROM mapas.setores WHERE renda_media IS NOT NULL AND "
+            f"{_DO_ESTADO.format(coluna='municipio')} GROUP BY municipio"
             ") x WHERE m.codigo = x.municipio"
-        )
+        ),
+        _faixa(uf),
     )
 
 
 def carregar_renda_setores(
-    conexao: Connection, linhas: Iterable[tuple[str, Decimal | None]]
+    conexao: Connection, uf: str, linhas: Iterable[tuple[str, Decimal | None]]
 ) -> int:
-    """Grava a renda média nos setores já carregados; devolve quantos setores foram achados."""
-    _copiar_linhas(conexao, "_renda", ("codigo", "renda"), linhas)
-    conexao.execute(text("UPDATE mapas.setores SET renda_media = NULL"))
+    """Grava a renda média nos setores já carregados do estado; devolve quantos foram achados."""
+    faixa = _faixa(uf)
+    do_estado = ((codigo, renda) for codigo, renda in linhas if codigo.startswith(faixa["cod"]))
+    _copiar_linhas(conexao, "_renda", ("codigo", "renda"), do_estado)
+    conexao.execute(
+        text(
+            "UPDATE mapas.setores SET renda_media = NULL "
+            f"WHERE {_DO_ESTADO.format(coluna='municipio')}"
+        ),
+        faixa,
+    )
     gravados = conexao.execute(
         text(
             "UPDATE mapas.setores s SET renda_media = NULLIF(r.renda, '')::numeric "
             "FROM _renda r WHERE s.codigo = r.codigo"
         )
     ).rowcount
-    atualizar_medianas(conexao)
+    atualizar_medianas(conexao, uf)
     return gravados
 
 
-def _carregar_geometrias(conexao: Connection, tabela: str, csvs: Sequence[Path]) -> int:
-    conexao.execute(text(f"DELETE FROM mapas.{tabela}"))
+# Comércio e favelas do recorte retangular só ficam se caem nos setores do próprio estado: um
+# ponto perto da divisa nunca entra por dois estados.
+_NOS_SETORES = (
+    "EXISTS (SELECT 1 FROM mapas.setores s WHERE ST_Intersects(s.geom, g.geom) "
+    f"AND {_DO_ESTADO.format(coluna='s.municipio')})"
+)
+
+
+def _inserir(
+    conexao: Connection, tabela: str, colunas: str, selecao: str, nos_setores: bool, uf: str
+) -> int:
+    filtro = f"WHERE {_NOS_SETORES}" if nos_setores else ""
+    return conexao.execute(
+        text(
+            f"INSERT INTO mapas.{tabela} (uf, {colunas}) SELECT :uf, {colunas} "
+            f"FROM ({selecao}) g {filtro}"
+        ),
+        _faixa(uf),
+    ).rowcount
+
+
+def _carregar_geometrias(
+    conexao: Connection, tabela: str, uf: str, csvs: Sequence[Path], nos_setores: bool
+) -> int:
+    conexao.execute(text(f"DELETE FROM mapas.{tabela} WHERE uf = :uf"), {"uf": uf.upper()})
     total = 0
     for indice, caminho in enumerate(csvs):
         temporaria = f"_geom_{indice}"
         _copiar_csv(conexao, caminho, temporaria)
-        total += conexao.execute(
-            text(
-                f"INSERT INTO mapas.{tabela} (geom) SELECT {_POLIGONO} "
-                f"FROM {temporaria} t WHERE t.wkt IS NOT NULL AND t.wkt <> ''"
-            )
-        ).rowcount
+        selecao = (
+            f"SELECT {_POLIGONO} AS geom FROM {temporaria} t "
+            "WHERE t.wkt IS NOT NULL AND t.wkt <> ''"
+        )
+        total += _inserir(conexao, tabela, "geom", selecao, nos_setores, uf)
     return total
 
 
-def carregar_favelas(conexao: Connection, csvs: Sequence[Path]) -> int:
-    """Favelas e comunidades urbanas: polígonos e as pequenas não setorizadas."""
-    return _carregar_geometrias(conexao, "favelas", csvs)
+def carregar_favelas(conexao: Connection, uf: str, csvs: Sequence[Path]) -> int:
+    """Favelas e comunidades urbanas (polígonos e as pequenas não setorizadas) do estado."""
+    return _carregar_geometrias(conexao, "favelas", uf, csvs, nos_setores=True)
 
 
-def carregar_favelas_wkb(conexao: Connection, wkb_hex: Iterable[str]) -> int:
+def carregar_favelas_wkb(conexao: Connection, uf: str, wkb_hex: Iterable[str]) -> int:
     """Favelas da cópia do IPEA: WKB em SIRGAS 2000 (EPSG 4674), convertido para WGS 84."""
     _copiar_linhas(conexao, "_favelas_wkb", ("wkb",), ((w,) for w in wkb_hex))
-    conexao.execute(text("DELETE FROM mapas.favelas"))
-    return conexao.execute(
-        text(
-            "INSERT INTO mapas.favelas (geom) SELECT ST_MakeValid(ST_Transform("
-            "ST_GeomFromWKB(decode(t.wkb, 'hex'), 4674), 4326)) FROM _favelas_wkb t"
-        )
-    ).rowcount
+    conexao.execute(text("DELETE FROM mapas.favelas WHERE uf = :uf"), {"uf": uf.upper()})
+    selecao = (
+        "SELECT ST_MakeValid(ST_Transform(ST_GeomFromWKB(decode(t.wkb, 'hex'), 4674), 4326)) "
+        "AS geom FROM _favelas_wkb t"
+    )
+    return _inserir(conexao, "favelas", "geom", selecao, True, uf)
 
 
 def carregar_enchente(conexao: Connection, manchas: Path, cobertura: Path) -> tuple[int, int]:
-    """Mancha observada em maio de 2024 e a área que o mapa cobre."""
+    """Mancha observada em maio de 2024 e a área que o mapa cobre (só o RS)."""
     return (
-        _carregar_geometrias(conexao, "enchente", [manchas]),
-        _carregar_geometrias(conexao, "enchente_cobertura", [cobertura]),
+        _carregar_geometrias(conexao, "enchente", UF_ENCHENTE, [manchas], nos_setores=False),
+        _carregar_geometrias(
+            conexao, "enchente_cobertura", UF_ENCHENTE, [cobertura], nos_setores=False
+        ),
     )
 
 
-def carregar_comercio(conexao: Connection, csvs: Sequence[Path]) -> int:
-    """Colunas `WKT,shop,amenity,leisure`; shopping (`shop=mall`) vale 10, o resto vale 1."""
-    conexao.execute(text("DELETE FROM mapas.comercio"))
+def carregar_comercio(conexao: Connection, uf: str, csvs: Sequence[Path]) -> int:
+    """Colunas `WKT,shop,amenity,leisure`; shopping (`shop=mall`) vale 10, o resto vale 1.
+
+    Só fica o comércio que cai nos setores do estado (carregue os setores antes).
+    """
+    conexao.execute(text("DELETE FROM mapas.comercio WHERE uf = :uf"), {"uf": uf.upper()})
     total = 0
     for indice, caminho in enumerate(csvs):
         temporaria = f"_comercio_{indice}"
         _copiar_csv(conexao, caminho, temporaria)
-        total += conexao.execute(
-            text(
-                "INSERT INTO mapas.comercio (peso, geom) "
-                "SELECT CASE WHEN t.shop = 'mall' THEN 10 ELSE 1 END, "
-                "ST_PointOnSurface(ST_GeomFromText(t.wkt, 4326)) "
-                f"FROM {temporaria} t WHERE t.wkt IS NOT NULL AND t.wkt <> ''"
-            )
-        ).rowcount
+        selecao = (
+            "SELECT CASE WHEN t.shop = 'mall' THEN 10 ELSE 1 END AS peso, "
+            "ST_PointOnSurface(ST_GeomFromText(t.wkt, 4326)) AS geom "
+            f"FROM {temporaria} t WHERE t.wkt IS NOT NULL AND t.wkt <> ''"
+        )
+        total += _inserir(conexao, "comercio", "peso, geom", selecao, True, uf)
     return total
 
 
-# CNEFE 2022 (dicionário `Dicionario_CNEFE_Censo_2022.xls`). Separador e encoding conferidos no
-# arquivo real (plano 11, Task 11).
-ENCODING_CNEFE = "utf-8"
-SEPARADOR_CNEFE = ";"
-# NV_GEO_COORD: 1 original, 2 apartamentos do mesmo número, 3 estimada; 4 a 6 são a face de
-# quadra, a localidade ou o setor: largos demais para dizer se o imóvel fica perto de uma vila.
-NIVEL_MAXIMO_CNEFE = 3
-
-
-@dataclass(frozen=True)
-class LinhaCnefe:
-    municipio: str
-    logradouro: str
-    numero: int | None
-    localidade: str
-    lon: float
-    lat: float
-
-
-def _inteiro(valor: str) -> int | None:
-    try:
-        return int(valor.strip()) or None
-    except ValueError:
-        return None
-
-
-def _real(valor: str) -> float | None:
-    try:
-        return float(valor.strip().replace(",", "."))
-    except ValueError:
-        return None
-
-
-def ler_cnefe(zip_csv: Path) -> Iterator[LinhaCnefe]:
-    """Endereços do CNEFE com coordenada precisa, lidos em fluxo de dentro do zip."""
-    for linha in _csv_do_zip(zip_csv, ENCODING_CNEFE, SEPARADOR_CNEFE):
-        nivel = _inteiro(linha.get("NV_GEO_COORD") or "")
-        lon, lat = _real(linha.get("LONGITUDE") or ""), _real(linha.get("LATITUDE") or "")
-        if nivel is None or nivel > NIVEL_MAXIMO_CNEFE or lon is None or lat is None:
-            continue
-        nome = " ".join(
-            linha.get(c) or "" for c in ("NOM_TIPO_SEGLOGR", "NOM_TITULO_SEGLOGR", "NOM_SEGLOGR")
-        )
-        logradouro = chave_logradouro(nome)
-        if not logradouro:
-            continue
-        yield LinhaCnefe(
-            linha["COD_MUNICIPIO"].strip(),
-            logradouro,
-            _inteiro(linha.get("NUM_ENDERECO") or ""),
-            chave_cidade(linha.get("DSC_LOCALIDADE") or ""),
-            lon,
-            lat,
-        )
-
-
-def carregar_enderecos(conexao: Connection, linhas: Iterable[LinhaCnefe]) -> int:
-    """Um ponto por número: os apartamentos do mesmo número viram a média deles."""
-    _copiar_linhas(
-        conexao,
-        "_enderecos",
-        ("municipio", "logradouro", "numero", "localidade", "lon", "lat"),
-        ((e.municipio, e.logradouro, e.numero, e.localidade, e.lon, e.lat) for e in linhas),
-    )
-    conexao.execute(text("DELETE FROM mapas.enderecos"))
-    return conexao.execute(
-        text(
-            "INSERT INTO mapas.enderecos (municipio, logradouro, numero, localidade, lon, lat) "
-            # No COPY, texto vazio vira NULL; endereço sem localidade fica com "".
-            "SELECT municipio, logradouro, NULLIF(numero, '')::integer, COALESCE(localidade, ''), "
-            "avg(lon::float8), avg(lat::float8) FROM _enderecos GROUP BY 1, 2, 3, 4"
-        )
-    ).rowcount
+_SUFIXO_UF = re.compile(r"\s+-\s+[A-Z]{2}$")
 
 
 def ler_ibge_agregado(caminho: Path) -> dict[str, tuple[str, Decimal | None]]:
-    """Código da localidade → (nome sem " - RS", valor de 2022), da API de agregados do IBGE."""
+    """Código da localidade → (nome sem " - UF", valor de 2022), da API de agregados do IBGE."""
     dados = json.loads(caminho.read_text(encoding="utf-8"))
     valores: dict[str, tuple[str, Decimal | None]] = {}
     for serie in dados[0]["resultados"][0]["series"]:
         localidade = serie["localidade"]
-        nome = str(localidade["nome"]).removesuffix(" - RS")
+        nome = _SUFIXO_UF.sub("", str(localidade["nome"]))
         valores[str(localidade["id"])] = (nome, _decimal(str(serie["serie"].get("2022") or "")))
     return valores
 
 
 def carregar_municipios(
     conexao: Connection,
+    uf: str,
     crescimento: Path,
     ocasional: Path,
     renda: Iterable[tuple[str, Decimal | None]],
 ) -> int:
-    """Municípios do RS (nome, chave, crescimento, uso ocasional, renda) e as réguas do RS."""
+    """Municípios do estado (nome, chave, crescimento, uso ocasional, renda) e as réguas dele."""
+    faixa = _faixa(uf)
     taxas = ler_ibge_agregado(crescimento)
     ocasionais = ler_ibge_agregado(ocasional)
     rendas = dict(renda)
     municipios = [
         (codigo, nome, chave_cidade(nome), taxa, ocasionais.get(codigo, ("", None))[1])
         for codigo, (nome, taxa) in taxas.items()
-        if len(codigo) == 7
+        if len(codigo) == 7 and codigo.startswith(faixa["cod"])
     ]
     _copiar_linhas(
         conexao,
@@ -387,25 +390,26 @@ def carregar_municipios(
         ("codigo", "nome", "chave", "crescimento", "ocasional", "renda"),
         ((*m, rendas.get(m[0])) for m in municipios),
     )
-    conexao.execute(text("DELETE FROM mapas.municipios"))
+    conexao.execute(text("DELETE FROM mapas.municipios WHERE uf = :uf"), faixa)
     gravados = conexao.execute(
         text(
-            "INSERT INTO mapas.municipios (codigo, nome, chave, crescimento_pct, "
-            "uso_ocasional_pct, renda_media) SELECT codigo, nome, chave, "
+            "INSERT INTO mapas.municipios (codigo, uf, nome, chave, crescimento_pct, "
+            "uso_ocasional_pct, renda_media) SELECT codigo, :uf, nome, chave, "
             "NULLIF(crescimento, '')::numeric, NULLIF(ocasional, '')::numeric, "
             "NULLIF(renda, '')::numeric FROM _municipios"
-        )
+        ),
+        faixa,
     ).rowcount
-    uf = next((taxa for codigo, (_, taxa) in taxas.items() if len(codigo) == 2), None)
-    conexao.execute(text("DELETE FROM mapas.referencias"))
+    taxa_uf = taxas.get(faixa["cod"], ("", None))[1]
+    conexao.execute(text("DELETE FROM mapas.referencias WHERE uf = :uf"), faixa)
     conexao.execute(
         text(
-            "INSERT INTO mapas.referencias (chave, valor) VALUES "
-            "('crescimento_uf_pct', :uf), ('mediana_renda_municipios', ("
+            "INSERT INTO mapas.referencias (uf, chave, valor) VALUES "
+            "(:uf, 'crescimento_uf_pct', :taxa), (:uf, 'mediana_renda_municipios', ("
             " SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY renda_media)"
-            " FROM mapas.municipios WHERE renda_media IS NOT NULL))"
+            " FROM mapas.municipios WHERE renda_media IS NOT NULL AND uf = :uf))"
         ),
-        {"uf": uf},
+        {**faixa, "taxa": taxa_uf},
     )
-    atualizar_medianas(conexao)
+    atualizar_medianas(conexao, uf)
     return gravados

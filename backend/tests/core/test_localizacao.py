@@ -10,7 +10,6 @@ from radar.core.localizacao import (
     PONTOS_PADRAO,
     ROTULO_FAIXA,
     ROTULO_SINAL,
-    TEXTO_ENDERECOS_IPEA,
     AvaliacaoLocalizacao,
     Faixa,
     Medicao,
@@ -201,7 +200,7 @@ def test_cidade_com_dois_criterios_soma_dois() -> None:
     p = parcela(Sinal.CIDADE, cidade=cidade)
     assert (p.faixa, p.pontos) == (Faixa.CIDADE_DOIS_OU_MAIS, 2)
     assert p.texto == (
-        "Cidade procurada: população cresceu acima do RS, muita casa de veraneio (IBGE)"
+        "Cidade procurada: população cresceu acima do estado, muita casa de veraneio (IBGE)"
     )
 
 
@@ -209,7 +208,7 @@ def test_cidade_com_um_criterio_soma_um() -> None:
     cidade = SinaisCidade(Decimal("0.5"), None, Decimal("1.19"))
     p = parcela(Sinal.CIDADE, cidade=cidade)
     assert (p.faixa, p.pontos) == (Faixa.CIDADE_UM, 1)
-    assert p.texto == "Cidade procurada: população cresceu acima do RS (IBGE)"
+    assert p.texto == "Cidade procurada: população cresceu acima do estado (IBGE)"
 
 
 def test_cidade_de_renda_alta() -> None:
@@ -311,31 +310,21 @@ def test_rotulos_seguem_os_cortes() -> None:
     assert ROTULO_FAIXA[Faixa.RENDA_MUITO_BAIXA] == "menos de 0,5 da mediana"
 
 
-def test_endereco_da_copia_do_ipea_avisa_a_precisao_reduzida() -> None:
-    medicao = Medicao(PrecisaoEndereco.NUMERO, Ponto(-51.2, -30.0), sinais(), True)
-    a = avaliar_localizacao(medicao)
-    assert a.enderecos_reserva
-    assert texto_precisao(a) == f"Endereço achado pelo número. {TEXTO_ENDERECOS_IPEA}"
-    assert TEXTO_ENDERECOS_IPEA == (
-        "Endereços da cópia do IPEA (precisão reduzida): o ponto pode ser o da quadra, "
-        "não o do número."
-    )
-
-
-def test_endereco_do_ibge_nao_leva_aviso_de_copia() -> None:
+def test_texto_da_precisao_pelo_numero() -> None:
     a = avaliar()
-    assert not a.enderecos_reserva
     assert texto_precisao(a) == "Endereço achado pelo número."
 
 
-def test_nao_achado_na_copia_nao_fala_de_precisao_reduzida() -> None:
-    a = avaliar_localizacao(Medicao(PrecisaoEndereco.NAO_ACHADO, None, None, True))
+def test_texto_do_nao_achado() -> None:
+    a = avaliar_localizacao(Medicao(PrecisaoEndereco.NAO_ACHADO, None, None))
     assert texto_precisao(a) == "Não verificado: endereço não achado no mapa."
 
 
-def test_atribuicao_cita_o_ipea() -> None:
+def test_atribuicao_cita_o_ipea_e_o_nominatim() -> None:
     assert "IPEA" in ATRIBUICAO_MAPAS
     assert "geobr" in ATRIBUICAO_MAPAS
+    assert "padronizacao_cnefe" not in ATRIBUICAO_MAPAS
+    assert "Nominatim" in ATRIBUICAO_MAPAS
 
 
 def test_avaliacao_guarda_o_ponto_da_medicao() -> None:

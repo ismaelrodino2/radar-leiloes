@@ -117,6 +117,7 @@ def test_lista_filtra_por_estado(fabrica: FabricaSessao, tmp_path: Path) -> None
     assert c.get("/imoveis", params={"estado": "inventado"}, headers=AUTH).status_code == 422
 
 
+@pytest.mark.usefixtures("rs_com_mapa")
 def test_item_da_lista_traz_os_campos_em_texto(fabrica: FabricaSessao, tmp_path: Path) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK])
     [item] = _cliente(fabrica).get("/imoveis", headers=AUTH).json()

@@ -96,18 +96,18 @@ SINAL_DA_FAIXA: Mapping[Faixa, Sinal] = MappingProxyType(
 COMERCIO_CORTES = (100, 30, 10, 1)
 RENDA_CORTES = (Decimal("1.5"), Decimal("1.1"), Decimal("0.8"), Decimal("0.5"))
 VILA_CORTES_M = (100, 300)
-# Cidade procurada: pontos percentuais ao ano acima da taxa de crescimento do RS (2010-2022),
-# parte dos domicílios de uso ocasional e renda média do município sobre a mediana dos municípios.
+# Cidade procurada: pontos percentuais ao ano acima da taxa de crescimento do estado (2010-2022),
+# parte dos domicílios de uso ocasional e renda média do município sobre a mediana dos municípios
+# do mesmo estado.
 CRESCIMENTO_MINIMO_PP = Decimal("0.5")
 USO_OCASIONAL_MINIMO_PCT = Decimal("20")
 RENDA_CIDADE_MINIMA = Decimal("1.2")
 
 ATRIBUICAO_MAPAS = (
-    "Mapas: © colaboradores do OpenStreetMap (ODbL); IBGE, Censo 2022; IPH/UFRGS (CC BY 4.0); "
-    "cópias do IPEA (geobr, censobr, padronizacao_cnefe) quando o IBGE não responde."
+    "Mapas: © colaboradores do OpenStreetMap (ODbL), também no ponto do endereço (Nominatim); "
+    "IBGE, Censo 2022; IPH/UFRGS (CC BY 4.0); cópias do IPEA (geobr, censobr) quando o IBGE não "
+    "responde."
 )
-
-UFS_COM_MAPA = frozenset({"RS"})  # os mapas carregados (schema `mapas`) são só do RS
 
 # Os cortes e os pontos padrão ainda não passaram pela calibração com lugares de referência
 # (spec 6.6). Enquanto for falso, toda nota mostrada leva o aviso; a calibração troca, com teste.
@@ -189,9 +189,6 @@ class Medicao:
     precisao: PrecisaoEndereco
     ponto: Ponto | None
     sinais: SinaisLocalizacao | None
-    # O endereço foi achado na cópia do IPEA, que guarda pontos de quadra e de setor pequeno
-    # (precisão reduzida), e não no CNEFE do IBGE.
-    enderecos_reserva: bool = False
 
 
 @dataclass(frozen=True)
@@ -218,7 +215,6 @@ class AvaliacaoLocalizacao:
     # A nota se cada sinal que falta caísse na pior faixa dele (nunca acima da nota). Diz se uma
     # nota parcial acima do limite ainda pode ficar fraca. `None` = igual à nota.
     pior_nota: int | None = None
-    enderecos_reserva: bool = False
     # Onde o endereço foi achado (para o mapa); `None` sem endereço achado.
     ponto: Ponto | None = None
 
@@ -231,17 +227,11 @@ TEXTO_PRECISAO: Mapping[PrecisaoEndereco, str] = MappingProxyType(
         PrecisaoEndereco.NAO_ACHADO: "Não verificado: endereço não achado no mapa.",
     }
 )
-TEXTO_ENDERECOS_IPEA = (
-    "Endereços da cópia do IPEA (precisão reduzida): o ponto pode ser o da quadra, não o do número."
-)
 
 
 def texto_precisao(avaliacao: AvaliacaoLocalizacao) -> str:
-    """Como o endereço foi achado, com o aviso quando ele veio da cópia do IPEA."""
-    texto = TEXTO_PRECISAO[avaliacao.precisao]
-    if avaliacao.enderecos_reserva and avaliacao.precisao is not PrecisaoEndereco.NAO_ACHADO:
-        return f"{texto} {TEXTO_ENDERECOS_IPEA}"
-    return texto
+    """Como o endereço foi achado."""
+    return TEXTO_PRECISAO[avaliacao.precisao]
 
 
 def _decimal_curto(valor: Decimal) -> str:
@@ -296,7 +286,7 @@ def _faixa_vila(distancia: int) -> tuple[Faixa, str]:
 
 def _faixa_cidade(cidade: SinaisCidade) -> tuple[Faixa, str] | None:
     criterios = [
-        (cidade.crescimento_vs_uf_pp, CRESCIMENTO_MINIMO_PP, "população cresceu acima do RS"),
+        (cidade.crescimento_vs_uf_pp, CRESCIMENTO_MINIMO_PP, "população cresceu acima do estado"),
         (cidade.uso_ocasional_pct, USO_OCASIONAL_MINIMO_PCT, "muita casa de veraneio"),
         (cidade.renda_vs_mediana_uf, RENDA_CIDADE_MINIMA, "renda alta"),
     ]
@@ -356,9 +346,7 @@ def avaliar_localizacao(
     """Nota = soma dos pontos das faixas. Sem endereço achado, não há nota."""
     parametros = parametros or ParametrosLocalizacao()
     if medicao.precisao is PrecisaoEndereco.NAO_ACHADO or medicao.sinais is None:
-        return AvaliacaoLocalizacao(
-            medicao.precisao, None, (), False, False, enderecos_reserva=medicao.enderecos_reserva
-        )
+        return AvaliacaoLocalizacao(medicao.precisao, None, (), False, False)
     parcelas: list[Parcela] = []
     for sinal, resultado in _faixas(medicao.sinais):
         if resultado is None:
@@ -379,7 +367,6 @@ def avaliar_localizacao(
         bool(faltam),
         nota <= parametros.limite,
         pior_nota,
-        medicao.enderecos_reserva,
         medicao.ponto,
     )
 

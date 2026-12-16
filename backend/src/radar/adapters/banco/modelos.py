@@ -263,6 +263,21 @@ class EnvioModelo(Base):
     red_flags: Mapped[list[list[str]] | None] = mapped_column(JSON)
 
 
+class GeocodificacaoModelo(Base):
+    """Cache do geocodificador (Nominatim): cada endereço é consultado uma vez.
+
+    A chave é o hash de UF, cidade, logradouro e número. "Não achado" também fica guardado.
+    """
+
+    __tablename__ = "geocodificacoes"
+
+    chave: Mapped[str] = mapped_column(String(64), primary_key=True)
+    precisao: Mapped[str] = mapped_column(String(20))
+    lon: Mapped[float | None] = mapped_column(Float)
+    lat: Mapped[float | None] = mapped_column(Float)
+    consultado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class MedicaoLocalizacaoModelo(Base):
     """Os números de localização medidos nos mapas para um imóvel (a nota sai no `core`).
 
@@ -284,7 +299,5 @@ class MedicaoLocalizacaoModelo(Base):
     cidade_crescimento_pp: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
     cidade_uso_ocasional_pct: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     cidade_renda_relativa: Mapped[Decimal | None] = mapped_column(Numeric(6, 3))
-    # O endereço foi achado na cópia do IPEA (precisão reduzida), não no CNEFE do IBGE.
-    enderecos_reserva: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     versao_mapas: Mapped[str] = mapped_column(String(40))
     medido_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))

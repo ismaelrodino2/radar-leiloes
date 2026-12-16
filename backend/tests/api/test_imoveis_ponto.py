@@ -25,6 +25,7 @@ from tests.fabricas import (
 )
 
 FabricaSessao = sessionmaker[Session]
+pytestmark = pytest.mark.usefixtures("rs_com_mapa")
 NUMERO = "1000000000001"
 NAO_ACHADO = Medicao(PrecisaoEndereco.NAO_ACHADO, None, None)
 
@@ -79,7 +80,8 @@ def test_endereco_nao_achado_diz_nao_achado(fabrica: FabricaSessao, tmp_path: Pa
 def test_estado_sem_mapa_diz_que_nao_tem_mapa_e_nao_que_nao_achou(
     fabrica: FabricaSessao, tmp_path: Path
 ) -> None:
-    # Os mapas são só do RS: imóvel de MG nem foi procurado, mesmo com a medição gravada.
+    # Só o RS tem mapa carregado aqui: imóvel de MG nem foi procurado, mesmo com a medição
+    # gravada.
     linha_mg = LINHA_OK.replace(";RS ;", ";MG ;")
     _preparar(fabrica, tmp_path, [linha_mg])
     _medir(fabrica, NAO_ACHADO, hash_="qualquer")

@@ -3,14 +3,14 @@ from pathlib import Path
 
 from sqlalchemy import Engine
 
+from radar.adapters.mapas.carga import registrar_fonte
 from radar.adapters.mapas.consultas import (
-    candidatos,
     fontes_carregadas,
     medir,
     municipio_por_nome,
+    ufs_com_mapa,
     versao_mapas,
 )
-from radar.core.geocodificacao import Candidato
 from radar.core.localizacao import Ponto, SinaisCidade, SinaisLocalizacao
 from tests.mapas_exemplo import (
     CARREGADO_EM,
@@ -97,23 +97,24 @@ def test_municipio_de_outra_uf_nao_casa(mapas_vazios: Engine, tmp_path: Path) ->
         assert municipio_por_nome(c, "RS", "Cidade Inventada") == MUNICIPIO
 
 
-def test_candidatos_da_rua(mapas_vazios: Engine, tmp_path: Path) -> None:
-    carregar_exemplo(mapas_vazios, tmp_path)
-    with mapas_vazios.connect() as c:
-        achados = candidatos(c, MUNICIPIO, "rua das flores")
-        assert candidatos(c, MUNICIPIO, "rua que nao existe") == []
-    assert sorted(achados, key=lambda a: a.numero or 0)[0] == Candidato(
-        10, "centro", Ponto(-51.2, -30.0)
-    )
-    assert len(achados) == 3
-
-
 def test_fontes_e_versao(mapas_vazios: Engine, tmp_path: Path) -> None:
     with mapas_vazios.connect() as c:
-        assert fontes_carregadas(c) == set()
+        assert fontes_carregadas(c, "RS") == set()
         assert versao_mapas(c) is None
+        assert ufs_com_mapa(c) == frozenset()
     carregar_exemplo(mapas_vazios, tmp_path, sem=("comercio",))
     with mapas_vazios.connect() as c:
-        assert "comercio" not in fontes_carregadas(c)
-        assert "enderecos" in fontes_carregadas(c)
+        assert "comercio" not in fontes_carregadas(c, "RS")
+        assert "setores" in fontes_carregadas(c, "RS")
+        assert fontes_carregadas(c, "SC") == set()
         assert versao_mapas(c) == CARREGADO_EM.isoformat()
+        assert ufs_com_mapa(c) == frozenset({"RS"})
+
+
+def test_fonte_de_outro_estado_nao_conta(mapas_vazios: Engine, tmp_path: Path) -> None:
+    # O comércio carregado é só de SC: o ponto do RS fica com o comércio "não verificado".
+    carregar_exemplo(mapas_vazios, tmp_path, sem=("comercio",))
+    with mapas_vazios.begin() as c:
+        registrar_fonte(c, "comercio", "SC", "sul-latest.osm.pbf", 1, CARREGADO_EM)
+    with mapas_vazios.connect() as c:
+        assert medir(c, PONTO, MUNICIPIO).comercio is None

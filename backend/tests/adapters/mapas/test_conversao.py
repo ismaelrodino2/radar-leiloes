@@ -7,11 +7,13 @@ import pytest
 
 from radar.adapters.mapas.conversao import (
     COMANDO_GDAL_PADRAO,
-    CONVERSOES,
+    RECORTES,
     Conversao,
     ConversaoFalhou,
+    conversoes_para,
     converter,
 )
+from radar.core.municipios import UFS
 
 SETORES = Conversao(
     "setores",
@@ -86,5 +88,34 @@ def test_entrada_ausente(tmp_path: Path) -> None:
 
 
 def test_conversoes_tem_saidas_unicas() -> None:
-    assert len({c.saida for c in CONVERSOES}) == len(CONVERSOES)
-    assert all(c.saida.startswith("convertidos/") for c in CONVERSOES)
+    todas = [c for uf in ("RS", "SP", "MG", "SC") for c in conversoes_para(uf)]
+    assert len({c.saida for c in todas}) == len(todas)
+    assert all(c.saida.startswith("convertidos/") for c in todas)
+
+
+def test_conversoes_do_estado() -> None:
+    sp = {c.nome: c for c in conversoes_para("SP")}
+    assert set(sp) == {
+        "setores",
+        "setores_ipea",
+        "favelas",
+        "favelas_nao_setorizadas",
+        "comercio_pontos",
+        "comercio_areas",
+    }
+    assert sp["setores"].entrada == "SP_setores_CD2022.gpkg"
+    assert sp["setores"].saida == "convertidos/SP/setores.csv"
+    assert "FROM SP_setores_CD2022" in sp["setores"].argumentos[-1]
+    assert sp["setores_ipea"].entrada == "35census_tract_2022.gpkg"
+    assert sp["comercio_pontos"].entrada == "sudeste-latest.osm.pbf"
+    recorte = sp["favelas"].argumentos
+    assert list(recorte[recorte.index("-spat") + 1 : recorte.index("-spat") + 5]) == [
+        str(v) for v in RECORTES["SP"]
+    ]
+    rs = {c.nome for c in conversoes_para("RS")}
+    assert {"enchente", "enchente_cobertura"} <= rs
+
+
+def test_todo_estado_tem_recorte() -> None:
+    assert set(RECORTES) == set(UFS)
+    assert all(a < c and b < d for a, b, c, d in RECORTES.values())
