@@ -272,6 +272,7 @@ def criar_app(
         ordem: OrdemImoveis = OrdemImoveis.RELEVANCIA,
         quase_passou_: Annotated[bool | None, Query(alias="quase_passou")] = None,
         novos: bool | None = None,
+        uf: Annotated[str | None, Query(pattern=r"^[A-Za-z]{2}$")] = None,
     ) -> list[ImovelSaida]:
         with fabrica() as sessao:
             configuracao = _exigir_configuracao(sessao)
@@ -292,6 +293,7 @@ def criar_app(
             for a in avaliados
             if (estado is None or a.estado is estado)
             and (alvo is None or normalizar_texto(a.resultado.imovel.cidade) == alvo)
+            and (uf is None or a.resultado.imovel.uf.upper() == uf.upper())
             and (acompanhados is None or a.acompanhado is acompanhados)
             and (quase_passou_ is None or quase_passou(a) is quase_passou_)
             and (novos is None or (a.resultado.imovel.numero in novos_na_lista) is novos)

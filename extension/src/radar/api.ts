@@ -301,6 +301,8 @@ export interface FiltroImoveis {
   quase_passou?: boolean
   /** Só o que entrou na lista desde a última abertura. */
   novos?: boolean
+  /** Sigla do estado ("RS"): só os imóveis dele. */
+  uf?: string
 }
 
 export interface NovaAnotacao {
@@ -399,6 +401,7 @@ export function criarApiPagina(
       if (filtro.ordem !== undefined) params.set("ordem", filtro.ordem)
       if (filtro.quase_passou !== undefined) params.set("quase_passou", String(filtro.quase_passou))
       if (filtro.novos !== undefined) params.set("novos", String(filtro.novos))
+      if (filtro.uf) params.set("uf", filtro.uf)
       const consulta = params.toString()
       return ler(consulta ? `/imoveis?${consulta}` : "/imoveis")
     },

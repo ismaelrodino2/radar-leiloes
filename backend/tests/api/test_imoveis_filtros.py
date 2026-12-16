@@ -285,3 +285,24 @@ def test_detalhe_do_imovel_continua_funcionando(fabrica: FabricaSessao, tmp_path
     assert r.status_code == 200, r.text
     assert r.json()["numero"] == C
     assert r.json()["quase_passou"] is True  # o detalhe herda os campos novos da lista
+
+
+def test_filtro_por_uf(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_A, LINHA_C], caixa_disponivel=CAIXA_GRANDE)
+    assert sorted(_numeros(_lista(fabrica, "?uf=RS"))) == [A, C]
+    assert sorted(_numeros(_lista(fabrica, "?uf=rs"))) == [A, C]
+    assert _lista(fabrica, "?uf=SP") == []
+
+
+def test_uf_combina_com_quase_passou(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_A, LINHA_C], caixa_disponivel=CAIXA_GRANDE)
+    assert _numeros(_lista(fabrica, "?quase_passou=true&uf=RS")) == [C]
+    assert _lista(fabrica, "?quase_passou=true&uf=MG") == []
+
+
+@pytest.mark.parametrize("uf", ["R", "RSS", "R1"])
+def test_uf_invalida_da_422(fabrica: FabricaSessao, tmp_path: Path, uf: str) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    r = _cliente(fabrica).get(f"/imoveis?uf={uf}", headers=AUTH)
+    assert r.status_code == 422
+    assert r.json()["detail"][0]["campo"] == "uf"
