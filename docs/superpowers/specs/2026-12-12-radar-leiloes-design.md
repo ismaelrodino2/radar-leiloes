@@ -10,7 +10,7 @@ Este documento substitui o recorte em releases do PRD (v1.0 e v1.1). O produto �
 
 Quem compra imóvel em leilão gasta horas abrindo sites e refazendo, imóvel a imóvel, a mesma conta: quanto dinheiro precisa ter na mão e se existe alguma armadilha. O radar faz essa triagem sozinho e mostra só o que cabe no caixa do usuário e passou nas regras de risco dele.
 
-O primeiro usuário é o próprio autor: investidor iniciante no RS, com cerca de R$ 20 mil de caixa e aberto a financiar imóveis de R$ 100 a 200 mil. Esse é um perfil de exemplo, configurável, não uma regra do produto.
+O primeiro usuário é o próprio autor: investidor iniciante no RS, com pouco caixa e aberto a financiar imóveis de R$ 100 a 200 mil. Esse é um perfil de exemplo, configurável, não uma regra do produto.
 
 O projeto também serve para o autor aprender Python, engenharia de IA e o fluxo do Superpowers, e para virar portfólio. É um projeto de teste: o autor não sabe se vai vender. Simplicidade vale mais que cerimônia **[decisão do autor]**.
 

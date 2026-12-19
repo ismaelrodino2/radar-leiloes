@@ -104,3 +104,7 @@ O que o radar nunca faz, mesmo que fosse possível:
 - rodar IA sobre a lista inteira.
 
 Por enquanto cobre só a Caixa (você escolhe os estados e as cidades da lista do IBGE; os mapas de localização existem só para o RS), e roda na máquina de quem o usa: não há login, multiusuário nem deploy na nuvem.
+
+## Licença
+
+[MIT](LICENSE).

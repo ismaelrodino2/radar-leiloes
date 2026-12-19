@@ -75,7 +75,7 @@ O custo de IA perto de zero não é diferencial para o usuário, que não enxerg
 
 ## Para quem é
 - **Quem usa:** quem procura imóvel de leilão e quer saber rápido o que cabe no próprio bolso. Como tudo é configurável, o produto serve a perfis diferentes de cidade, faixa de preço e caixa.
-- **Primeiro usuário:** o próprio autor. Hoje é investidor iniciante no RS, com cerca de R$ 20 mil de caixa, aberto a financiar imóveis de R$ 100 a 200 mil. Esse é um perfil de exemplo, não uma regra do produto.
+- **Primeiro usuário:** o próprio autor. Hoje é investidor iniciante no RS, com pouco caixa, aberto a financiar imóveis de R$ 100 a 200 mil. Esse é um perfil de exemplo, não uma regra do produto.
 - **Futuro:** outras pessoas que compram em leilão, se o produto virar SaaS.
 
 ## Critérios de sucesso

@@ -24,7 +24,7 @@ Quem lê: o autor e os agentes que fatiam, arquitetam e constroem a v1. Este PRD
 **O que é.** Um radar que coleta todo dia os imóveis da Caixa no RS, descarta em código o que não cabe no caixa e nas preferências do usuário e avisa por e-mail o que mudou. A v1 não usa IA. O produto é estudo e triagem, não assessoria jurídica nem financeira.
 
 **Para quem.**
-- **Primeiro usuário:** o autor, investidor iniciante no RS, com cerca de R$ 20 mil de caixa e aberto a financiar imóveis de R$ 100 a 200 mil. Esse é um perfil de exemplo, não uma regra do produto. O trabalho dele: saber rápido o que cabe no bolso e o que esconde armadilha.
+- **Primeiro usuário:** o autor, investidor iniciante no RS, com pouco caixa e aberto a financiar imóveis de R$ 100 a 200 mil. Esse é um perfil de exemplo, não uma regra do produto. O trabalho dele: saber rápido o que cabe no bolso e o que esconde armadilha.
 - **Depois:** outras pessoas que compram em leilão, se o produto virar SaaS na fase 4.
 - **Não é para:** quem quer lance ou habilitação automáticos, nem quem procura parecer jurídico.
 

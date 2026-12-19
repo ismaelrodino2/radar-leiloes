@@ -15,7 +15,7 @@ Um "radar" que roda sozinho todo dia em quatro passos:
 Princípio central: **código faz o trabalho pesado e a IA entra só onde é insubstituível**, com modelo barato ou local. O custo por dia deve ficar perto de zero token.
 
 ## 3. Usuário
-- **Agora:** eu mesmo. Investidor iniciante em leilões no RS, com pouco caixa (cerca de R$ 20 mil) e aberto a financiar imóveis de R$ 100 a 200 mil.
+- **Agora:** eu mesmo. Investidor iniciante em leilões no RS, com pouco caixa e aberto a financiar imóveis de R$ 100 a 200 mil.
 - **Futuro:** pode virar SaaS para outras pessoas que compram em leilão.
 
 ## 4. Fonte inicial (verificada em 10/12/2026)
@@ -62,7 +62,7 @@ Fontes futuras: sites de leiloeiros (judicial e extrajudicial). Vários rodam na
 - **Nunca** dar lance, se habilitar, pagar, aceitar termos ou preencher login por conta do usuário. O produto só pesquisa e analisa.
 - O produto é estudo e triagem, **não** é assessoria jurídica nem financeira, e precisa dizer isso.
 - **Nunca inventar dado de imóvel:** tudo exibido vem da fonte.
-- O repositório será **público** (portfólio). As regras foram inspiradas num curso pago e estão escritas com palavras próprias. Nenhum material do curso (transcrições, apostilas) entra no repositório.
+- O repositório será **público** (portfólio). As regras de negócio estão escritas com palavras próprias. Nenhum material do curso (transcrições, apostilas) entra no repositório.
 - O código deve ter nível profissional: testes nas regras de negócio, tipagem, CI e um README que conte o problema, a arquitetura e as decisões técnicas.
 
 ## 9. Objetivos pessoais

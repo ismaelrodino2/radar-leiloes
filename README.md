@@ -95,3 +95,7 @@ The extension is thin: it only carries page text to the server. What counts as a
 - Product decisions and business rules: [`docs/contexto-projeto.md`](docs/contexto-projeto.md), and the specs and plans under `docs/superpowers/`.
 
 Collected data (CSV, HTML, registries, notices) is kept in `dados/`, which git ignores. No course material and no real property or personal data are in this repository.
+
+## License
+
+[MIT](LICENSE).
