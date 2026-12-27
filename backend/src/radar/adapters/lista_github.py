@@ -1,7 +1,7 @@
 """A lista da Caixa pela cópia pública de xnetinho/caixa-imoveis no GitHub.
 
-A cópia traz o mesmo CSV por estado, em UTF-8 (o da Caixa é Latin-1). Ler daqui não acessa a
-Caixa. É de terceiro e pode parar: quem avisa é a regra da lista parada (`core/coleta.py`).
+A cópia traz o mesmo arquivo da Caixa, um por estado, em Latin-1. Ler daqui não acessa a Caixa. É
+de terceiro e pode parar: quem avisa é a regra da lista parada (`core/coleta.py`).
 """
 
 import httpx
@@ -25,9 +25,13 @@ def baixar_lista_github(cliente: httpx.Client, uf: str) -> bytes:
             status_http=resposta.status_code,
         )
     try:
-        # Sem trocar caractere: endereço alterado em silêncio seria dado inventado.
-        return resposta.content.decode("utf-8-sig").encode("iso-8859-1")
-    except UnicodeError as erro:
+        texto = resposta.content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return resposta.content  # Latin-1, como a Caixa publica: o caso de hoje
+    try:
+        # Se a cópia passar a sair em UTF-8, o leitor (Latin-1) estragaria os acentos em silêncio.
+        return texto.encode("iso-8859-1")
+    except UnicodeEncodeError as erro:
         raise ErroDownload(
             "A lista do GitHub veio com acentos que não consigo ler; nada foi alterado.",
             status_http=resposta.status_code,

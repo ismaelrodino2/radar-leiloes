@@ -51,6 +51,8 @@ def test_ciclo_pelo_github_nunca_acessa_a_caixa(
     assert codigo == 0, saida
     assert "RS · nova versão" in saida and "e-mail gravado" in saida
     assert set(rede.hosts) == {"raw.githubusercontent.com"}
+    codigo, saida = _rodar("ciclo", url_teste, tmp_path)
+    assert codigo == 0 and "Nada a fazer: todos os estados já têm lista nova hoje." in saida
 
 
 def test_ciclo_pelo_github_com_falha_sai_com_1(

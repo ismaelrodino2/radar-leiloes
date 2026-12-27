@@ -27,19 +27,18 @@ def test_url_e_a_da_copia_e_nunca_a_da_caixa() -> None:
     )
 
 
-@pytest.mark.parametrize("prefixo", [b"", b"\xef\xbb\xbf"])
-def test_acentos_ficam_como_no_arquivo_da_caixa(prefixo: bytes) -> None:
-    conteudo = _baixar(httpx.Response(200, content=prefixo + EM_UTF8))
+@pytest.mark.parametrize(
+    "corpo", [CSV, EM_UTF8, b"\xef\xbb\xbf" + EM_UTF8], ids=["como a caixa", "utf-8", "com bom"]
+)
+def test_acentos_ficam_como_no_arquivo_da_caixa(corpo: bytes) -> None:
+    conteudo = _baixar(httpx.Response(200, content=corpo))
     assert conteudo == CSV
     assert ler_csv_caixa(conteudo).imoveis[0].bairro == "SÃO JOÃO"
 
 
-@pytest.mark.parametrize(
-    "corpo", ["preço em €".encode(), b"\xff\xfe invalido"], ids=["fora do latin-1", "nao e utf-8"]
-)
-def test_caractere_que_nao_converte_e_falha(corpo: bytes) -> None:
+def test_caractere_que_nao_converte_e_falha() -> None:
     with pytest.raises(ErroDownload, match="acentos"):
-        _baixar(httpx.Response(200, content=corpo))
+        _baixar(httpx.Response(200, content="preço em €".encode()))
 
 
 def test_arquivo_sumido_e_falha_com_o_status() -> None:

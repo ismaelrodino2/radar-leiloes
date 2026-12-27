@@ -28,7 +28,7 @@ O autor quer que o Radar se atualize e possa ser consultado por um assistente de
 ## O que foi verificado em 27/12/2026
 
 - **A Caixa recusa o GitHub.** Um download do CSV de SC pelo GitHub Actions voltou com HTTP 403.
-- **Há uma cópia pública:** `xnetinho/caixa-imoveis`, um CSV por estado em `data/{UF}/imoveis.csv`. Em 9 arquivos (gerados de 21 a 23/12; RS, SC, SP e MG), os 14.075 registros bateram com os baixados pelo autor. A cópia está em UTF-8; a Caixa usa Latin-1.
+- **Há uma cópia pública:** `xnetinho/caixa-imoveis`, um CSV por estado em `data/{UF}/imoveis.csv`. Em 9 arquivos (gerados de 21 a 23/12; RS, SC, SP e MG), os 14.075 registros bateram com os baixados pelo autor. A cópia tem a mesma codificação da Caixa (Latin-1).
 - **Ela já falhou:** não atualizou entre 27/11 e 03/12. O projeto não tem licença declarada.
 - **O banco cabe:** 469 MB (440 MB de mapas); o Neon dá 1 GB grátis, com PostGIS.
 
@@ -52,7 +52,7 @@ O autor quer que o Radar se atualize e possa ser consultado por um assistente de
 ### 1. A lista vinda do GitHub
 
 - Origem nova da coleta, `github`, ao lado de `download` e `arquivo`. O MCP e o histórico mostram de onde veio cada lista.
-- O texto é convertido de UTF-8 para o Latin-1 que o leitor atual espera. Se algum caractere não couber, a coleta falha em vez de trocar o caractere.
+- O arquivo entra como está, em Latin-1. Se a cópia passar a sair em UTF-8, o texto é convertido; se algum caractere não couber, a coleta falha em vez de trocar o caractere.
 - Os estados do dia são lidos na mesma rodada: o intervalo de 60 minutos e a pausa protegem a Caixa e não se aplicam aqui.
 - Lista com a mesma data de geração da guardada, ou mais antiga, é "sem mudança", não falha. Isso acontece quando o PC já baixou uma mais nova.
 - Lista com menos da metade dos imóveis ativos do estado é recusada e vira aviso: protege contra arquivo cortado, que marcaria centenas de imóveis como "saiu da lista".

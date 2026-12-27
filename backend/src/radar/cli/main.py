@@ -473,6 +473,8 @@ def ciclo(
                 _imprimir_relatorio(relatorio_github, prefixo, console)
             if rodada_github.email_dispensado:
                 console.print(f"{prefixo} · {SEM_EMAIL_HOJE}")
+            elif not rodada_github.relatorios and rodada_github.email is None:
+                console.print(f"{prefixo} · Nada a fazer: todos os estados já têm lista nova hoje.")
             falhou = any(
                 r.registro.resultado == ResultadoColeta.FALHA for r in rodada_github.relatorios
             )
