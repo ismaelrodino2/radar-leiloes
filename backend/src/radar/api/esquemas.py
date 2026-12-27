@@ -136,6 +136,8 @@ class InicioSaida(BaseModel):
     desde: datetime
     melhores: list[ImovelSaida]
     novidades: list[ImovelSaida]
+    # O mesmo texto do topo do e-mail, só quando há alerta (coleta falhou, atrasou, lista parada).
+    aviso_saude: str | None
 
 
 class MelhorOportunidadeSaida(BaseModel):

@@ -12,8 +12,20 @@ from radar.adapters.banco.repositorio import (
 )
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.api.app import criar_app
+from radar.core.coleta import OrigemColeta
 from radar.core.inicio import MarcasAbertura
-from tests.fabricas import AUTH, LINHA_OK, MUNICIPIOS_API, _coletar_arquivo, _preparar
+from radar.servicos.coleta import executar_coleta
+from tests.fabricas import (
+    AUTH,
+    HORA,
+    LINHA_OK,
+    MUNICIPIOS_API,
+    _coletar_arquivo,
+    _configurar,
+    _preparar,
+    montar_csv,
+)
+from tests.municipios_exemplo import MUNICIPIOS_EXEMPLO
 
 FabricaSessao = sessionmaker[Session]
 NUMERO = "1000000000001"
@@ -197,3 +209,20 @@ def test_contagem_zera_pela_ultima_abertura_mas_a_pagina_mantem_as_novidades(
     d = c.post("/inicio", headers=AUTH).json()
     assert {i["novidade"] for i in d["melhores"]} == {"novo"}
     assert c.get("/inicio/contagem", headers=AUTH).json()["oportunidades_novas"] == 0
+
+
+def test_inicio_avisa_quando_a_lista_parou(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    # A lista do exemplo foi gerada em 11/12/2026: bem mais de 3 dias úteis antes de hoje.
+    _preparar(fabrica, tmp_path, [LINHA_OK], _recente())
+    aviso = _cliente(fabrica).post("/inicio", headers=AUTH).json()["aviso_saude"]
+    assert aviso.startswith("Atenção: RS: a lista é de 11/12/2026 e não muda há 3 dias úteis")
+
+
+def test_inicio_sem_problema_nao_traz_aviso(fabrica: FabricaSessao, tmp_path: Path) -> None:
+    _configurar(fabrica)
+    hoje = datetime.now(UTC)
+    csv = montar_csv(LINHA_OK).replace(b"11/12/2026", hoje.strftime("%d/%m/%Y").encode())
+    executar_coleta(
+        fabrica, lambda: csv, OrigemColeta.ARQUIVO, tmp_path, hoje, HORA, None, MUNICIPIOS_EXEMPLO
+    )
+    assert _cliente(fabrica).post("/inicio", headers=AUTH).json()["aviso_saude"] is None

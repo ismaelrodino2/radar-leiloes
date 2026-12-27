@@ -162,6 +162,11 @@ export function Destaques({ inicio }: { inicio: Inicio }) {
   const semNovidade = novidadeNoTopo ? `Nada mais de novo desde ${desde}.` : `Nada novo desde ${desde}.`
   return (
     <div className="space-y-6">
+      {inicio.aviso_saude && (
+        <p role="status" className="rounded-xl border bg-muted p-3 text-sm font-medium">
+          {inicio.aviso_saude}
+        </p>
+      )}
       <Secao titulo="Os melhores agora">
         {inicio.melhores.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nenhum imóvel passou em tudo agora.</p>

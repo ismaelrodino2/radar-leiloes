@@ -12,6 +12,15 @@ function item(numero: string, sobra: string, cidade = "Serra Inventada"): ItemIm
 }
 
 describe("Destaques", () => {
+  it("mostra o aviso de saúde como a API mandou, e nada quando está tudo bem", () => {
+    const aviso = "Atenção: RS: a lista é de 24/12/2026 e não muda há 3 dias úteis ou mais; a fonte pode ter parado."
+    const inicio: Inicio = { desde: DESDE, melhores: [], novidades: [], aviso_saude: aviso }
+    const { rerender } = render(<Destaques inicio={inicio} />)
+    expect(screen.getByRole("status")).toHaveTextContent(aviso)
+    rerender(<Destaques inicio={{ ...inicio, aviso_saude: null }} />)
+    expect(screen.queryByRole("status")).toBeNull()
+  })
+
   it("os melhores mostram a sobra grande e o nº 1 primeiro", () => {
     const inicio: Inicio = {
       desde: DESDE,
