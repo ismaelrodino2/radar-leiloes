@@ -29,6 +29,7 @@ from radar.core.coleta import (
     VersaoCsv,
     data_geracao_anterior,
     foi_bloqueio,
+    parece_cortada,
     proximo_download_liberado,
 )
 from radar.core.historico import comparar_listas
@@ -80,10 +81,14 @@ def executar_coleta(
     uf: str | None,
     municipios: Municipios,
 ) -> RelatorioColeta:
-    """Coleta um estado. `uf` é obrigatória no download; com arquivo vale a UF do CSV."""
+    """Coleta um estado. `uf` é obrigatória no download; com arquivo vale a UF do CSV.
+
+    O intervalo mínimo protege a Caixa: não vale para arquivo nem para a cópia do GitHub.
+    """
+    if origem != OrigemColeta.ARQUIVO and uf is None:
+        raise ValueError("o download precisa da UF do estado")
     if origem == OrigemColeta.DOWNLOAD:
-        if uf is None:
-            raise ValueError("o download precisa da UF do estado")
+        assert uf is not None
         with fabrica() as sessao:
             bloqueio = ultimo_bloqueio(sessao)
             liberada_em = proximo_download_liberado(
@@ -117,7 +122,7 @@ def executar_coleta(
             registrar_coleta(sessao, registro)
         return RelatorioColeta(registro, ignoradas, duplicados)
 
-    status_ok = 200 if origem == OrigemColeta.DOWNLOAD else None
+    status_ok = 200 if origem != OrigemColeta.ARQUIVO else None
     try:
         conteudo = obter_csv()
     except ErroDownload as erro:
@@ -156,7 +161,29 @@ def executar_coleta(
     if anterior is not None and anterior.hash == hash_csv:
         return encerrar(ResultadoColeta.SEM_MUDANCA, status_http=status_ok, hash_csv=hash_csv)
 
-    if anterior is not None and data_geracao_anterior(leitura.data_geracao, anterior.data_geracao):
+    velha = anterior is not None and data_geracao_anterior(
+        leitura.data_geracao, anterior.data_geracao
+    )
+    if origem == OrigemColeta.GITHUB and anterior is not None:
+        mesma = leitura.data_geracao is not None and leitura.data_geracao == anterior.data_geracao
+        if velha or mesma:
+            # O PC já pode ter trazido da Caixa uma lista igual ou mais nova que a da cópia.
+            return encerrar(ResultadoColeta.SEM_MUDANCA, status_http=status_ok, hash_csv=hash_csv)
+        with fabrica() as sessao:
+            ativos = len(imoveis_ativos(sessao, uf_csv))
+        if parece_cortada(len(leitura.imoveis), ativos):
+            return encerrar(
+                ResultadoColeta.FALHA,
+                status_http=status_ok,
+                hash_csv=hash_csv,
+                erro=(
+                    f"a lista veio com {len(leitura.imoveis)} imóveis e a guardada tem {ativos}: "
+                    "parece cortada; nada foi alterado"
+                ),
+                ignoradas=leitura.ignoradas,
+            )
+
+    if anterior is not None and velha:
         return encerrar(
             ResultadoColeta.FALHA,
             status_http=status_ok,

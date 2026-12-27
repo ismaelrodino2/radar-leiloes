@@ -106,6 +106,8 @@ export interface Inicio {
   desde: string
   melhores: ItemImovel[]
   novidades: ItemImovel[]
+  /** Só quando há alerta: coleta que falhou, atrasou ou lista parada. */
+  aviso_saude?: string | null
 }
 
 export interface ParcelaLocalizacao {

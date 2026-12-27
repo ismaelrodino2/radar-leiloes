@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,7 @@ from radar.adapters.banco.repositorio import ultimos_envios
 from radar.api.app import criar_app
 from radar.core.notificacao import ErroEnvio, Mensagem
 from radar.servicos.verificacao import registrar_visita
-from tests.fabricas import AGORA, AUTH, LINHA_OK, MUNICIPIOS_API, _preparar, visita
+from tests.fabricas import AUTH, LINHA_OK, MUNICIPIOS_API, _preparar, visita
 from tests.paginas import LINKS_SFI
 
 
@@ -50,7 +51,7 @@ def test_rota_exige_token(fabrica: sessionmaker[Session]) -> None:
 
 def test_rota_envia_a_ultima_rodada(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK])
-    registrar_visita(fabrica, visita(links=LINKS_SFI), AGORA)
+    registrar_visita(fabrica, visita(links=LINKS_SFI), datetime.now(UTC))
     gravador = Gravador()
     r = _cliente(fabrica, gravador).post("/email/verificacao", headers=AUTH)
     corpo = r.json()
@@ -62,7 +63,7 @@ def test_rota_envia_a_ultima_rodada(fabrica: sessionmaker[Session], tmp_path: Pa
 
 def test_rota_com_falha_devolve_o_erro(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
     _preparar(fabrica, tmp_path, [LINHA_OK])
-    registrar_visita(fabrica, visita(links=LINKS_SFI), AGORA)
+    registrar_visita(fabrica, visita(links=LINKS_SFI), datetime.now(UTC))
     r = _cliente(fabrica, Gravador(falhar=True)).post("/email/verificacao", headers=AUTH)
     assert r.status_code == 200
     assert r.json()["ok"] is False and r.json()["erro"] == "recusado"

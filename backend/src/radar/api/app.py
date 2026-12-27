@@ -75,7 +75,7 @@ from radar.servicos.avaliacao import (
     detalhar_imovel,
 )
 from radar.servicos.documentos import baixar_edital, caminho_da_matricula
-from radar.servicos.email import enviar_verificacao
+from radar.servicos.email import enviar_verificacao, saude_atual
 from radar.servicos.fila import montar_fila
 from radar.servicos.inicio import (
     abrir_radar,
@@ -329,7 +329,9 @@ def criar_app(
     def inicio() -> InicioSaida:
         with fabrica.begin() as sessao:
             configuracao = _exigir_configuracao(sessao)
-            dados = abrir_radar(sessao, configuracao, datetime.now(UTC))
+            agora = datetime.now(UTC)
+            dados = abrir_radar(sessao, configuracao, agora)
+            saude = saude_atual(sessao, agora)
             com_mapa = ufs_com_mapa(sessao.connection())
         regras = configuracao.regras
 
@@ -346,7 +348,10 @@ def criar_app(
             ]
 
         return InicioSaida(
-            desde=dados.desde, melhores=saida(dados.melhores), novidades=saida(dados.novidades)
+            desde=dados.desde,
+            melhores=saida(dados.melhores),
+            novidades=saida(dados.novidades),
+            aviso_saude=saude.texto if saude.alerta else None,
         )
 
     @app.get("/inicio/contagem", dependencies=[exigir_token])

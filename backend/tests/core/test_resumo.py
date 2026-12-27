@@ -500,3 +500,22 @@ def test_item_do_email_com_uf() -> None:
     m = renderizar_resumo(r, None)
     assert "1 · Vila Aurora – SP, " in m.texto
     assert "Vila Aurora – SP, " in m.html
+
+
+QUARTA = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
+PARADA = "RS: a lista é de 24/12/2026 e não muda há 3 dias úteis ou mais; a fonte pode ter parado."
+
+
+def test_saude_avisa_a_lista_parada_mesmo_com_a_coleta_em_dia() -> None:
+    ok = RegistroColeta(
+        QUARTA - timedelta(hours=1), OrigemColeta.DOWNLOAD, ResultadoColeta.SEM_MUDANCA
+    )
+    saude = saude_do_radar({"RS": (ok, ok)}, QUARTA, {"RS": "24/12/2026"})
+    assert saude.alerta and saude.texto == f"Atenção: {PARADA}"
+    assert not saude_do_radar({"RS": (ok, ok)}, QUARTA, {"RS": "29/12/2026"}).alerta
+
+
+def test_saude_com_falha_e_lista_parada_diz_as_duas() -> None:
+    falha = replace(FALHA_302, iniciada_em=QUARTA)
+    texto = saude_do_radar({"RS": (falha, None)}, QUARTA, {"RS": "24/12/2026"}).texto
+    assert "RS: a última coleta falhou (status 302)" in texto and PARADA in texto

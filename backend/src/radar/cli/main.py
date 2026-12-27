@@ -42,6 +42,7 @@ from radar.adapters.configuracao import (
 )
 from radar.adapters.csv_caixa import CsvInvalido, ler_csv_caixa
 from radar.adapters.download_caixa import baixar_csv_caixa, criar_cliente, url_csv
+from radar.adapters.lista_github import baixar_lista_github
 from radar.adapters.municipios import MunicipiosAusentes, carregar_municipios
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.adapters.ocr import OcrFalhou, OcrTesseract, dividir_comando
@@ -85,7 +86,7 @@ from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar
 from radar.core.imovel import Modalidade
 from radar.core.localizacao import PONTOS_PADRAO, ParametrosLocalizacao
 from radar.core.municipios import Municipios
-from radar.core.notificacao import ErroEnvio, Mensagem, Notificador
+from radar.core.notificacao import ErroEnvio, Mensagem, Notificador, RegistroEnvio
 from radar.core.preferencias import ParametrosCusto, Preferencias
 from radar.core.regras import ConfiguracaoRegras, Perfil, Regra, aplicar_perfil
 from radar.core.textos import (
@@ -101,7 +102,11 @@ from radar.core.textos import (
 from radar.servicos.analise import analisar_pendentes
 from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado, documentos_que_valem
 from radar.servicos.avaliacao_ia import avaliar
-from radar.servicos.ciclo import executar_rodada
+from radar.servicos.ciclo import (
+    baixar_lista_parada,
+    executar_rodada,
+    executar_rodada_github,
+)
 from radar.servicos.coleta import (
     RelatorioColeta,
     ResultadoEstado,
@@ -272,7 +277,12 @@ def _imprimir_relatorio(relatorio: RelatorioColeta, prefixo: str, console: Conso
             f"{registro.sairam} saíram, {registro.alterados} mudaram"
         )
     elif registro.resultado == ResultadoColeta.SEM_MUDANCA:
-        console.print(f"{quem}{rotulo} (mesmo arquivo da última coleta)")
+        motivo = (
+            "a cópia no GitHub não tem lista mais nova"
+            if registro.origem == OrigemColeta.GITHUB
+            else "mesmo arquivo da última coleta"
+        )
+        console.print(f"{quem}{rotulo} ({motivo})")
     else:
         console.print(f"{quem}{rotulo}: {escape(registro.erro or 'erro desconhecido')}")
     if relatorio.ignoradas:
@@ -427,7 +437,10 @@ def coletar(
 def ciclo(
     dados_dir: Annotated[Path | None, OPCAO_DADOS_DIR] = None,
 ) -> None:
-    """Uma rodada do ciclo diário: baixa um estado e, fechado o dia, manda o e-mail."""
+    """Uma rodada do ciclo diário: atualiza a lista e, fechado o dia, manda o e-mail.
+
+    Com RADAR_FONTE_LISTA=github, lê todos os estados da cópia pública e não acessa a Caixa.
+    """
     agora = _agora()
     console = Console(soft_wrap=True)
     prefixo = formatar_horario(agora)
@@ -443,6 +456,31 @@ def ciclo(
         if not ufs:
             console.print(f"{prefixo} · Nenhum estado escolhido: rode `radar configurar` antes.")
             raise typer.Exit(code=1)
+
+        if ambiente.fonte_lista == "github":
+            rodada_github = executar_rodada_github(
+                fabrica,
+                _baixar_do_github,
+                ufs,
+                _carregar_lista_municipios(),
+                pasta,
+                _agora,
+                notificador,
+                ambiente.link_radar or None,
+                lambda: _localizar_depois_da_coleta(fabrica, agora, console),
+            )
+            for relatorio_github in rodada_github.relatorios:
+                _imprimir_relatorio(relatorio_github, prefixo, console)
+            if rodada_github.email_dispensado:
+                console.print(f"{prefixo} · {SEM_EMAIL_HOJE}")
+            elif not rodada_github.relatorios and rodada_github.email is None:
+                console.print(f"{prefixo} · Nada a fazer: todos os estados já têm lista nova hoje.")
+            falhou = any(
+                r.registro.resultado == ResultadoColeta.FALHA for r in rodada_github.relatorios
+            )
+            if not _imprimir_envio(rodada_github.email, notificador, prefixo, console) or falhou:
+                raise typer.Exit(code=1)
+            return
 
         def depois_da_coleta() -> None:
             _localizar_depois_da_coleta(fabrica, agora, console)
@@ -476,21 +514,84 @@ def ciclo(
     if rodada.pendentes_depois:
         console.print(f"{prefixo} · Ainda faltam: {', '.join(rodada.pendentes_depois)}.")
     if rodada.email_dispensado:
-        console.print(f"{prefixo} · Sem e-mail hoje: nada mudou e está tudo bem.")
+        console.print(f"{prefixo} · {SEM_EMAIL_HOJE}")
     elif rodada.estado is None and rodada.email is None:
         console.print(
             f"{prefixo} · Nada a fazer: todos os estados já atualizaram hoje "
             "e o e-mail de hoje já saiu."
         )
-    if rodada.email is not None:
-        if rodada.email.ok:
-            arquivo = _arquivo_gravado(notificador)
-            onde = f"e-mail gravado em {arquivo}" if arquivo else "e-mail enviado"
-            console.print(f"{prefixo} · {onde} · {rodada.email.assunto}")
+    if not _imprimir_envio(rodada.email, notificador, prefixo, console) or deu_problema:
+        raise typer.Exit(code=1)
+
+
+SEM_EMAIL_HOJE = "Sem e-mail hoje: nada mudou e está tudo bem."
+
+
+def _imprimir_envio(
+    email: RegistroEnvio | None, notificador: Notificador, prefixo: str, console: Console
+) -> bool:
+    """Diz o que aconteceu com o e-mail; False só se o envio falhou."""
+    if email is None:
+        return True
+    if not email.ok:
+        typer.echo(f"{prefixo} · falha no envio: {email.erro}", err=True)
+        return False
+    arquivo = _arquivo_gravado(notificador)
+    onde = f"e-mail gravado em {arquivo}" if arquivo else "e-mail enviado"
+    console.print(f"{prefixo} · {onde} · {email.assunto}")
+    return True
+
+
+def _baixar_do_github(uf: str) -> bytes:
+    with criar_cliente() as cliente:
+        return baixar_lista_github(cliente, uf)
+
+
+@app.command()
+def apoio(
+    dados_dir: Annotated[Path | None, OPCAO_DADOS_DIR] = None,
+) -> None:
+    """O que só este computador faz quando a lista vem do GitHub, porque acessa a Caixa.
+
+    Baixa a lista de um estado direto da Caixa, só se a cópia parou, e as matrículas pendentes.
+    """
+    agora = _agora()
+    console = Console(soft_wrap=True)
+    prefixo = formatar_horario(agora)
+    with _erros_de_banco(prefixo):
+        ambiente = carregar_ambiente()
+        if ambiente.fonte_lista != "github":
+            console.print(f"{prefixo} · Nada a fazer: a lista vem da Caixa e o ciclo já faz isso.")
+            return
+        pasta = _pasta_de_dados(dados_dir, ambiente)
+        fabrica = criar_fabrica(criar_engine(ambiente.database_url))
+        intervalo = timedelta(minutes=ambiente.intervalo_minimo_minutos)
+        with fabrica() as sessao:
+            ufs = sorted(_exigir_configuracao(sessao).preferencias.estados)
+        estado = baixar_lista_parada(
+            fabrica,
+            _criar_baixador(pasta),
+            ufs,
+            _carregar_lista_municipios(),
+            pasta,
+            _agora,
+            intervalo,
+        )
+        relatorio = estado.relatorio if estado is not None else None
+        if estado is None:
+            console.print(f"{prefixo} · Lista em dia, ou a Caixa já foi consultada hoje.")
         else:
-            typer.echo(f"{prefixo} · falha no envio: {rodada.email.erro}", err=True)
-            deu_problema = True
-    if deu_problema:
+            _imprimir_estado(estado, None, intervalo, prefixo, console)
+        falhou = relatorio is not None and relatorio.registro.resultado == ResultadoColeta.FALHA
+        if relatorio is not None and not falhou:
+            _localizar_depois_da_coleta(fabrica, agora, console)
+        bloqueou = relatorio is not None and foi_bloqueio(relatorio.registro)
+        if not bloqueou:
+            resumo = _baixar_matriculas(
+                fabrica, pasta, agora, 20, console, depois_de_baixar_o_csv=relatorio is not None
+            )
+            falhou = falhou or resumo.parou_por_bloqueio
+    if falhou:
         raise typer.Exit(code=1)
 
 

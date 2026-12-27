@@ -15,6 +15,7 @@ from radar.adapters.banco.repositorio import (
     sairam_desde,
     ultima_coleta,
     ultima_coleta_ok,
+    ultima_versao,
     ultimas_visitas,
     ultimo_envio_ok,
 )
@@ -79,12 +80,14 @@ def _um_por_numero[T](itens: Iterable[T], numero: Callable[[T], str]) -> list[T]
     return unicos
 
 
-def _saude(sessao: Session, agora: datetime) -> SaudeRadar:
+def saude_atual(sessao: Session, agora: datetime) -> SaudeRadar:
     """A saúde de cada estado escolhido; sem configuração, não há estado para olhar."""
     configuracao = ler_configuracao(sessao)
     ufs = sorted(configuracao.preferencias.estados) if configuracao is not None else []
     return saude_do_radar(
-        {uf: (ultima_coleta(sessao, uf), ultima_coleta_ok(sessao, uf)) for uf in ufs}, agora
+        {uf: (ultima_coleta(sessao, uf), ultima_coleta_ok(sessao, uf)) for uf in ufs},
+        agora,
+        {uf: versao.data_geracao for uf in ufs if (versao := ultima_versao(sessao, uf))},
     )
 
 
@@ -172,7 +175,7 @@ def _resumo_diario(
         )
         ligadas = configuracao.regras.ligadas if configuracao is not None else frozenset[Regra]()
         flags = red_flags_atuais(avaliados, ligadas)
-        saude = _saude(sessao, agora)
+        saude = saude_atual(sessao, agora)
         if ficaram_de_fora:
             nomes = ", ".join(sorted(ficaram_de_fora))
             resto = saude.texto.removeprefix("Atenção: ")
@@ -225,6 +228,6 @@ def enviar_verificacao(
             avaliados,
             link_radar or None,
             ligadas=configuracao.regras.ligadas,
-            saude=_saude(sessao, agora),
+            saude=saude_atual(sessao, agora),
         )
     return _entregar(fabrica, notificador, TIPO_VERIFICACAO, mensagem, agora)

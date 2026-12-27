@@ -14,6 +14,8 @@ class Ambiente(BaseSettings):
     database_url: str
     database_url_teste: str | None = None
     intervalo_minimo_minutos: int = Field(default=60, ge=1)
+    # De onde o `radar ciclo` lê a lista: direto da Caixa ou da cópia pública no GitHub.
+    fonte_lista: Literal["caixa", "github"] = "caixa"
     api_token: str | None = None
     api_porta: int = Field(default=8765, ge=1, le=65535)
     # Pasta dos dados coletados para a API; sem ela, vale a mesma pasta padrão da CLI.
