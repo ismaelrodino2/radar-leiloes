@@ -49,6 +49,7 @@ from radar.adapters.municipios import MunicipiosAusentes, carregar_municipios
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.adapters.ocr import OcrFalhou, OcrTesseract, dividir_comando
 from radar.adapters.rotulos import RotulosInvalidos, carregar_precos, carregar_rotulos
+from radar.cli.backup import backup_comando
 from radar.cli.formato import (
     ROTULO_RESULTADO,
     formatar_horario,
@@ -135,6 +136,7 @@ NOTA_DAS_REGRAS_DA_ETAPA_2 = {
 app = typer.Typer(no_args_is_help=True)
 app.add_typer(mapas_app, name="mapas")
 app.command("localizar")(localizar_comando)
+app.command("backup")(backup_comando)
 
 
 @app.callback()

@@ -3,7 +3,12 @@ Agenda o ciclo diario do Radar no Agendador de Tarefas do Windows.
 
   .\scripts\agendar_ciclo.ps1 -SoMostrar   mostra o que seria criado, sem criar nada
   .\scripts\agendar_ciclo.ps1              cria (ou troca) a tarefa "Radar - ciclo diario"
+  .\scripts\agendar_ciclo.ps1 -Nuvem       cria a tarefa de quem usa a rodada do GitHub
   .\scripts\agendar_ciclo.ps1 -Remover     apaga a tarefa
+
+Com -Nuvem, a lista e o e-mail ficam com o GitHub, e este computador so faz o que a nuvem nao
+faz: `python -m radar apoio` (matriculas e a reserva da lista) e `python -m radar backup` (uma
+copia do banco por semana), as 9h e as 14h de Sao Paulo, ou assim que o computador ligar.
 
 A tarefa roda `python -m radar ciclo` de 2 em 2 horas, das 00:00 as 10:00 (horario de Sao
 Paulo): cada rodada baixa um estado, e o e-mail sai quando os estados fecham (ou depois das
@@ -17,6 +22,7 @@ for perdida, o Windows a executa assim que possivel.
 #>
 param(
     [switch]$SoMostrar,
+    [switch]$Nuvem,
     [switch]$Remover
 )
 
@@ -27,6 +33,11 @@ $backend = Join-Path $raiz "backend"
 $python = Join-Path $backend ".venv\Scripts\python.exe"
 # Horarios de Sao Paulo (Brasilia): o ultimo da madrugada e as duas rodadas extras de repeticao.
 $horasSp = "00:00", "02:00", "04:00", "06:00", "08:00", "10:00", "12:00", "14:00"
+$comandos = "ciclo", "apoio"
+if ($Nuvem) {
+    $horasSp = "09:00", "14:00"
+    $comandos = "apoio", "backup"
+}
 $fusoSp = [TimeZoneInfo]::FindSystemTimeZoneById("E. South America Standard Time")
 $hoje = [DateTime]::SpecifyKind((Get-Date).Date, [DateTimeKind]::Unspecified)
 $horas = $horasSp | ForEach-Object {
@@ -49,7 +60,7 @@ if ($Remover) {
 
 Write-Output "Tarefa:    $nome"
 Write-Output "Horarios:  $($horasSp -join ', ') de Sao Paulo = $($horas -join ', ') neste computador (todo dia)"
-Write-Output "Comandos:  $python -m radar ciclo; depois, $python -m radar apoio"
+Write-Output "Comandos:  $(($comandos | ForEach-Object { "$python -m radar $_" }) -join '; depois, ')"
 Write-Output "Pasta:     $backend"
 Write-Output "Extras:    iniciar assim que possivel se perdeu a execucao; rodar com bateria; limite de 1 hora"
 if ($SoMostrar) {
@@ -61,7 +72,7 @@ if (-not (Test-Path $python)) {
     throw "Nao achei $python. Rode 'uv sync' em backend/ antes."
 }
 # O apoio so faz algo com RADAR_FONTE_LISTA=github: matriculas e, se a copia parar, a lista da Caixa.
-$acoes = "ciclo", "apoio" | ForEach-Object {
+$acoes = $comandos | ForEach-Object {
     New-ScheduledTaskAction -Execute $python -Argument "-m radar $_" -WorkingDirectory $backend
 }
 $gatilhos = $horas | ForEach-Object { New-ScheduledTaskTrigger -Daily -At $_ }
