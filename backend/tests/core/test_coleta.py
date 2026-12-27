@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from radar.core.coleta import (
     OrigemColeta,
@@ -6,6 +6,7 @@ from radar.core.coleta import (
     ResultadoColeta,
     data_geracao_anterior,
     foi_bloqueio,
+    lista_parada,
     proximo_download_liberado,
 )
 
@@ -65,3 +66,20 @@ def test_foi_bloqueio() -> None:
     assert foi_bloqueio(coleta(OrigemColeta.DOWNLOAD, 500)) is False
     assert foi_bloqueio(coleta(OrigemColeta.DOWNLOAD, None)) is False
     assert foi_bloqueio(coleta(OrigemColeta.ARQUIVO, 302)) is False
+
+
+def test_lista_parada_depois_de_tres_dias_uteis() -> None:
+    # 24/12/2026 é quinta: 25, 28 e 29 são os três dias úteis (feriado conta).
+    assert lista_parada("24/12/2026", date(2026, 12, 28)) is False
+    assert lista_parada("24/12/2026", date(2026, 12, 29)) is True
+
+
+def test_fim_de_semana_nao_e_lista_parada() -> None:
+    assert lista_parada("18/12/2026", date(2026, 12, 20)) is False
+    assert lista_parada("18/12/2026", date(2026, 12, 21)) is False
+
+
+def test_lista_sem_data_valida_nao_e_dada_como_parada() -> None:
+    assert lista_parada(None, date(2026, 12, 29)) is False
+    assert lista_parada("sem data", date(2026, 12, 29)) is False
+    assert lista_parada("31/12/2026", date(2026, 12, 29)) is False

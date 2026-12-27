@@ -9,7 +9,12 @@ from html import escape
 
 from radar.core.achados import Fonte
 from radar.core.avaliado import ImovelAvaliado
-from radar.core.coleta import RegistroColeta, ResultadoColeta
+from radar.core.coleta import (
+    DIAS_UTEIS_LISTA_PARADA,
+    RegistroColeta,
+    ResultadoColeta,
+    lista_parada,
+)
 from radar.core.edital import FUSO
 from radar.core.estado import EstadoImovel
 from radar.core.formato import formatar_reais
@@ -294,8 +299,12 @@ def _problema_do_estado(
 def saude_do_radar(
     por_estado: Mapping[str, tuple[RegistroColeta | None, RegistroColeta | None]],
     agora: datetime,
+    geracoes: Mapping[str, str | None] | None = None,
 ) -> SaudeRadar:
     """Por estado, a última coleta e a última que deu certo; falha ou atraso de 26 h viram alerta.
+
+    `geracoes` é a data de geração da lista guardada de cada estado: a coleta pode dar certo todo
+    dia lendo sempre a mesma lista, e isso também é alerta.
 
     Estado sem nenhuma coleta fica de fora. Com problema, o texto só traz os estados com
     problema, cada um com a UF na frente.
@@ -309,6 +318,12 @@ def saude_do_radar(
         problema = _problema_do_estado(ultima, ultima_ok, agora)
         if problema is not None:
             problemas.append(f"{uf}: {problema}")
+        gerada = (geracoes or {}).get(uf)
+        if lista_parada(gerada, agora.astimezone(FUSO).date()):
+            problemas.append(
+                f"{uf}: a lista é de {gerada} e não muda há {DIAS_UTEIS_LISTA_PARADA} dias úteis "
+                "ou mais; a fonte pode ter parado."
+            )
     if problemas:
         return SaudeRadar(f"Atenção: {' '.join(problemas)}", alerta=True)
     partes = []

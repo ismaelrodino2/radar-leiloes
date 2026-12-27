@@ -580,3 +580,24 @@ def test_penhora_lida_por_ia_vira_red_flag_nova(
     enviar_resumo_diario(fabrica, n, AGORA + 2 * HORA, None)
     assert n.enviadas[1].assunto == "Radar: 1 red flag nova"
     assert "red flag nova: gravame (matrícula, lida por IA — confira no PDF)" in n.enviadas[1].texto
+
+
+def test_lista_parada_manda_o_email_mesmo_sem_novidade(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])  # lista gerada em 11/12/2026
+    quando = AGORA + timedelta(days=5)
+    with fabrica.begin() as s:
+        registrar_envio(
+            s,
+            RegistroEnvio(
+                "diario", quando - HORA, True, "Radar", canal="arquivo", historico_ate=999
+            ),
+        )
+        registrar_coleta(
+            s,
+            RegistroColeta(quando, OrigemColeta.DOWNLOAD, ResultadoColeta.SEM_MUDANCA, uf="RS"),
+        )
+    n = NotificadorFalso()
+    enviar_resumo_se_houver_algo(fabrica, n, quando, None)
+    assert n.enviadas[0].texto.startswith("Atenção: RS: a lista é de 11/12/2026 e não muda há")

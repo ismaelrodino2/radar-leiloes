@@ -16,8 +16,9 @@ from tests.cli.test_coletar import _configurar
 from tests.fabricas import LINHA_OK, montar_csv
 
 LINHA_SC = LINHA_OK.replace("1000000000001", "3000000000001").replace(";RS ;", ";SC ;")
-CSV_RS = montar_csv(LINHA_OK)
-CSV_SC = montar_csv(LINHA_SC)
+# Gerados na véspera do relógio dos testes: lista mais velha acenderia o aviso de lista parada.
+CSV_RS = montar_csv(LINHA_OK).replace(b"11/12/2026", b"15/12/2026")
+CSV_SC = montar_csv(LINHA_SC).replace(b"11/12/2026", b"15/12/2026")
 
 
 def _caixa_por_estado(

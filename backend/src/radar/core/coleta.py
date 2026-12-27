@@ -2,6 +2,9 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import StrEnum
 
+# Dias úteis sem lista nova a partir dos quais a fonte pode ter parado.
+DIAS_UTEIS_LISTA_PARADA = 3
+
 
 class OrigemColeta(StrEnum):
     DOWNLOAD = "download"
@@ -73,6 +76,23 @@ def _ler_data(texto: str | None) -> date | None:
         return datetime.strptime(texto.strip(), "%d/%m/%Y").date()
     except ValueError:
         return None
+
+
+def lista_parada(data_geracao: str | None, hoje: date) -> bool:
+    """True se já se passaram 3 dias úteis desde a geração da lista, contando hoje.
+
+    A lista de um dia costuma sair no seguinte. Feriado conta como dia útil. Data ausente ou
+    inválida dá False: sem data não se afirma que parou.
+    """
+    gerada = _ler_data(data_geracao)
+    if gerada is None:
+        return False
+    uteis = 0
+    dia = gerada
+    while dia < hoje and uteis < DIAS_UTEIS_LISTA_PARADA:
+        dia += timedelta(days=1)
+        uteis += dia.weekday() < 5
+    return uteis >= DIAS_UTEIS_LISTA_PARADA
 
 
 def data_geracao_anterior(nova: str | None, ultima: str | None) -> bool:
