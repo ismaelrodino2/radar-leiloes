@@ -170,3 +170,15 @@ powershell -ExecutionPolicy Bypass -File backend\scripts\agendar-email.ps1
 ```
 
 Use `-Horario` para outro horário. Para remover, use `Unregister-ScheduledTask` com o nome da tarefa que o script imprime.
+
+## Rodada na nuvem e backup
+
+O `.github/workflows/ciclo.yml` roda o `radar ciclo` às 7h23, 11h23 e 15h23 (São Paulo), sem acessar a Caixa. Ele só roda na `main` e com a variável `RADAR_NUVEM_LIGADA=true` no repositório. Os segredos ficam no ambiente `nuvem`: `RADAR_DATABASE_URL`, `RADAR_SMTP_HOST`, `RADAR_SMTP_USUARIO`, `RADAR_SMTP_SENHA`, `RADAR_EMAIL_REMETENTE` e `RADAR_EMAIL_DESTINATARIO`; a porta, se não for 587, vai na variável `RADAR_SMTP_PORTA`.
+
+- **Migração:** a nuvem nunca migra o banco. Depois de um merge com migração nova, rode `uv run python -m alembic upgrade head` no PC; até lá, a rodada falha de propósito.
+- **No PC:** `scripts/agendar_ciclo.ps1 -Nuvem` troca a tarefa do Windows por `radar apoio` e `radar backup`.
+- **Backup:** `radar backup` grava `dados/backups/radar-AAAA-MM-DD.sql.gz` uma vez por semana (`--agora` força) e guarda os 8 mais novos. Os mapas ficam de fora: refaça com `radar mapas`. Para voltar um backup, use um banco **vazio**:
+
+```bash
+gunzip -c dados/backups/radar-AAAA-MM-DD.sql.gz | docker compose exec -T banco psql -v ON_ERROR_STOP=1 -U radar -d BANCO_VAZIO
+```

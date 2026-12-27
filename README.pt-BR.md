@@ -103,7 +103,7 @@ O que o radar nunca faz, mesmo que fosse possível:
 - mostrar dado de imóvel que não veio da fonte, ou chutar um campo que a fonte não deu;
 - rodar IA sobre a lista inteira.
 
-Por enquanto cobre só a Caixa (você escolhe os estados e as cidades da lista do IBGE; os mapas de localização existem só para o RS), e roda na máquina de quem o usa: não há login, multiusuário nem deploy na nuvem.
+Por enquanto cobre só a Caixa (você escolhe os estados e as cidades da lista do IBGE; os mapas de localização existem só para o RS), e é para uma pessoa só: não há login nem multiusuário. A API e a IA rodam na máquina de quem usa. O ciclo diário pode rodar nela ou no GitHub Actions, com um Postgres hospedado (`.github/workflows/ciclo.yml`, desligado até ser configurado); a rodada na nuvem só lê a cópia pública do GitHub e nunca acessa a Caixa.
 
 ## Licença
 

@@ -85,7 +85,7 @@ The extension is thin: it only carries page text to the server. What counts as a
 
 - Works end to end for Caixa, for the states and cities you pick. The location maps exist only for Rio Grande do Sul; properties in other states show as "not found" on the map.
 - The location score is provisional (not calibrated), and the AI evaluation (`ia avaliar`) hasn't been run yet: it depends on registries labelled by hand, which can't be committed. No numbers are invented: the results table in [`README.pt-BR.md`](README.pt-BR.md) is empty until it is, and the how-to is in [`docs/avaliacao-ia.md`](docs/avaliacao-ia.md).
-- It runs on one machine: no login, multi-user mode or cloud deployment. The daily cycle needs that machine (and the database container) on during the night.
+- It's for one person: no login or multi-user mode. The API and the AI run on the user's machine. The daily cycle can run there (with the machine on) or on GitHub Actions against a hosted Postgres (`.github/workflows/ciclo.yml`, off until configured); the cloud run only reads the public GitHub copy and never contacts Caixa.
 
 ## Running it
 

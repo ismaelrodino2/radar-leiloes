@@ -27,7 +27,8 @@ def test_solta_com_excecao(fabrica: sessionmaker[Session]) -> None:
 
 PID_DA_TRAVA = text(
     "SELECT a.pid, a.state FROM pg_locks l JOIN pg_stat_activity a USING (pid) "
-    "WHERE l.locktype = 'advisory' AND l.objid = :id AND l.granted"
+    "WHERE l.locktype = 'advisory' AND l.objid = :id AND l.granted "
+    "AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())"
 )
 
 

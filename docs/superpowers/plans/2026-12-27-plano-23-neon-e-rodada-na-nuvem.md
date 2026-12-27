@@ -94,7 +94,9 @@ A assinatura junta, calculado no servidor: maior `id` de `historico_imoveis`, `c
 
 **Files:** Create `adapters/backup.py`, `cli/backup.py`; Modify `adapters/ambiente.py` (`pg_dump_comando`), `scripts/agendar_ciclo.ps1`, `.env.example`; Test `tests/adapters/test_backup.py`, `tests/cli/test_backup_cli.py`
 
-**Produces:** `radar backup [--dados-dir] [--agora]`: `pg_dump -Fc --no-owner --no-acl --exclude-table-data='mapas.*'` para `dados/backups/radar-AAAA-MM-DD.dump`.
+**Produces:** `radar backup [--dados-dir] [--agora]`: `pg_dump` em SQL, com `--no-owner --no-acl --exclude-table-data=mapas.*`, para `dados/backups/radar-AAAA-MM-DD.sql.gz`.
+
+Mudou na construção: o formato custom gravava, mas não restaurava. O Postgres marca as colunas com `pg_attver`, e o `ALTER TABLE` recusa a opção na volta. `sem_opcao_recusada` tira essas linhas do SQL.
 
 Os mapas ficam de fora: são 440 MB públicos, que `radar mapas` refaz, e gastariam o tráfego do mês.
 
@@ -117,7 +119,7 @@ Os mapas ficam de fora: são 440 MB públicos, que `radar mapas` refaz, e gastar
 Cada passo marcado com **[ok]** só acontece depois do sim do autor no chat. Nada do banco local é apagado.
 
 - [ ] Ensaio: copiar o banco local para outro banco no Docker com os mesmos comandos, para acertar a ordem e o tempo.
-- [ ] **[ok]** Parar quem grava (tarefa do Windows e `radar api`) e copiar para o Neon: `pg_dump -Fc --no-owner --no-acl --no-comments` e `pg_restore --exit-on-error --no-owner --no-acl`. O Neon precisa estar sem tabelas; se não estiver, parar.
+- [ ] **[ok]** Parar quem grava (tarefa do Windows e `radar api`) e copiar para o Neon: `pg_dump` em SQL, com `--no-owner --no-acl --no-comments`, pelo filtro `sem_opcao_recusada`, e `psql -v ON_ERROR_STOP=1`. O Neon precisa estar sem tabelas; se não estiver, parar.
 - [ ] Conferir cada tabela de `public` e `mapas` nos dois lados, com `TimeZone=UTC`: `count(*)` e `sum(hashtextextended(t::text, 0))`. A conta é feita no servidor e quase não gasta tráfego. Conferir também sequências, índices, migração 0019 e o tamanho (limite: 1 GB). Qualquer diferença para a virada.
 - [ ] **[ok]** Trocar `RADAR_DATABASE_URL` no `.env` pela do Neon, guardando a antiga em `RADAR_DATABASE_URL_LOCAL`, e pôr `RADAR_FONTE_LISTA=github`. `RADAR_DATABASE_URL_TESTE` continua no Docker. Abrir a página do Radar e o MCP e comparar as contagens com as de antes.
 - [ ] O autor cria o ambiente `nuvem` no GitHub, restrito à `main`, e cola os segredos.

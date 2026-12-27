@@ -25,6 +25,9 @@ _SEM_EFEITO_FORA = {
     "RADAR_SMTP_SENHA": "",
     "RADAR_EMAIL_REMETENTE": "",
     "RADAR_EMAIL_DESTINATARIO": "",
+    # O .env do autor pode ler a lista do GitHub; os testes do ciclo partem do padrão.
+    "RADAR_FONTE_LISTA": "caixa",
+    "RADAR_REGISTRO_PUBLICO": "false",
     "ANTHROPIC_API_KEY": "",
     "OPENAI_API_KEY": "",
     "LANGSMITH_API_KEY": "",
