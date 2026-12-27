@@ -1435,6 +1435,11 @@ def geocodificacao_guardada(
     return PrecisaoEndereco(precisao), ponto
 
 
+def chaves_geocodificadas(conexao: Connection) -> set[str]:
+    """Os endereços que já têm resposta guardada, numa consulta só."""
+    return set(conexao.execute(select(GeocodificacaoModelo.chave)).scalars())
+
+
 def guardar_geocodificacao(
     conexao: Connection,
     chave: str,
