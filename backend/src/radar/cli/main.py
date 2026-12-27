@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from functools import wraps
 from pathlib import Path
 from typing import Annotated
 
@@ -35,6 +36,7 @@ from radar.adapters.banco.repositorio import (
     ultimo_documento,
     ultimos_envios,
 )
+from radar.adapters.banco.trava import TRAVA_COLETA, trava
 from radar.adapters.configuracao import (
     ConfiguracaoInvalida,
     carregar_configuracao,
@@ -47,6 +49,7 @@ from radar.adapters.municipios import MunicipiosAusentes, carregar_municipios
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.adapters.ocr import OcrFalhou, OcrTesseract, dividir_comando
 from radar.adapters.rotulos import RotulosInvalidos, carregar_precos, carregar_rotulos
+from radar.cli.backup import backup_comando
 from radar.cli.formato import (
     ROTULO_RESULTADO,
     formatar_horario,
@@ -60,6 +63,7 @@ from radar.cli.mapas import (
     mapas_app,
     texto_resumo_localizacao,
 )
+from radar.cli.registro_publico import linha_da_localizacao, linha_do_email, linhas_da_coleta
 from radar.core.achados import Informativo
 from radar.core.achados_ia import (
     data_certidao_conferida,
@@ -132,6 +136,7 @@ NOTA_DAS_REGRAS_DA_ETAPA_2 = {
 app = typer.Typer(no_args_is_help=True)
 app.add_typer(mapas_app, name="mapas")
 app.command("localizar")(localizar_comando)
+app.command("backup")(backup_comando)
 
 
 @app.callback()
@@ -239,6 +244,38 @@ AVISO_ESTUDO = "Estudo e triagem, não assessoria jurídica nem financeira."
 
 def _abrir_banco() -> sessionmaker[Session]:
     return criar_fabrica(criar_engine(carregar_ambiente().database_url))
+
+
+OUTRA_RODADA = "Outra rodada está em andamento; nada foi feito."
+
+
+def _uma_rodada_por_vez[**P](comando: Callable[P, None]) -> Callable[P, None]:
+    """O PC e o GitHub nunca coletam ao mesmo tempo; quem chega depois sai com 0."""
+
+    @wraps(comando)
+    def com_trava(*args: P.args, **kwargs: P.kwargs) -> None:
+        prefixo = formatar_horario(_agora())
+        with _erros_de_banco(prefixo):
+            ambiente = carregar_ambiente()
+            engine = criar_engine(ambiente.database_url)
+            try:
+                with trava(criar_fabrica(engine), TRAVA_COLETA) as livre:
+                    if not livre:
+                        typer.echo(f"{prefixo} · {OUTRA_RODADA}")
+                        return
+                    comando(*args, **kwargs)
+            except (typer.Exit, SQLAlchemyError, AmbienteInvalido):
+                raise
+            except Exception as erro:
+                if not ambiente.registro_publico:
+                    raise
+                # O traceback e a mensagem poderiam trazer dados do usuário.
+                typer.echo(f"{prefixo} · erro inesperado ({type(erro).__name__})", err=True)
+                raise typer.Exit(code=1) from None
+            finally:
+                engine.dispose()
+
+    return com_trava
 
 
 @contextmanager
@@ -352,6 +389,7 @@ def _criar_baixador(dados_dir: Path) -> Callable[[str], bytes]:
 
 
 @app.command()
+@_uma_rodada_por_vez
 def coletar(
     arquivo: Annotated[
         Path | None, typer.Option(help="CSV já salvo; com ele, não acessa a rede.")
@@ -434,6 +472,7 @@ def coletar(
 
 
 @app.command()
+@_uma_rodada_por_vez
 def ciclo(
     dados_dir: Annotated[Path | None, OPCAO_DADOS_DIR] = None,
 ) -> None:
@@ -446,6 +485,9 @@ def ciclo(
     prefixo = formatar_horario(agora)
     with _erros_de_banco(prefixo):
         ambiente = carregar_ambiente()
+        publico = ambiente.registro_publico
+        if publico and ambiente.fonte_lista != "github":
+            raise AmbienteInvalido("RADAR_REGISTRO_PUBLICO só vale com RADAR_FONTE_LISTA=github.")
         pasta = _pasta_de_dados(dados_dir, ambiente)
         notificador = criar_notificador(ambiente, pasta)
         fabrica = criar_fabrica(criar_engine(ambiente.database_url))
@@ -470,7 +512,11 @@ def ciclo(
                 lambda: _localizar_depois_da_coleta(fabrica, agora, console),
             )
             for relatorio_github in rodada_github.relatorios:
-                _imprimir_relatorio(relatorio_github, prefixo, console)
+                if publico:
+                    for linha in linhas_da_coleta(relatorio_github):
+                        console.print(f"{prefixo} · {linha}")
+                else:
+                    _imprimir_relatorio(relatorio_github, prefixo, console)
             if rodada_github.email_dispensado:
                 console.print(f"{prefixo} · {SEM_EMAIL_HOJE}")
             elif not rodada_github.relatorios and rodada_github.email is None:
@@ -478,7 +524,13 @@ def ciclo(
             falhou = any(
                 r.registro.resultado == ResultadoColeta.FALHA for r in rodada_github.relatorios
             )
-            if not _imprimir_envio(rodada_github.email, notificador, prefixo, console) or falhou:
+            email = rodada_github.email
+            if publico and email is not None:
+                console.print(f"{prefixo} · {linha_do_email(email)}")
+                enviou = email.ok
+            else:
+                enviou = _imprimir_envio(email, notificador, prefixo, console)
+            if not enviou or falhou:
                 raise typer.Exit(code=1)
             return
 
@@ -548,6 +600,7 @@ def _baixar_do_github(uf: str) -> bytes:
 
 
 @app.command()
+@_uma_rodada_por_vez
 def apoio(
     dados_dir: Annotated[Path | None, OPCAO_DADOS_DIR] = None,
 ) -> None:
@@ -583,8 +636,8 @@ def apoio(
         else:
             _imprimir_estado(estado, None, intervalo, prefixo, console)
         falhou = relatorio is not None and relatorio.registro.resultado == ResultadoColeta.FALHA
-        if relatorio is not None and not falhou:
-            _localizar_depois_da_coleta(fabrica, agora, console)
+        # Em toda rodada: o Nominatim pode ter recusado o GitHub, e aqui os endereços andam.
+        _localizar_depois_da_coleta(fabrica, agora, console)
         bloqueou = relatorio is not None and foi_bloqueio(relatorio.registro)
         if not bloqueou:
             resumo = _baixar_matriculas(
@@ -602,14 +655,16 @@ def _localizar_depois_da_coleta(
 
     Roda também com --arquivo. Erro aqui não derruba a coleta.
     """
+    ambiente = carregar_ambiente()
     try:
         resumo = localizar_com_geocodificador(
-            fabrica, agora, carregar_ambiente(), limite_consultas=LIMITE_CONSULTAS_COLETA
+            fabrica, agora, ambiente, limite_consultas=LIMITE_CONSULTAS_COLETA
         )
     except SQLAlchemyError:
         console.print(f"Localização: não medi ({MENSAGEM_BANCO})")
         return
-    console.print(texto_resumo_localizacao(resumo))
+    texto = linha_da_localizacao if ambiente.registro_publico else texto_resumo_localizacao
+    console.print(texto(resumo))
 
 
 def _plural(quantidade: int, singular: str, plural: str) -> str:

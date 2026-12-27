@@ -6,7 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ColumnElement, Connection, Select, func, select
+from sqlalchemy import ColumnElement, Connection, Select, func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -1260,6 +1260,32 @@ def fotos_das_ultimas_visitas(sessao: Session) -> dict[str, tuple[str, ...]]:
     )
     # Do mais antigo ao mais novo: a última linha de cada número sobrescreve as anteriores.
     return {numero: tuple(fotos or ()) for numero, fotos in linhas}
+
+
+_ASSINATURA = text("""
+    SELECT jsonb_build_array(
+        (SELECT max(id) FROM historico_imoveis),
+        (SELECT max(id) FROM coletas),
+        (SELECT max(id) FROM documentos),
+        (SELECT max(id) FROM analises),
+        (SELECT max(id) FROM anotacoes),
+        (SELECT concat(max(id), '/', max(reprocessada_em)) FROM visitas),
+        (SELECT concat(count(*), '/', max(medido_em)) FROM medicoes_localizacao),
+        (SELECT md5(string_agg(c::text, '|' ORDER BY id)) FROM configuracao c),
+        (SELECT md5(string_agg(a::text, '|' ORDER BY id)) FROM aberturas_radar a),
+        (SELECT md5(string_agg(l::text, '|' ORDER BY id)) FROM lugares_evitados l),
+        (SELECT md5(string_agg(
+            concat_ws('/', numero, acompanhado, coalesce(valor_mercado::text, '-'),
+                      coalesce(reverificar_em::text, '-')), '|' ORDER BY numero))
+         FROM imoveis
+         WHERE acompanhado OR valor_mercado IS NOT NULL OR reverificar_em IS NOT NULL)
+    )::text
+""")
+
+
+def assinatura_dos_dados(sessao: Session) -> str:
+    """Muda quando muda qualquer dado que entra na avaliação dos imóveis; uma linha de tráfego."""
+    return str(sessao.execute(_ASSINATURA).scalar_one())
 
 
 def ler_marcas_abertura(sessao: Session) -> MarcasAbertura | None:

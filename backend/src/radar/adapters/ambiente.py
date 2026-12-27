@@ -16,6 +16,8 @@ class Ambiente(BaseSettings):
     intervalo_minimo_minutos: int = Field(default=60, ge=1)
     # De onde o `radar ciclo` lê a lista: direto da Caixa ou da cópia pública no GitHub.
     fonte_lista: Literal["caixa", "github"] = "caixa"
+    # O registro do `radar ciclo` é público (GitHub Actions): só estado, resultado e contagens.
+    registro_publico: bool = False
     api_token: str | None = None
     api_porta: int = Field(default=8765, ge=1, le=65535)
     # Pasta dos dados coletados para a API; sem ela, vale a mesma pasta padrão da CLI.
@@ -39,6 +41,8 @@ class Ambiente(BaseSettings):
         'docker run --rm -v "{pasta}:/mapas" -w /mapas ghcr.io/osgeo/gdal:ubuntu-small-3.13.4 '
         "ogr2ogr"
     )
+    # Comando do pg_dump do backup semanal; a senha vai por PGPASSWORD, nunca na linha de comando.
+    pg_dump_comando: str = "docker run --rm -e PGPASSWORD postgis/postgis:18-3.6 pg_dump"
     # Geocodificador que acha o ponto do imóvel (`radar localizar`). O público aceita no máximo 1
     # consulta por segundo; troque pela URL de um Nominatim próprio quando houver.
     nominatim_url: str = "https://nominatim.openstreetmap.org"
