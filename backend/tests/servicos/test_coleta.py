@@ -369,3 +369,47 @@ def test_adiada_por_bloqueio_antigo(fabrica: sessionmaker[Session], tmp_path: Pa
     )
     assert baixados == []
     assert resultados[0].adiada_ate == AGORA + HORA and resultados[0].adiada_por_bloqueio
+
+
+def _linhas(quantas: int) -> list[str]:
+    return [LINHA_OK.replace("1000000000001", f"10000000{n:05d}") for n in range(quantas)]
+
+
+def _csv_de(data: str, *linhas: str) -> bytes:
+    return montar_csv(*linhas).replace(b"11/12/2026", data.encode())
+
+
+def test_copia_do_github_nao_espera_intervalo(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path, ErroDownload("status 302", status_http=302))
+    rel = _coletar(fabrica, tmp_path, CSV, OrigemColeta.GITHUB, AGORA + timedelta(minutes=1))
+    assert rel.registro.resultado == "nova_versao" and rel.registro.origem == "github"
+    assert rel.registro.status_http == 200
+
+
+@pytest.mark.parametrize("data", ["11/12/2026", "10/12/2026"])
+def test_copia_do_github_igual_ou_mais_velha_e_sem_mudanca(
+    fabrica: sessionmaker[Session], tmp_path: Path, data: str
+) -> None:
+    _coletar(fabrica, tmp_path, CSV)
+    velha = _csv_de(data, *_linhas(3))
+    rel = _coletar(fabrica, tmp_path, velha, OrigemColeta.GITHUB, AGORA + HORA)
+    assert rel.registro.resultado == "sem_mudanca" and rel.registro.erro is None
+    with fabrica() as s:
+        assert set(imoveis_ativos(s)) == {"1000000000001"}
+
+
+def test_copia_do_github_cortada_e_recusada(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _coletar(fabrica, tmp_path, montar_csv(*_linhas(20)))
+    cortada = _csv_de("12/12/2026", *_linhas(9))
+    rel = _coletar(fabrica, tmp_path, cortada, OrigemColeta.GITHUB, AGORA + HORA)
+    assert rel.registro.resultado == "falha"
+    assert rel.registro.erro == (
+        "a lista veio com 9 imóveis e a guardada tem 20: parece cortada; nada foi alterado"
+    )
+    with fabrica() as s:
+        assert len(imoveis_ativos(s)) == 20
+    metade = _csv_de("12/12/2026", *_linhas(10))
+    rel = _coletar(fabrica, tmp_path, metade, OrigemColeta.GITHUB, AGORA + 2 * HORA)
+    assert rel.registro.resultado == "nova_versao" and rel.registro.sairam == 10

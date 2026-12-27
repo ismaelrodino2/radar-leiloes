@@ -9,6 +9,7 @@ DIAS_UTEIS_LISTA_PARADA = 3
 class OrigemColeta(StrEnum):
     DOWNLOAD = "download"
     ARQUIVO = "arquivo"
+    GITHUB = "github"  # a cópia pública da lista; não acessa a Caixa
 
 
 class ResultadoColeta(StrEnum):
@@ -93,6 +94,15 @@ def lista_parada(data_geracao: str | None, hoje: date) -> bool:
         dia += timedelta(days=1)
         uteis += dia.weekday() < 5
     return uteis >= DIAS_UTEIS_LISTA_PARADA
+
+
+# Abaixo disso, a lista pode mesmo encolher pela metade de um dia para o outro.
+ATIVOS_PARA_DESCONFIAR = 20
+
+
+def parece_cortada(novos: int, ativos: int) -> bool:
+    """True se a lista nova tem menos da metade dos imóveis que o estado tem guardados."""
+    return ativos >= ATIVOS_PARA_DESCONFIAR and novos * 2 < ativos
 
 
 def data_geracao_anterior(nova: str | None, ultima: str | None) -> bool:
