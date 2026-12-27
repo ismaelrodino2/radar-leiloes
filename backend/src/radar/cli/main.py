@@ -62,6 +62,7 @@ from radar.cli.mapas import (
     mapas_app,
     texto_resumo_localizacao,
 )
+from radar.cli.registro_publico import linha_da_localizacao, linha_do_email, linhas_da_coleta
 from radar.core.achados import Informativo
 from radar.core.achados_ia import (
     data_certidao_conferida,
@@ -253,13 +254,22 @@ def _uma_rodada_por_vez[**P](comando: Callable[P, None]) -> Callable[P, None]:
     def com_trava(*args: P.args, **kwargs: P.kwargs) -> None:
         prefixo = formatar_horario(_agora())
         with _erros_de_banco(prefixo):
-            engine = criar_engine(carregar_ambiente().database_url)
+            ambiente = carregar_ambiente()
+            engine = criar_engine(ambiente.database_url)
             try:
                 with trava(criar_fabrica(engine), TRAVA_COLETA) as livre:
                     if not livre:
                         typer.echo(f"{prefixo} · {OUTRA_RODADA}")
                         return
                     comando(*args, **kwargs)
+            except (typer.Exit, SQLAlchemyError, AmbienteInvalido):
+                raise
+            except Exception as erro:
+                if not ambiente.registro_publico:
+                    raise
+                # O traceback e a mensagem poderiam trazer dados do usuário.
+                typer.echo(f"{prefixo} · erro inesperado ({type(erro).__name__})", err=True)
+                raise typer.Exit(code=1) from None
             finally:
                 engine.dispose()
 
@@ -473,6 +483,9 @@ def ciclo(
     prefixo = formatar_horario(agora)
     with _erros_de_banco(prefixo):
         ambiente = carregar_ambiente()
+        publico = ambiente.registro_publico
+        if publico and ambiente.fonte_lista != "github":
+            raise AmbienteInvalido("RADAR_REGISTRO_PUBLICO só vale com RADAR_FONTE_LISTA=github.")
         pasta = _pasta_de_dados(dados_dir, ambiente)
         notificador = criar_notificador(ambiente, pasta)
         fabrica = criar_fabrica(criar_engine(ambiente.database_url))
@@ -497,7 +510,11 @@ def ciclo(
                 lambda: _localizar_depois_da_coleta(fabrica, agora, console),
             )
             for relatorio_github in rodada_github.relatorios:
-                _imprimir_relatorio(relatorio_github, prefixo, console)
+                if publico:
+                    for linha in linhas_da_coleta(relatorio_github):
+                        console.print(f"{prefixo} · {linha}")
+                else:
+                    _imprimir_relatorio(relatorio_github, prefixo, console)
             if rodada_github.email_dispensado:
                 console.print(f"{prefixo} · {SEM_EMAIL_HOJE}")
             elif not rodada_github.relatorios and rodada_github.email is None:
@@ -505,7 +522,13 @@ def ciclo(
             falhou = any(
                 r.registro.resultado == ResultadoColeta.FALHA for r in rodada_github.relatorios
             )
-            if not _imprimir_envio(rodada_github.email, notificador, prefixo, console) or falhou:
+            email = rodada_github.email
+            if publico and email is not None:
+                console.print(f"{prefixo} · {linha_do_email(email)}")
+                enviou = email.ok
+            else:
+                enviou = _imprimir_envio(email, notificador, prefixo, console)
+            if not enviou or falhou:
                 raise typer.Exit(code=1)
             return
 
@@ -630,14 +653,16 @@ def _localizar_depois_da_coleta(
 
     Roda também com --arquivo. Erro aqui não derruba a coleta.
     """
+    ambiente = carregar_ambiente()
     try:
         resumo = localizar_com_geocodificador(
-            fabrica, agora, carregar_ambiente(), limite_consultas=LIMITE_CONSULTAS_COLETA
+            fabrica, agora, ambiente, limite_consultas=LIMITE_CONSULTAS_COLETA
         )
     except SQLAlchemyError:
         console.print(f"Localização: não medi ({MENSAGEM_BANCO})")
         return
-    console.print(texto_resumo_localizacao(resumo))
+    texto = linha_da_localizacao if ambiente.registro_publico else texto_resumo_localizacao
+    console.print(texto(resumo))
 
 
 def _plural(quantidade: int, singular: str, plural: str) -> str:

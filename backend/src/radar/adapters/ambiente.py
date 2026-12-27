@@ -16,6 +16,8 @@ class Ambiente(BaseSettings):
     intervalo_minimo_minutos: int = Field(default=60, ge=1)
     # De onde o `radar ciclo` lê a lista: direto da Caixa ou da cópia pública no GitHub.
     fonte_lista: Literal["caixa", "github"] = "caixa"
+    # O registro do `radar ciclo` é público (GitHub Actions): só estado, resultado e contagens.
+    registro_publico: bool = False
     api_token: str | None = None
     api_porta: int = Field(default=8765, ge=1, le=65535)
     # Pasta dos dados coletados para a API; sem ela, vale a mesma pasta padrão da CLI.
