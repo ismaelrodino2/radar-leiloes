@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from functools import wraps
 from pathlib import Path
 from typing import Annotated
 
@@ -35,6 +36,7 @@ from radar.adapters.banco.repositorio import (
     ultimo_documento,
     ultimos_envios,
 )
+from radar.adapters.banco.trava import TRAVA_COLETA, trava
 from radar.adapters.configuracao import (
     ConfiguracaoInvalida,
     carregar_configuracao,
@@ -241,6 +243,29 @@ def _abrir_banco() -> sessionmaker[Session]:
     return criar_fabrica(criar_engine(carregar_ambiente().database_url))
 
 
+OUTRA_RODADA = "Outra rodada está em andamento; nada foi feito."
+
+
+def _uma_rodada_por_vez[**P](comando: Callable[P, None]) -> Callable[P, None]:
+    """O PC e o GitHub nunca coletam ao mesmo tempo; quem chega depois sai com 0."""
+
+    @wraps(comando)
+    def com_trava(*args: P.args, **kwargs: P.kwargs) -> None:
+        prefixo = formatar_horario(_agora())
+        with _erros_de_banco(prefixo):
+            engine = criar_engine(carregar_ambiente().database_url)
+            try:
+                with trava(criar_fabrica(engine), TRAVA_COLETA) as livre:
+                    if not livre:
+                        typer.echo(f"{prefixo} · {OUTRA_RODADA}")
+                        return
+                    comando(*args, **kwargs)
+            finally:
+                engine.dispose()
+
+    return com_trava
+
+
 @contextmanager
 def _erros_de_banco(prefixo: str | None = None) -> Iterator[None]:
     """Traduz erros de ambiente e de banco; com `prefixo`, a linha de erro começa com ele."""
@@ -352,6 +377,7 @@ def _criar_baixador(dados_dir: Path) -> Callable[[str], bytes]:
 
 
 @app.command()
+@_uma_rodada_por_vez
 def coletar(
     arquivo: Annotated[
         Path | None, typer.Option(help="CSV já salvo; com ele, não acessa a rede.")
@@ -434,6 +460,7 @@ def coletar(
 
 
 @app.command()
+@_uma_rodada_por_vez
 def ciclo(
     dados_dir: Annotated[Path | None, OPCAO_DADOS_DIR] = None,
 ) -> None:
@@ -548,6 +575,7 @@ def _baixar_do_github(uf: str) -> bytes:
 
 
 @app.command()
+@_uma_rodada_por_vez
 def apoio(
     dados_dir: Annotated[Path | None, OPCAO_DADOS_DIR] = None,
 ) -> None:
@@ -583,8 +611,8 @@ def apoio(
         else:
             _imprimir_estado(estado, None, intervalo, prefixo, console)
         falhou = relatorio is not None and relatorio.registro.resultado == ResultadoColeta.FALHA
-        if relatorio is not None and not falhou:
-            _localizar_depois_da_coleta(fabrica, agora, console)
+        # Em toda rodada: o Nominatim pode ter recusado o GitHub, e aqui os endereços andam.
+        _localizar_depois_da_coleta(fabrica, agora, console)
         bloqueou = relatorio is not None and foi_bloqueio(relatorio.registro)
         if not bloqueou:
             resumo = _baixar_matriculas(

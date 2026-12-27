@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
-from sqlalchemy import Connection, text
+from sqlalchemy import Connection
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import (
@@ -24,6 +24,7 @@ from radar.adapters.banco.repositorio import (
     medicoes_gravadas,
     status_matriculas,
 )
+from radar.adapters.banco.trava import trava
 from radar.adapters.mapas.consultas import medir, municipio_por_nome, ufs_com_mapa, versao_mapas
 from radar.adapters.nominatim import GeocoderFalhou
 from radar.core.funil import aplicar_etapa1, perto_de_passar
@@ -205,11 +206,7 @@ def localizar(
     contagem: Counter[PrecisaoEndereco] = Counter()
     sem_resposta = longe = 0
     aviso: str | None = None
-    # A trava fica presa enquanto esta transação estiver aberta.
-    with fabrica() as trava:
-        livre = trava.execute(
-            text("SELECT pg_try_advisory_xact_lock(:id)"), {"id": TRAVA_GEOCODIFICADOR}
-        ).scalar()
+    with trava(fabrica, TRAVA_GEOCODIFICADOR) as livre:
         if not livre and geocodificador is not None:
             geocodificador, aviso = None, OUTRO_PROCESSO
         for inicio in range(0, len(pendentes), LOTE):
