@@ -18,7 +18,7 @@ def feitos(monkeypatch: pytest.MonkeyPatch) -> list[date]:
     def fazer(_url: str, pasta: Path, hoje: date, _comando: str) -> Path:
         dias.append(hoje)
         pasta.mkdir(parents=True, exist_ok=True)
-        arquivo = pasta / f"radar-{hoje.isoformat()}.dump"
+        arquivo = pasta / f"radar-{hoje.isoformat()}.sql.gz"
         arquivo.write_bytes(b"x")
         return arquivo
 
