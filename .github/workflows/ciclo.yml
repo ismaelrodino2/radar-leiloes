@@ -1,0 +1,63 @@
+# A rodada diária do Radar: lê a lista da cópia pública, localiza os endereços novos e manda o
+# e-mail. Nunca acessa a Caixa. O registro daqui é público: RADAR_REGISTRO_PUBLICO tira dele tudo
+# o que é do usuário.
+#
+# Só roda com a variável RADAR_NUVEM_LIGADA=true no repositório. Os segredos ficam no ambiente
+# `nuvem`, restrito à branch main.
+name: ciclo
+
+on:
+  schedule:
+    # 7h23, 11h23 e 15h23 em São Paulo; fora da hora cheia, que o GitHub costuma atrasar.
+    - cron: "23 10,14,18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: radar-ciclo
+  cancel-in-progress: false
+
+jobs:
+  ciclo:
+    if: github.ref == 'refs/heads/main' && vars.RADAR_NUVEM_LIGADA == 'true'
+    runs-on: ubuntu-latest
+    environment: nuvem
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          enable-cache: true
+          python-version: "3.13"
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked --no-dev
+      - name: Conferir se o banco está na versão do código
+        env:
+          RADAR_DATABASE_URL: ${{ secrets.RADAR_DATABASE_URL }}
+        # A migração é feita à mão, no PC. A saída fica escondida: um erro de conexão traz o host.
+        run: |
+          if ! uv run --no-sync python -m alembic current --check-heads > /dev/null 2>&1; then
+            echo "::error::Banco fora do ar ou desatualizado: no PC, rode alembic upgrade head."
+            exit 1
+          fi
+      - name: Rodada do ciclo
+        env:
+          RADAR_DATABASE_URL: ${{ secrets.RADAR_DATABASE_URL }}
+          RADAR_SMTP_HOST: ${{ secrets.RADAR_SMTP_HOST }}
+          RADAR_SMTP_PORTA: ${{ vars.RADAR_SMTP_PORTA || '587' }}
+          RADAR_SMTP_USUARIO: ${{ secrets.RADAR_SMTP_USUARIO }}
+          RADAR_SMTP_SENHA: ${{ secrets.RADAR_SMTP_SENHA }}
+          RADAR_EMAIL_REMETENTE: ${{ secrets.RADAR_EMAIL_REMETENTE }}
+          RADAR_EMAIL_DESTINATARIO: ${{ secrets.RADAR_EMAIL_DESTINATARIO }}
+          RADAR_NOTIFICADOR: smtp
+          RADAR_FONTE_LISTA: github
+          RADAR_REGISTRO_PUBLICO: "true"
+          TZ: America/Sao_Paulo
+        run: uv run --no-sync python -m radar ciclo
