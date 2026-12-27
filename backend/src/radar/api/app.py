@@ -74,6 +74,7 @@ from radar.servicos.avaliacao import (
     avaliar_com_estado,
     detalhar_imovel,
 )
+from radar.servicos.contagem import ContagemGuardada
 from radar.servicos.documentos import baixar_edital, caminho_da_matricula
 from radar.servicos.email import enviar_verificacao, saude_atual
 from radar.servicos.fila import montar_fila
@@ -245,6 +246,7 @@ def criar_app(
         raise ValueError("token vazio")
     app = FastAPI(title="radar-leiloes", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.fabrica = fabrica
+    contagem_guardada: ContagemGuardada[ContagemSaida] = ContagemGuardada()
     app.add_exception_handler(RequestValidationError, _erro_de_validacao)  # type: ignore[arg-type]
     app.add_exception_handler(ItemInvalido, _item_invalido)  # type: ignore[arg-type]
     exigir_token = Depends(_exigir_token(token))
@@ -357,8 +359,11 @@ def criar_app(
     @app.get("/inicio/contagem", dependencies=[exigir_token])
     def contagem() -> ContagemSaida:
         with fabrica() as sessao:
-            configuracao = _exigir_configuracao(sessao)
-            novas = contar_oportunidades(sessao, configuracao, datetime.now(UTC))
+            agora = datetime.now(UTC)
+            return contagem_guardada.obter(sessao, agora, lambda: _contar(sessao, agora))
+
+    def _contar(sessao: Session, agora: datetime) -> ContagemSaida:
+        novas = contar_oportunidades(sessao, _exigir_configuracao(sessao), agora)
         if not novas:
             return ContagemSaida(oportunidades_novas=0, melhor=None)
         imovel = novas[0].resultado.imovel

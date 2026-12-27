@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -15,6 +16,7 @@ from radar.api.app import criar_app
 from radar.core.coleta import OrigemColeta
 from radar.core.inicio import MarcasAbertura
 from radar.servicos.coleta import executar_coleta
+from radar.servicos.inicio import contar_oportunidades
 from tests.fabricas import (
     AUTH,
     HORA,
@@ -106,6 +108,24 @@ def test_contagem_zera_depois_de_abrir(fabrica: FabricaSessao, tmp_path: Path) -
     c.post("/inicio", headers=AUTH)
     depois = c.get("/inicio/contagem", headers=AUTH).json()
     assert depois == {"oportunidades_novas": 0, "melhor": None}
+
+
+def test_contagem_repetida_nao_rele_a_lista(
+    fabrica: FabricaSessao, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK, LINHA_OUTRO], _recente())
+    chamadas: list[int] = []
+
+    def contar(*args: Any) -> Any:
+        chamadas.append(1)
+        return contar_oportunidades(*args)
+
+    monkeypatch.setattr("radar.api.app.contar_oportunidades", contar)
+    c = _cliente(fabrica)
+    a, b = (c.get("/inicio/contagem", headers=AUTH).json() for _ in range(2))
+    assert a == b and len(chamadas) == 1
+    c.post("/inicio", headers=AUTH)
+    assert c.get("/inicio/contagem", headers=AUTH).json()["oportunidades_novas"] == 0
 
 
 def test_contagem_nao_registra_abertura(fabrica: FabricaSessao, tmp_path: Path) -> None:
