@@ -337,3 +337,20 @@ def test_longe_com_o_mesmo_endereco_de_quem_foi_achado_e_medido(
     localizar(fabrica, AGORA, geocodificador=GeocoderDuble())
     resumo = localizar(fabrica, AGORA, geocodificador=GeocoderDuble())
     assert (resumo.ja_medidos + resumo.medidos, resumo.longe) == (2, 0)
+
+
+def test_prazo_deixa_o_resto_para_a_proxima_rodada(
+    fabrica: sessionmaker[Session], mapas_vazios: Engine, tmp_path: Path
+) -> None:
+    """A localização não pode gastar o tempo da rodada inteira: o e-mail vem depois dela."""
+    carregar_exemplo(mapas_vazios, tmp_path)
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_FLORES, LINHA_SEM_RUA], AGORA)
+    geocoder = GeocoderDuble()
+    relogio = iter([0.0, 599.0, 600.0]).__next__
+    resumo = localizar(
+        fabrica, AGORA, geocodificador=geocoder, prazo=timedelta(minutes=10), relogio=relogio
+    )
+    assert (resumo.medidos, resumo.pendentes) == (1, 1)
+    assert resumo.aviso == "chegou ao prazo de 10 minutos; o resto fica para a próxima rodada"
+    assert len(geocoder.consultas) == 1
+    assert localizar(fabrica, AGORA, geocodificador=geocoder).pendentes == 0
