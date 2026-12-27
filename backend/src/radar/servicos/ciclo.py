@@ -1,6 +1,11 @@
-"""Uma rodada do ciclo diário: baixa um estado por chamada e fecha o dia com o e-mail."""
+"""Uma rodada do ciclo diário: atualiza a lista e fecha o dia com o e-mail.
 
-from collections.abc import Callable
+Da Caixa (`executar_rodada`), um estado por chamada. Da cópia no GitHub
+(`executar_rodada_github`), todos de uma vez, sem acessar a Caixa; `baixar_lista_parada` é a
+reserva que vai à Caixa quando a cópia para.
+"""
+
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -10,14 +15,21 @@ from sqlalchemy.orm import Session, sessionmaker
 from radar.adapters.banco.repositorio import (
     ultima_coleta,
     ultima_coleta_ok,
+    ultima_tentativa_download,
+    ultima_versao,
     ultimo_download,
     ultimo_envio_ok,
 )
-from radar.core.ciclo import deve_enviar_email, pendentes
-from radar.core.coleta import RegistroColeta, ResultadoColeta
+from radar.core.ciclo import deve_enviar_email, dia_local, pendentes
+from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, lista_parada
 from radar.core.municipios import Municipios
 from radar.core.notificacao import Notificador, RegistroEnvio
-from radar.servicos.coleta import ResultadoEstado, coletar_estados
+from radar.servicos.coleta import (
+    RelatorioColeta,
+    ResultadoEstado,
+    coletar_estados,
+    executar_coleta,
+)
 from radar.servicos.email import TIPO_DIARIO, enviar_resumo_se_houver_algo
 
 
@@ -66,41 +78,146 @@ def executar_rodada(
     fila = _faltam(fabrica, ufs, relogio())
     estado: ResultadoEstado | None = None
     if fila:
-        liberada = _liberada_em(fabrica, intervalo_minimo)
-        if liberada is not None and liberada > relogio():
-            # Um download por vez, com pausa: vale também para quem roda o ciclo à mão.
-            estado = ResultadoEstado(
-                fila[0], None, adiada_ate=liberada, adiada_por_download_recente=True
-            )
-        else:
-            [estado] = coletar_estados(
-                fabrica,
-                baixar,
-                [fila[0]],
-                municipios,
-                dados_dir,
-                relogio,
-                intervalo_minimo,
-                _sem_espera,
-            )
-            if estado.relatorio is not None and (
-                estado.relatorio.registro.resultado is not ResultadoColeta.FALHA
-            ):
-                depois_da_coleta()
+        estado = _baixar_da_caixa(
+            fabrica, baixar, fila[0], municipios, dados_dir, relogio, intervalo_minimo
+        )
+        if estado.relatorio is not None and (
+            estado.relatorio.registro.resultado is not ResultadoColeta.FALHA
+        ):
+            depois_da_coleta()
     faltam = tuple(_faltam(fabrica, ufs, relogio()))
+    email, dispensado = _fechar_o_dia(fabrica, notificador, relogio(), link_radar, faltam, faltam)
+    return ResultadoRodada(estado, faltam, email, email_dispensado=dispensado)
+
+
+def _baixar_da_caixa(
+    fabrica: sessionmaker[Session],
+    baixar: Callable[[str], bytes],
+    uf: str,
+    municipios: Municipios,
+    dados_dir: Path,
+    relogio: Callable[[], datetime],
+    intervalo_minimo: timedelta,
+) -> ResultadoEstado:
+    liberada = _liberada_em(fabrica, intervalo_minimo)
+    if liberada is not None and liberada > relogio():
+        # Um download por vez, com pausa: vale também para quem roda o ciclo à mão.
+        return ResultadoEstado(uf, None, adiada_ate=liberada, adiada_por_download_recente=True)
+    [estado] = coletar_estados(
+        fabrica, baixar, [uf], municipios, dados_dir, relogio, intervalo_minimo, _sem_espera
+    )
+    return estado
+
+
+def _fechar_o_dia(
+    fabrica: sessionmaker[Session],
+    notificador: Notificador,
+    agora: datetime,
+    link_radar: str | None,
+    esperando: Sequence[str],
+    ficaram_de_fora: Sequence[str],
+) -> tuple[RegistroEnvio | None, bool]:
+    """O e-mail do dia, se for hora, e se ele foi dispensado por não haver o que dizer."""
     with fabrica() as sessao:
         marco = ultimo_envio_ok(sessao, TIPO_DIARIO, notificador.canal)
-    email: RegistroEnvio | None = None
-    era_hora = deve_enviar_email(faltam, marco.enviado_em if marco else None, relogio())
-    if era_hora:
-        email = enviar_resumo_se_houver_algo(
+    if not deve_enviar_email(esperando, marco.enviado_em if marco else None, agora):
+        return None, False
+    email = enviar_resumo_se_houver_algo(
+        fabrica, notificador, agora, link_radar, ficaram_de_fora=ficaram_de_fora
+    )
+    return email, email is None
+
+
+@dataclass(frozen=True)
+class ResultadoRodadaGithub:
+    relatorios: tuple[RelatorioColeta, ...]
+    email: RegistroEnvio | None
+    email_dispensado: bool
+
+
+def _sem_lista_nova_hoje(
+    fabrica: sessionmaker[Session], ufs: Sequence[str], agora: datetime
+) -> list[str]:
+    with fabrica() as sessao:
+        versoes = {uf: ultima_versao(sessao, uf) for uf in ufs}
+    return [
+        uf
+        for uf, versao in sorted(versoes.items())
+        if versao is None or dia_local(versao.criada_em) != dia_local(agora)
+    ]
+
+
+def executar_rodada_github(
+    fabrica: sessionmaker[Session],
+    baixar: Callable[[str], bytes],
+    ufs: list[str],
+    municipios: Municipios,
+    dados_dir: Path,
+    relogio: Callable[[], datetime],
+    notificador: Notificador,
+    link_radar: str | None,
+    depois_da_coleta: Callable[[], None],
+) -> ResultadoRodadaGithub:
+    """Lê da cópia os estados que ainda não têm lista nova hoje e, se for hora, manda o e-mail.
+
+    Achar a lista de ontem não fecha o dia: a de hoje pode sair mais tarde. O e-mail espera a
+    lista nova de todos ou a hora limite; "ficaram de fora" são só os que falharam hoje.
+    """
+    relatorios = [
+        executar_coleta(
             fabrica,
-            notificador,
+            lambda uf=uf: baixar(uf),  # type: ignore[misc]
+            OrigemColeta.GITHUB,
+            dados_dir,
             relogio(),
-            link_radar,
-            ficaram_de_fora=faltam,
+            timedelta(0),
+            uf,
+            municipios,
         )
-    return ResultadoRodada(estado, faltam, email, email_dispensado=era_hora and email is None)
+        for uf in _sem_lista_nova_hoje(fabrica, ufs, relogio())
+    ]
+    if any(r.registro.resultado is ResultadoColeta.NOVA_VERSAO for r in relatorios):
+        depois_da_coleta()
+    email, dispensado = _fechar_o_dia(
+        fabrica,
+        notificador,
+        relogio(),
+        link_radar,
+        _sem_lista_nova_hoje(fabrica, ufs, relogio()),
+        _faltam(fabrica, ufs, relogio()),
+    )
+    return ResultadoRodadaGithub(tuple(relatorios), email, dispensado)
+
+
+def baixar_lista_parada(
+    fabrica: sessionmaker[Session],
+    baixar: Callable[[str], bytes],
+    ufs: Sequence[str],
+    municipios: Municipios,
+    dados_dir: Path,
+    relogio: Callable[[], datetime],
+    intervalo_minimo: timedelta,
+) -> ResultadoEstado | None:
+    """A reserva: baixa da Caixa um estado com a lista parada (ou sem lista); None se não há.
+
+    Um estado por chamada e uma tentativa por estado por dia, para não insistir com a Caixa.
+    """
+    agora = relogio()
+    with fabrica() as sessao:
+        tentativas = {uf: ultima_tentativa_download(sessao, uf) for uf in ufs}
+        versoes = {uf: ultima_versao(sessao, uf) for uf in ufs}
+    paradas = [
+        uf
+        for uf, versao in versoes.items()
+        if versao is None or lista_parada(versao.data_geracao, dia_local(agora))
+    ]
+    # A tentativa de hoje conta como feita, tenha dado certo ou não.
+    fila = pendentes(paradas, tentativas, tentativas, agora)
+    if not fila:
+        return None
+    return _baixar_da_caixa(
+        fabrica, baixar, fila[0], municipios, dados_dir, relogio, intervalo_minimo
+    )
 
 
 def _sem_espera(pausa: timedelta) -> None:

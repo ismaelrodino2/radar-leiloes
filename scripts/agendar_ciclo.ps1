@@ -10,6 +10,8 @@ Paulo): cada rodada baixa um estado, e o e-mail sai quando os estados fecham (ou
 10h, dizendo quem ficou de fora). As rodadas extras das 12:00 e 14:00 so servem para tentar de
 novo o que foi bloqueado ou um e-mail que falhou. Os horarios sao convertidos do horario de
 Sao Paulo para o fuso deste computador, porque a regra do ciclo conta o dia em Sao Paulo.
+Com RADAR_FONTE_LISTA=github, cada rodada le todos os estados da copia no GitHub, e em seguida
+`python -m radar apoio` baixa as matriculas e, se a copia parou, a lista direto da Caixa.
 O computador e o Docker com o banco precisam estar ligados nesses horarios; se uma rodada
 for perdida, o Windows a executa assim que possivel.
 #>
@@ -47,7 +49,7 @@ if ($Remover) {
 
 Write-Output "Tarefa:    $nome"
 Write-Output "Horarios:  $($horasSp -join ', ') de Sao Paulo = $($horas -join ', ') neste computador (todo dia)"
-Write-Output "Comando:   $python -m radar ciclo"
+Write-Output "Comandos:  $python -m radar ciclo; depois, $python -m radar apoio"
 Write-Output "Pasta:     $backend"
 Write-Output "Extras:    iniciar assim que possivel se perdeu a execucao; rodar com bateria; limite de 1 hora"
 if ($SoMostrar) {
@@ -58,10 +60,13 @@ if ($SoMostrar) {
 if (-not (Test-Path $python)) {
     throw "Nao achei $python. Rode 'uv sync' em backend/ antes."
 }
-$acao = New-ScheduledTaskAction -Execute $python -Argument "-m radar ciclo" -WorkingDirectory $backend
+# O apoio so faz algo com RADAR_FONTE_LISTA=github: matriculas e, se a copia parar, a lista da Caixa.
+$acoes = "ciclo", "apoio" | ForEach-Object {
+    New-ScheduledTaskAction -Execute $python -Argument "-m radar $_" -WorkingDirectory $backend
+}
 $gatilhos = $horas | ForEach-Object { New-ScheduledTaskTrigger -Daily -At $_ }
 $config = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
     -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1)
-Register-ScheduledTask -TaskName $nome -Action $acao -Trigger $gatilhos -Settings $config `
+Register-ScheduledTask -TaskName $nome -Action $acoes -Trigger $gatilhos -Settings $config `
     -Description "Radar de leiloes: uma rodada do ciclo diario de coleta." -Force | Out-Null
 Write-Output "Tarefa '$nome' criada."

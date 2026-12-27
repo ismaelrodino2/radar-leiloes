@@ -17,9 +17,16 @@ HORA = timedelta(minutes=60)
 DUAS_HORAS = timedelta(hours=2)
 # 03h em São Paulo.
 AGORA = datetime(2026, 12, 16, 6, 0, tzinfo=UTC)
-CSV_RS = montar_csv(LINHA_OK)
-CSV_SC = montar_csv(LINHA_OK.replace("1000000000001", "3000000000001").replace(";RS ;", ";SC ;"))
-CSV_SP = montar_csv(LINHA_OK.replace("1000000000001", "2000000000001").replace(";RS ;", ";SP ;"))
+
+
+def _csv(linha: str) -> bytes:
+    """Gerado na véspera do relógio: lista mais velha acenderia o aviso de lista parada."""
+    return montar_csv(linha).replace(b"11/12/2026", b"15/12/2026")
+
+
+CSV_RS = _csv(LINHA_OK)
+CSV_SC = _csv(LINHA_OK.replace("1000000000001", "3000000000001").replace(";RS ;", ";SC ;"))
+CSV_SP = _csv(LINHA_OK.replace("1000000000001", "2000000000001").replace(";RS ;", ";SP ;"))
 CSVS: dict[str, bytes | Exception] = {"RS": CSV_RS, "SC": CSV_SC, "SP": CSV_SP}
 BLOQUEIO = ErroDownload("status 302", status_http=302)
 
