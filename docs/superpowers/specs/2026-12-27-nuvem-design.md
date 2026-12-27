@@ -1,6 +1,6 @@
 # Radar na nuvem, de graça
 
-Data: 2026-12-27. Status: proposta, aguardando aprovação.
+Data: 2026-12-27. Status: aprovada em 27/12/2026.
 
 ## Intenção
 
