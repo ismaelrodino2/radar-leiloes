@@ -16,6 +16,7 @@ from sqlalchemy import Connection
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import (
+    chaves_geocodificadas,
     geocodificacao_guardada,
     gravar_medicao,
     guardar_geocodificacao,
@@ -25,7 +26,13 @@ from radar.adapters.banco.repositorio import (
     status_matriculas,
 )
 from radar.adapters.banco.trava import trava
-from radar.adapters.mapas.consultas import medir, municipio_por_nome, ufs_com_mapa, versao_mapas
+from radar.adapters.mapas.consultas import (
+    cidades_com_mapa,
+    medir,
+    municipio_por_nome,
+    ufs_com_mapa,
+    versao_mapas,
+)
 from radar.adapters.nominatim import GeocoderFalhou
 from radar.core.funil import aplicar_etapa1, perto_de_passar
 from radar.core.geocodificacao import (
@@ -38,6 +45,7 @@ from radar.core.geocodificacao import (
 )
 from radar.core.imovel import Imovel
 from radar.core.localizacao import Medicao, Ponto, PrecisaoEndereco
+from radar.core.municipios import UFS
 
 NAO_ACHADO = Medicao(PrecisaoEndereco.NAO_ACHADO, None, None)
 # Número do advisory lock de quem consulta o geocodificador (um processo por vez).
@@ -197,6 +205,8 @@ def localizar(
         imoveis = imoveis_ativos(sessao)
         gravadas = medicoes_gravadas(sessao)
         perto = numeros_perto(sessao, imoveis)
+        cidades = cidades_com_mapa(conexao)
+        guardadas = chaves_geocodificadas(conexao)
     pendentes = [
         (imovel, hash_)
         for imovel in imoveis.values()
@@ -215,6 +225,25 @@ def localizar(
                 for imovel, hash_ in pendentes[inicio : inicio + LOTE]:
                     argumentos = (imovel.uf, imovel.cidade, imovel.bairro, imovel.endereco, None)
                     procura = perto is None or imovel.numero in perto
+                    lido = ler_endereco(imovel.endereco)
+                    chave = (
+                        None
+                        if lido is None
+                        else chave_geocodificacao(imovel.uf, imovel.cidade, lido)
+                    )
+                    # Sem resposta guardada e sem a quem perguntar: pula sem ir ao banco. São
+                    # milhares por rodada, e com o banco longe cada consulta custa caro.
+                    if (
+                        chave is not None
+                        and chave not in guardadas
+                        and (geocodificador is None or not procura)
+                        and (UFS.get(imovel.uf), chave_cidade(imovel.cidade)) in cidades
+                    ):
+                        if procura:
+                            sem_resposta += 1
+                        else:
+                            longe += 1
+                        continue
                     try:
                         medicao = medir_endereco(
                             conexao, *argumentos, geocodificador if procura else None, agora
@@ -229,6 +258,8 @@ def localizar(
                         else:
                             longe += 1
                         continue
+                    if chave is not None:
+                        guardadas.add(chave)
                     gravar_medicao(sessao, imovel.numero, medicao, hash_, versao, agora)
                     contagem[medicao.precisao] += 1
     return ResumoLocalizacao(

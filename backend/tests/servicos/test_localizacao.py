@@ -5,7 +5,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import ler_medicao
@@ -294,3 +294,46 @@ def test_longe_ja_no_cache_e_medido_sem_consultar(
     resumo = localizar(fabrica, AGORA, todos=True, geocodificador=geocoder)
     assert geocoder.consultas == []
     assert (resumo.medidos, resumo.longe) == (1, 0)
+
+
+def test_quem_esta_longe_nao_gasta_consulta_ao_banco(
+    fabrica: sessionmaker[Session], mapas_vazios: Engine, tmp_path: Path
+) -> None:
+    """Com o banco longe (Neon), uma consulta por imóvel parava a rodada na nuvem."""
+    carregar_exemplo(mapas_vazios, tmp_path)
+    _configurar(fabrica)
+
+    def consultas_com(quantos: int) -> int:
+        linhas = [
+            LINHA_LONGE.replace("1000000000003", f"10000000001{n:02d}").replace(
+                "N. 20", f"N. {200 + n}"
+            )
+            for n in range(quantos)
+        ]
+        _coletar_arquivo(fabrica, tmp_path, linhas, AGORA)
+        feitas: list[str] = []
+
+        def anotar(*args: object) -> None:
+            feitas.append(str(args[2]))
+
+        event.listen(Engine, "before_cursor_execute", anotar)
+        try:
+            resumo = localizar(fabrica, AGORA, geocodificador=GeocoderDuble())
+        finally:
+            event.remove(Engine, "before_cursor_execute", anotar)
+        assert (resumo.medidos, resumo.longe) == (0, quantos)
+        return len(feitas)
+
+    assert consultas_com(8) == consultas_com(2)
+
+
+def test_longe_com_o_mesmo_endereco_de_quem_foi_achado_e_medido(
+    fabrica: sessionmaker[Session], mapas_vazios: Engine, tmp_path: Path
+) -> None:
+    carregar_exemplo(mapas_vazios, tmp_path)
+    _configurar(fabrica)
+    longe = LINHA_LONGE.replace("N. 20", "N. 10")
+    _coletar_arquivo(fabrica, tmp_path, [LINHA_FLORES, longe], AGORA)
+    localizar(fabrica, AGORA, geocodificador=GeocoderDuble())
+    resumo = localizar(fabrica, AGORA, geocodificador=GeocoderDuble())
+    assert (resumo.ja_medidos + resumo.medidos, resumo.longe) == (2, 0)

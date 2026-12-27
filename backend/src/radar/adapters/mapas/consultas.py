@@ -57,6 +57,12 @@ def municipio_por_nome(conexao: Connection, uf: str, cidade: str) -> str | None:
     ).scalar()
 
 
+def cidades_com_mapa(conexao: Connection) -> set[tuple[str, str]]:
+    """(prefixo da UF no IBGE, cidade) de tudo que `municipio_por_nome` acharia."""
+    linhas = conexao.execute(text("SELECT codigo, chave FROM mapas.municipios"))
+    return {(codigo[:2], chave) for codigo, chave in linhas}
+
+
 def _razao(parte: Any, todo: Any) -> Decimal | None:
     if parte is None or todo is None or Decimal(todo) == 0:
         return None
