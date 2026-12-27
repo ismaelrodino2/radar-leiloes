@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -58,6 +58,8 @@ SEM_ESTADOS = "Nenhum estado escolhido: rode `radar configurar` antes (ou passe 
 # Depois da coleta (e no ciclo diário), no máximo tantos endereços novos vão ao Nominatim: a
 # 1,1 s cada, uns 6 minutos. O resto fica para a próxima rodada ou para `radar localizar`.
 LIMITE_CONSULTAS_COLETA = 300
+# A rodada na nuvem é cortada aos 30 minutos, e o e-mail vem depois da localização.
+PRAZO_LOCALIZACAO_COLETA = timedelta(minutes=10)
 OPCAO_UF = typer.Option(
     "--uf", help="Só este estado (sigla; pode repetir). Sem ela, os estados da configuração."
 )
@@ -114,9 +116,10 @@ def localizar_com_geocodificador(
     ambiente: Ambiente,
     todos: bool = False,
     limite_consultas: int | None = None,
+    prazo: timedelta | None = None,
 ) -> ResumoLocalizacao:
     with criar_geocodificador(ambiente) as geocodificador:
-        return localizar(fabrica, agora, todos, geocodificador, limite_consultas)
+        return localizar(fabrica, agora, todos, geocodificador, limite_consultas, prazo)
 
 
 def _estados(engine_url: str, escolhidos: list[str] | None) -> list[str]:

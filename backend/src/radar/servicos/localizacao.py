@@ -6,10 +6,11 @@ para nunca passar de 1 consulta por segundo no serviço público.
 """
 
 import hashlib
+import time
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from sqlalchemy import Connection
@@ -51,6 +52,9 @@ NAO_ACHADO = Medicao(PrecisaoEndereco.NAO_ACHADO, None, None)
 # Número do advisory lock de quem consulta o geocodificador (um processo por vez).
 TRAVA_GEOCODIFICADOR = 7_324_001
 OUTRO_PROCESSO = "outro processo está consultando o Nominatim; o resto fica para a próxima rodada"
+
+
+RESTO_DEPOIS = "o resto fica para a próxima rodada"
 
 
 class Geocodificador(Protocol):
@@ -189,12 +193,18 @@ def localizar(
     todos: bool = False,
     geocodificador: Geocodificador | None = None,
     limite_consultas: int | None = None,
+    prazo: timedelta | None = None,
+    relogio: Callable[[], float] = time.monotonic,
 ) -> ResumoLocalizacao:
     """Mede os imóveis ativos cujo endereço ou versão dos mapas mudou (todos, com `todos`).
 
     Com `limite_consultas`, a rodada consulta no máximo tantos endereços novos no geocodificador
     (o ciclo diário não fica horas esperando); o resto fica pendente para a próxima.
+    Com `prazo`, para de medir quando ele acaba: na nuvem, o e-mail vem depois e a rodada tem hora
+    para terminar.
     """
+    fim = None if prazo is None else relogio() + prazo.total_seconds()
+    acabou = False
     if geocodificador is not None and limite_consultas is not None:
         geocodificador = _ComLimite(geocodificador, limite_consultas)
     with fabrica() as sessao:
@@ -225,6 +235,16 @@ def localizar(
                 for imovel, hash_ in pendentes[inicio : inicio + LOTE]:
                     argumentos = (imovel.uf, imovel.cidade, imovel.bairro, imovel.endereco, None)
                     procura = perto is None or imovel.numero in perto
+                    if prazo is not None and fim is not None and not acabou and relogio() >= fim:
+                        acabou = True
+                        minutos = int(prazo.total_seconds() // 60)
+                        aviso = f"chegou ao prazo de {minutos} minutos; {RESTO_DEPOIS}"
+                    if acabou:
+                        if procura:
+                            sem_resposta += 1
+                        else:
+                            longe += 1
+                        continue
                     lido = ler_endereco(imovel.endereco)
                     chave = (
                         None

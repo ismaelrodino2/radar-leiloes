@@ -58,6 +58,7 @@ from radar.cli.formato import (
 )
 from radar.cli.mapas import (
     LIMITE_CONSULTAS_COLETA,
+    PRAZO_LOCALIZACAO_COLETA,
     localizar_com_geocodificador,
     localizar_comando,
     mapas_app,
@@ -658,7 +659,11 @@ def _localizar_depois_da_coleta(
     ambiente = carregar_ambiente()
     try:
         resumo = localizar_com_geocodificador(
-            fabrica, agora, ambiente, limite_consultas=LIMITE_CONSULTAS_COLETA
+            fabrica,
+            agora,
+            ambiente,
+            limite_consultas=LIMITE_CONSULTAS_COLETA,
+            prazo=PRAZO_LOCALIZACAO_COLETA,
         )
     except SQLAlchemyError:
         console.print(f"Localização: não medi ({MENSAGEM_BANCO})")
