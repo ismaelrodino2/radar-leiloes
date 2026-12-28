@@ -51,6 +51,15 @@ Banco vazio ou sem configuração devolve lista vazia com uma `mensagem` dizendo
 
 O arquivo `.mcp.json`, na raiz do repositório, já registra o servidor. Abra o Claude Code neste repositório: na primeira vez ele pede a sua aprovação do servidor `radar-leiloes`. O servidor lê o `.env` sozinho; o `.mcp.json` não tem segredo.
 
+### Publicado, com o PC desligado
+
+`radar.mcp.hospedado` é o mesmo servidor para o [FastMCP Gateway](https://docs.horizon.prefect.io/overview.md), que faz o login e só deixa entrar quem é da sua organização.
+
+1. `uv run python -m radar leitor` cria no banco o usuário `radar_leitor`, que só lê, e guarda a URL dele em `RADAR_MCP_DATABASE_URL`, no `.env`. Rodar de novo troca a senha.
+2. Na hospedagem, crie um servidor a partir do repositório com entrypoint `backend/src/radar/mcp/hospedado.py:mcp` e **Authentication ligado**. Deixe Requirements vazio, para valerem as versões do `uv.lock`.
+3. Cole aquela URL na variável `RADAR_DATABASE_URL`, sensível e só em Production.
+4. Em Settings, General, Data Controls, desligue "Log MCP Requests" e "Log MCP Responses": sem isso, a hospedagem guarda as respostas, que mostram quanto sobra do seu caixa.
+
 ### Claude Desktop
 
 Você mesmo edita o `claude_desktop_config.json` (menu Configurações, Desenvolvedor, Editar configuração) e troca o caminho de exemplo pelo caminho absoluto do `backend/` neste PC:

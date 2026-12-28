@@ -23,6 +23,7 @@ from radar.adapters.banco.repositorio import (
 from radar.adapters.banco.repositorio import quedas_de_preco as consultar_quedas
 from radar.adapters.banco.repositorio import ultimas_coletas as consultar_coletas
 from radar.core.achados import Achado, ResultadoRegra
+from radar.core.edital import FUSO
 from radar.core.estado import EstadoImovel
 from radar.core.imovel import Imovel, Modalidade
 from radar.core.texto import normalizar_texto
@@ -52,7 +53,7 @@ def _dinheiro(valor: Decimal) -> str:
 
 
 def _horario(valor: datetime) -> str:
-    return valor.astimezone().isoformat(timespec="seconds")
+    return valor.astimezone(FUSO).isoformat(timespec="seconds")
 
 
 def _validar(nome: str, valor: int, maximo: int) -> None:

@@ -4,6 +4,7 @@ from typing import Any
 from sqlalchemy import URL, Engine, create_engine, event
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 # Só nesta máquina ou na rede do Docker Compose (`banco`) a conexão pode ir sem cifra.
 HOSTS_LOCAIS = frozenset({"localhost", "127.0.0.1", "::1", "banco"})
@@ -27,10 +28,21 @@ def preparar_conexao(url: str, timeout_s: float | None = None) -> tuple[URL, dic
     }
 
 
-def criar_engine(url: str, somente_leitura: bool = False, timeout_s: float | None = None) -> Engine:
-    """`timeout_s` é o do socket do pg8000: vale para a conexão e para cada consulta."""
+def criar_engine(
+    url: str,
+    somente_leitura: bool = False,
+    timeout_s: float | None = None,
+    sem_pool: bool = False,
+) -> Engine:
+    """`timeout_s` é o do socket do pg8000: vale para a conexão e para cada consulta.
+
+    `sem_pool` abre uma conexão por uso, para processo que pode ser congelado entre chamadas.
+    """
     preparada, argumentos = preparar_conexao(url, timeout_s)
-    engine = create_engine(preparada, pool_pre_ping=True, connect_args=argumentos)
+    if sem_pool:
+        engine = create_engine(preparada, poolclass=NullPool, connect_args=argumentos)
+    else:
+        engine = create_engine(preparada, pool_pre_ping=True, connect_args=argumentos)
     if somente_leitura:
 
         @event.listens_for(engine, "connect")
