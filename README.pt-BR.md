@@ -2,7 +2,7 @@
 
 [English version](README.md)
 
-Radar pessoal de imóveis da Caixa nos estados e nas cidades que você escolher. Ele coleta a lista, filtra com regras determinísticas, confere a fundo só os poucos imóveis que sobram e avisa por e-mail. É um projeto de estudo e de portfólio.
+Radar pessoal de imóveis da Caixa nos estados e nas cidades que você escolher. Ele coleta a lista, filtra com regras determinísticas, confere a fundo só os poucos imóveis que sobram e avisa por e-mail. Pode rodar inteiro na sua máquina ou se atualizar sozinho na nuvem, em planos grátis, com o computador desligado. É um projeto de estudo e de portfólio.
 
 > Estudo e triagem, não assessoria jurídica nem financeira. Nada aqui substitui ler o edital, tirar a matrícula atualizada no cartório e consultar um profissional.
 
@@ -17,43 +17,55 @@ O funil tem duas etapas, e a IA só entra no fim:
 1. **Etapa 1, sobre a lista inteira.** Todo dia o radar baixa a planilha da Caixa, guarda cada versão e o histórico de cada imóvel, e aplica regras que são código comum: preço, cidade, área, tipo de venda e a conta do caixa necessário. Quem não cabe fica de fora, com o motivo guardado.
 2. **Etapa 2, só em quem passou.** Com um clique no botão play da extensão do Chrome, o radar visita a página de cada sobrevivente, lê o texto e aplica as regras de risco (ocupação, financiamento, dívidas). Em seguida baixa a matrícula e o edital, e a IA lê a matrícula (ônus, cancelamentos, fração ideal, data da certidão), sempre citando o trecho de onde tirou cada coisa.
 
-Para o usuário, aparecem duas coisas:
+Para o usuário, aparecem três coisas:
 
 - **O e-mail diário**, com o resumo do que mudou desde o último envio e o link de cada imóvel.
+- **Um servidor MCP só de leitura**, local ou publicado com login, para um assistente de IA responder "quais imóveis cabem no meu caixa?" ou "quais preços caíram esta semana?".
 - **A página do Radar**, aberta pela extensão. Ela tem uma lista em abas por estado (cabe no caixa, verificado pelo radar, red flag, fora do funil, saiu da lista, mais a aba "Quase passou" para quem reprovou por um motivo só, com quanto falta de caixa quando o motivo é o caixa), com o seletor "Ordenar por" (relevância, novos primeiro, menor caixa, maior desconto) e a chave "só novos", com preço, caixa necessário, sobra e motivo em cada linha, e uma tela de detalhe com o caixa decomposto, as red flags em vermelho, as regras conferidas, o histórico de preço e as anotações do usuário. Há também uma tela de configurações, com perfis (conservador, equilibrado, agressivo) e chaves para ligar e desligar cada regra.
 
 A **nota de localização** ajuda a não perder tempo com imóvel em lugar ruim. Ela sai só de mapas públicos (OpenStreetMap, Censo 2022 do IBGE e a mancha da enchente de maio de 2024 da UFRGS), sem IA e sem lista pronta de "bairros ruins": comércio a até 1 km, renda do setor comparada com a da cidade, distância da favela ou comunidade urbana mais próxima, se alagou em 2024, se o setor é rural e se a cidade é procurada. Cada sinal aparece com o número medido e quanto somou ou tirou. A nota entra no funil (regras "lugar que você evita" e "localização fraca") e aparece na lista e no detalhe, mas ainda é **provisória**: a calibração com lugares de referência do autor (`radar mapas calibrar`) não foi feita, e a tela avisa isso. O ponto de cada imóvel vem do Nominatim, o geocodificador do OpenStreetMap, com no máximo uma consulta por segundo e cada endereço consultado uma vez só. Os mapas são carregados por estado (setores, renda, favelas, comércio e dados da cidade); a enchente existe só para o RS. Quando o IBGE não responde, o Radar usa as cópias desses dados que o IPEA publica no GitHub (geobr e censobr) e volta ao original quando o IBGE responde de novo. Mapas: © colaboradores do OpenStreetMap (ODbL), também nos pontos do Nominatim; IBGE, Censo 2022; IPH/UFRGS (CC BY 4.0); IPEA (geobr, censobr).
 
 Na lista, a alternância **Tabela | Mapa** mostra cada imóvel com endereço medido como um ponto (Leaflet com o mapa do OpenStreetMap, sem Google e sem chave): verde para quem passou na etapa 1, vermelho para red flag, cinza para o resto e vazado quando o endereço só foi achado pela rua. Quem não tem ponto fica numa lista ao lado; nenhum ponto é inventado.
 
-A coleta pode rodar sozinha em **ciclo diário**: o comando `radar ciclo` baixa um estado por rodada, e o `scripts/agendar_ciclo.ps1` o agenda de 2 em 2 horas, de madrugada, para não pedir tudo de uma vez à Caixa. Quando os estados fecham, sai o e-mail diário; se um estado não atualizou até as 10h, o e-mail sai assim mesmo e diz qual ficou de fora. O computador (e o contêiner do banco) precisa estar ligado nesse horário.
+A coleta pode rodar sozinha em **ciclo diário**. Quando os estados fecham, sai o e-mail diário; se um estado não atualizou até as 10h, o e-mail sai assim mesmo e diz qual ficou de fora. Há dois jeitos:
+
+- **Na nuvem** (`.github/workflows/ciclo.yml`): o GitHub Actions lê uma [cópia pública diária da lista](https://github.com/xnetinho/caixa-imoveis) e grava num Postgres hospedado, três vezes por dia, com o computador desligado. O radar avisa se a lista ficar três dias úteis sem mudar.
+- **Na sua máquina** (`radar ciclo`, agendado pelo `scripts/agendar_ciclo.ps1`): direto da Caixa, um estado por rodada, de 2 em 2 horas, de madrugada, para não pedir tudo de uma vez. O computador e o contêiner do banco precisam estar ligados.
 
 Uma imagem da página do Radar ainda não está no repositório: ela mostraria dados reais, e este repositório é público.
 
 ## 3. Arquitetura
 
 ```
-┌──────────── Servidor (Python, na máquina do usuário) ───────────────┐
-│ coleta CSV → histórico → etapa 1 do funil → fila                    │
-│ baixa matrícula e edital · lê edital · IA (OCR + fluxo LangGraph)   │
-│ e-mail · API HTTP local (FastAPI) · Postgres (Docker)               │
-└────────────────────────────────▲────────────────────────────────────┘
-                                 │ HTTP em localhost, com token
+┌────────────────── Nuvem (opcional, planos grátis) ──────────────────┐
+│ GitHub Actions: ciclo diário (lista → histórico → local → e-mail)   │
+│ Servidor MCP publicado: só leitura, com login                       │
+│ Neon: Postgres + PostGIS, o mesmo banco que o PC usa                │
+└─────────────────────────────────────────────────────────────────────┘
+                                  ▲
+                                  │ TLS, certificado conferido
+┌────────────── Servidor (Python, na máquina do usuário) ─────────────┐
+│ funil · fila de visitas · API HTTP local (FastAPI)                  │
+│ baixa matrícula e edital · IA (OCR + fluxo LangGraph) · backup      │
+│ também roda o ciclo inteiro sozinho, com o Postgres no Docker       │
+└─────────────────────────────────────────────────────────────────────┘
+                                  ▲
+                                  │ HTTP em localhost, com token
 ┌────────────── Extensão do Chrome (Manifest V3, React) ──────────────┐
 │ popup: play, andamento, "abrir o Radar"                             │
-│ página do Radar: lista, detalhe, configurações, anotações           │
+│ página do Radar: início, lista/mapa, detalhe, configurações, notas  │
 │ worker: pega a fila, abre abas de fundo, lê o texto, devolve        │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-Tudo roda na máquina do usuário: o banco é um Postgres no Docker Compose (driver `pg8000`) e a API só escuta em `127.0.0.1`, protegida por um token local. O servidor fica em `backend/` e se divide em camadas:
+O banco é um Postgres (driver `pg8000`), no Docker Compose ou hospedado. A API roda sempre na máquina do usuário e só escuta em `127.0.0.1`, protegida por um token local. O servidor fica em `backend/` e se divide em camadas:
 
 - `core`: regras e domínio puros (caixa necessário, regras do funil, estados, nota de confiança, métricas de avaliação). Não importa framework, banco, HTTP nem IA.
 - `adapters`: tudo que toca o mundo (CSV e páginas da Caixa, banco, PDF, OCR com Tesseract via Docker, e-mail, IA).
 - `servicos`: casos de uso que ligam `core` e `adapters`.
 - `api`: HTTP (FastAPI).
 - `cli`: comandos do dia a dia (`python -m radar ...`).
-- `mcp`: servidor MCP somente de leitura, para um assistente de IA consultar o banco.
+- `mcp`: o servidor MCP, somente de leitura. O `mcp/hospedado.py` é a entrada da versão publicada.
 
 A extensão é fina: só leva o texto da página ao servidor. Quem decide o que é red flag é o `core`, testado em Python.
 
@@ -72,6 +84,10 @@ A extensão é fina: só leva o texto da página ao servidor. Quem decide o que 
 - **Mapas no PostGIS, conversão em container.** As consultas de distância e de "ponto dentro de polígono" rodam no banco, e o GDAL roda num container: nenhuma biblioteca de geometria com DLL própria no Windows. A distância é em linha reta (1 km para o comércio), e o `core` só recebe números, então um motor de rotas pode entrar depois sem mexer na nota.
 - **IPEA como reserva do IBGE.** O FTP do IBGE às vezes fica dias fora do ar. As cópias do IPEA entram só nessa hora e saem quando o original volta.
 - **Nominatim no lugar do CNEFE.** Os endereços do CNEFE dariam o ponto exato do número, mas, com quatro estados, levariam o banco de 1 GB para uns 9 GB. O Nominatim acha o número ou a rua, com um pouco menos de precisão, e o banco fica pequeno para o deploy. A URL é configurável, para trocar depois por um Nominatim próprio. O Parquet da cópia é lido com `pyarrow`; a geometria continua no PostGIS.
+- **A nuvem nunca acessa a Caixa.** A Caixa recusa os servidores do GitHub (HTTP 403), e o radar não tenta contornar: a nuvem lê a cópia pública, e o que depende da própria Caixa (as matrículas, ou a lista se a cópia parar) fica na máquina do usuário.
+- **Um gravador por vez.** O computador e o GitHub Actions gravam no mesmo banco, então uma trava de sessão do Postgres (advisory lock) faz o segundo sair sem mexer em nada.
+- **Privilégio mínimo no MCP publicado.** Ele conecta com um usuário do banco que só lê as tabelas necessárias, e o login da hospedagem barra as outras pessoas.
+- **Registro público, dados privados.** Os registros do GitHub Actions são públicos aqui, então a rodada na nuvem só imprime estado, resultado e contagens.
 - **TDD e arquitetura em camadas.** Primeiro o teste, visto falhando; os testes nunca chamam modelo nem Tesseract de verdade e usam textos sintéticos escritos à mão.
 - **CI e pre-commit.** Há workflows do GitHub Actions para o backend (ruff, format, mypy e pytest com Postgres) e para a extensão, e um `pre-commit` com ruff.
 
@@ -103,7 +119,7 @@ O que o radar nunca faz, mesmo que fosse possível:
 - mostrar dado de imóvel que não veio da fonte, ou chutar um campo que a fonte não deu;
 - rodar IA sobre a lista inteira.
 
-Por enquanto cobre só a Caixa (você escolhe os estados e as cidades da lista do IBGE; os mapas de localização existem só para o RS), e é para uma pessoa só: não há login nem multiusuário. A API e a IA rodam na máquina de quem usa. O ciclo diário pode rodar nela ou no GitHub Actions, com um Postgres hospedado (`.github/workflows/ciclo.yml`, desligado até ser configurado); a rodada na nuvem só lê a cópia pública do GitHub e nunca acessa a Caixa.
+Por enquanto cobre só a Caixa (você escolhe os estados e as cidades da lista do IBGE; os mapas de localização são carregados por estado, e o autor usa RS, SC, SP e MG; a mancha da enchente existe só para o RS), e é para uma pessoa só: não há multiusuário. A API da página do Radar, o download das matrículas e a IA continuam na máquina de quem usa; só o ciclo diário, o banco e o servidor MCP podem ficar na nuvem. Num fork, a rodada na nuvem fica desligada até ser configurada.
 
 ## Licença
 
