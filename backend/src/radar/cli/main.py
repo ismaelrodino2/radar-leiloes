@@ -56,6 +56,7 @@ from radar.cli.formato import (
     formatar_percentual,
     formatar_reais,
 )
+from radar.cli.leitor import leitor_comando
 from radar.cli.mapas import (
     LIMITE_CONSULTAS_COLETA,
     PRAZO_LOCALIZACAO_COLETA,
@@ -138,6 +139,7 @@ app = typer.Typer(no_args_is_help=True)
 app.add_typer(mapas_app, name="mapas")
 app.command("localizar")(localizar_comando)
 app.command("backup")(backup_comando)
+app.command("leitor")(leitor_comando)
 
 
 @app.callback()

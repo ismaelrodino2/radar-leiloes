@@ -13,6 +13,7 @@ from radar.adapters.banco.conexao import criar_engine, criar_fabrica
 from radar.adapters.banco.repositorio import criar_anotacao, gravar_configuracao, sairam_desde
 from radar.core.anotacoes import Ocupacao
 from radar.core.configuracao import Configuracao
+from radar.core.edital import FUSO
 from radar.core.regras import Perfil, Regra, aplicar_perfil
 from radar.core.textos import FICA_COM_VOCE, MENSAGEM_BANCO, NAO_VERIFICADO
 from radar.mcp.servidor import AVISO, criar_servidor
@@ -386,7 +387,7 @@ def test_imoveis_que_sairam_deduplica_mantendo_o_mais_recente(
     with fabrica() as sessao:
         saidas = sairam_desde(sessao, datetime.now(UTC) - timedelta(days=7))
     assert len(saidas) == 2  # dois `saiu` do NUMERO; o item é o mais recente
-    assert r["itens"][0]["quando"] == saidas[0].registrado_em.astimezone().isoformat(
+    assert r["itens"][0]["quando"] == saidas[0].registrado_em.astimezone(FUSO).isoformat(
         timespec="seconds"
     )
     assert datetime.fromisoformat(r["itens"][0]["quando"]).utcoffset() is not None
