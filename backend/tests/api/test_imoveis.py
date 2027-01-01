@@ -730,7 +730,7 @@ def test_anotacao_sem_ocupacao_e_texto_aparado(fabrica: FabricaSessao, tmp_path:
         ({"data": "2026-12-12", "texto": "x" * 2001, "ocupacao": None}, "texto"),
         ({"data": "2026-12-12", "texto": "ok", "ocupacao": "talvez"}, "ocupacao"),
         ({"data": "12/12/2026", "texto": "ok", "ocupacao": None}, "data"),
-        ({"data": "2027-01-01", "texto": "ok", "ocupacao": None}, "data"),
+        ({"data": "9999-12-31", "texto": "ok", "ocupacao": None}, "data"),
     ],
 )
 def test_anotacao_invalida_da_422(
