@@ -6,14 +6,20 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from radar.adapters.banco.repositorio import gravar_configuracao
+from radar.adapters.banco.repositorio import (
+    gravar_configuracao,
+    gravar_nova_versao,
+    imoveis_ativos,
+    numeros_fora_da_lista,
+)
 from radar.core.achados import Achado
 from radar.core.avaliado import ImovelAvaliado
-from radar.core.coleta import OrigemColeta
+from radar.core.coleta import OrigemColeta, VersaoCsv
 from radar.core.configuracao import Configuracao
 from radar.core.estado import EstadoImovel, StatusVisita
 from radar.core.funil import MotivoReprovacao, aplicar_etapa1
-from radar.core.imovel import Imovel, Modalidade
+from radar.core.historico import comparar_listas
+from radar.core.imovel import FonteImovel, Imovel, Modalidade
 from radar.core.localizacao import (
     Medicao,
     Ponto,
@@ -247,3 +253,19 @@ MEDICAO_FRACA = Medicao(
 
 # O hash do endereço de LINHA_OK: a medição só vale para o endereço que foi medido.
 HASH_LINHA_OK = hash_endereco(replace(_IMOVEL_PADRAO, bairro="SÃO JOÃO"))
+
+
+def gravar_do_mega(
+    fabrica: sessionmaker[Session], quando: datetime, *numeros: str, **campos: Any
+) -> Imovel:
+    """Grava a lista do Mega no RS com estes lotes (nenhum = lista vazia); devolve o modelo."""
+    lotes = [replace(_IMOVEL_PADRAO, numero=n, fonte=FonteImovel.MEGA, **campos) for n in numeros]
+    versao = VersaoCsv("m" * 64, None, "mega/x.json", quando, "RS", FonteImovel.MEGA)
+    with fabrica.begin() as s:
+        diferencas = comparar_listas(
+            imoveis_ativos(s, "RS", FonteImovel.MEGA),
+            numeros_fora_da_lista(s, "RS", FonteImovel.MEGA),
+            lotes,
+        )
+        gravar_nova_versao(s, versao, diferencas)
+    return lotes[0] if lotes else replace(_IMOVEL_PADRAO, fonte=FonteImovel.MEGA)

@@ -39,6 +39,7 @@ class VersaoCsvModelo(Base):
     arquivo: Mapped[str] = mapped_column(String(255))
     criada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     uf: Mapped[str] = mapped_column(String(2))
+    fonte: Mapped[str] = mapped_column(String(10), server_default="caixa")
 
 
 class ColetaModelo(Base):
@@ -55,6 +56,7 @@ class ColetaModelo(Base):
     alterados: Mapped[int | None] = mapped_column(Integer)
     erro: Mapped[str | None] = mapped_column(Text)
     uf: Mapped[str | None] = mapped_column(String(2))
+    fonte: Mapped[str] = mapped_column(String(10), server_default="caixa")
 
 
 class CamposImovel:
@@ -71,6 +73,7 @@ class CamposImovel:
     descricao: Mapped[str] = mapped_column(Text)
     modalidade: Mapped[str] = mapped_column(String(40))
     link: Mapped[str] = mapped_column(Text)
+    fonte: Mapped[str] = mapped_column(String(10), server_default="caixa")
 
 
 class ImovelModelo(CamposImovel, Base):

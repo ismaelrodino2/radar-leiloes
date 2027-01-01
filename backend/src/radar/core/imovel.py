@@ -3,6 +3,13 @@ from decimal import Decimal
 from enum import StrEnum
 
 
+class FonteImovel(StrEnum):
+    """O site de onde o imóvel veio. Cada fonte tem a própria lista por estado."""
+
+    CAIXA = "caixa"
+    MEGA = "mega"
+
+
 class Modalidade(StrEnum):
     VENDA_DIRETA_ONLINE = "Venda Direta Online"
     VENDA_ONLINE = "Venda Online"
@@ -33,3 +40,4 @@ class Imovel:
     descricao: str
     modalidade: Modalidade
     link: str
+    fonte: FonteImovel = FonteImovel.CAIXA

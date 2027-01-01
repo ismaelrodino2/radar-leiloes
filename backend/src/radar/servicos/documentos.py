@@ -32,7 +32,7 @@ from radar.core.documentos import (
 )
 from radar.core.edital import ler_edital
 from radar.core.funil import aplicar_etapa1
-from radar.core.imovel import Imovel
+from radar.core.imovel import FonteImovel, Imovel
 from radar.servicos.avaliacao import dados_de_localizacao
 
 PASTA_MATRICULAS = Path("caixa") / "matriculas"
@@ -57,12 +57,15 @@ def _bloqueio(erro: ErroDownload) -> bool:
 
 
 def _pendentes(fabrica: sessionmaker[Session], agora: datetime) -> list[Imovel]:
-    """Quem passa na etapa 1 (sem a regra da matrícula) e precisa de nova tentativa."""
+    """Quem passa na etapa 1 (sem a regra da matrícula) e precisa de nova tentativa.
+
+    Só os da Caixa: a URL da matrícula é montada com o número dela.
+    """
     with fabrica() as sessao:
         configuracao = ler_configuracao(sessao)
         if configuracao is None:
             return []
-        ativos = imoveis_ativos(sessao)
+        ativos = imoveis_ativos(sessao, fonte=FonteImovel.CAIXA)
         imoveis = [ativos[n] for n in sorted(ativos)]
         resultados = aplicar_etapa1(
             imoveis,

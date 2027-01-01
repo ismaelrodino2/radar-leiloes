@@ -26,7 +26,7 @@ from radar.core.regras import Regra
 from radar.servicos.avaliacao import avaliar_ativos
 from radar.servicos.documentos import baixar_edital, baixar_matriculas_pendentes
 from tests.editais import EDITAL_COMPLETO, PDF_COM_TEXTO, PDF_SEM_TEXTO, montar_pdf
-from tests.fabricas import AGORA, LINHA_OK, _preparar
+from tests.fabricas import AGORA, LINHA_OK, _preparar, gravar_do_mega
 
 PDF = b"%PDF-1.4\nconteudo de exemplo\n%%EOF"
 NUMERO_1 = "1000000000001"
@@ -400,3 +400,14 @@ def test_nao_baixa_matricula_de_lugar_evitado(
     r = baixar_matriculas_pendentes(fabrica, cliente, tmp_path, AGORA, dormir=lambda s: None)
     assert (r.baixados, r.pendentes) == (1, 0)
     assert not (tmp_path / "caixa" / "matriculas" / f"{NUMERO_3}.pdf").exists()
+
+
+def test_nao_pede_a_caixa_a_matricula_de_lote_do_mega(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    gravar_do_mega(fabrica, AGORA, "MEGA-1")
+    cliente, pedidos = _contando(httpx.Response(200, content=PDF_COM_TEXTO))
+    with cliente:
+        baixar_matriculas_pendentes(fabrica, cliente, tmp_path, AGORA, dormir=lambda _: None)
+    assert len(pedidos) == 1 and "MEGA" not in pedidos[0]

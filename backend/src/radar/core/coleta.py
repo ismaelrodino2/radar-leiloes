@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import StrEnum
 
+from radar.core.imovel import FonteImovel
+
 # Dias úteis sem lista nova a partir dos quais a fonte pode ter parado.
 DIAS_UTEIS_LISTA_PARADA = 3
 
@@ -25,6 +27,7 @@ class VersaoCsv:
     arquivo: str
     criada_em: datetime
     uf: str
+    fonte: FonteImovel = FonteImovel.CAIXA
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,7 @@ class RegistroColeta:
     alterados: int | None = None
     erro: str | None = None
     uf: str | None = None
+    fonte: FonteImovel = FonteImovel.CAIXA
 
 
 def foi_bloqueio(registro: RegistroColeta) -> bool:
