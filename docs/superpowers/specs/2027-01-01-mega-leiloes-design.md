@@ -1,6 +1,6 @@
 # Mega Leilões como segunda fonte
 
-Data: 2027-01-01. Status: aprovada em 01/01/2027, com as propostas da seção "Decisões do autor". Etapa 1 implementada na branch `feat/property-source`.
+Data: 2027-01-01. Status: aprovada em 01/01/2027, com as propostas da seção "Decisões do autor". Etapa 1 implementada na branch `feat/property-source`; etapas 2 a 5, na `feat/mega-source`.
 
 ## Intenção
 
@@ -116,7 +116,7 @@ A descrição traz "Contribuinte: CPF". O CPF é removido **antes** de gravar, r
 
 ### 7. Onde roda
 
-Na rodada diária que já existe (`ciclo`), uma vez por dia, depois da Caixa. Falta saber se o Mega aceita acesso vindo do GitHub: se recusar, a leitura passa para o PC, sem contornar. O registro público só mostra contagens.
+Na rodada diária que já existe (`ciclo`), uma vez por dia, antes da Caixa e do e-mail. Falta saber se o Mega aceita acesso vindo do GitHub: se recusar, a leitura passa para o PC, sem contornar. O registro público só diz se leu ou falhou: a contagem revelaria as preferências.
 
 ## Peso da IA
 
@@ -156,6 +156,15 @@ Antes da etapa 5, o autor testa as anteriores no PC. A migração é aplicada à
 - Se a matrícula é texto ou imagem (muda só o OCR).
 - Se um imóvel não vendido volta com outro número de lote. Se voltar, matrícula e cartório servem para ligar os dois.
 - Se o usuário só de leitura do MCP precisa de permissão nova.
+
+## O que a construção mostrou
+
+- A matrícula é imagem: precisa do OCR, como a da Caixa.
+- Só havia um leilão no ar. Os 12 lotes dele que foram conferidos usam o mesmo modelo de texto; outro leilão ainda precisa ser conferido.
+- Algumas páginas citam ação judicial. Citada, vira aviso; por conta do arrematante, conta como `GRAVAME`.
+- O desconto é calculado sobre o valor alvo, que costuma ficar perto da avaliação: o `desconto_minimo` da configuração pode reprovar boa parte dos lotes.
+- O usuário de leitura do MCP não precisa de permissão nova: nenhuma tabela nova.
+- Continua sem resposta: se o Mega aceita o GitHub Actions, e se um imóvel não vendido volta com outro número.
 
 ## Testes
 

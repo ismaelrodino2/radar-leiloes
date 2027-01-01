@@ -21,6 +21,7 @@ from radar.adapters.banco.repositorio import (
 )
 from radar.adapters.documentos_caixa import DocumentoIndisponivel, baixar_pdf
 from radar.adapters.download_caixa import ErroDownload
+from radar.adapters.mega.leitor import HOST_ARQUIVOS
 from radar.adapters.pdf_texto import PdfIlegivel, extrair_texto_pdf
 from radar.core.documentos import (
     RegistroDocumento,
@@ -36,6 +37,12 @@ from radar.core.imovel import FonteImovel, Imovel
 from radar.servicos.avaliacao import dados_de_localizacao
 
 PASTA_MATRICULAS = Path("caixa") / "matriculas"
+_PASTAS_DE_MATRICULAS = {
+    FonteImovel.CAIXA: PASTA_MATRICULAS,
+    FonteImovel.MEGA: Path("mega") / "matriculas",
+}
+# Além do redirecionamento, que já vale para a Caixa: "proibido" e "pedidos demais" do Mega.
+_STATUS_DE_RECUSA = frozenset({403, 429})
 PASTA_EDITAIS = Path("caixa") / "editais"
 # O código sai de um link da página e vira nome de arquivo e parte da URL: só letras e dígitos.
 _CODIGO_EDITAL = re.compile(r"[A-Za-z0-9]{1,40}")
@@ -56,16 +63,25 @@ def _bloqueio(erro: ErroDownload) -> bool:
     return erro.status_http is not None and 300 <= erro.status_http < 400
 
 
-def _pendentes(fabrica: sessionmaker[Session], agora: datetime) -> list[Imovel]:
-    """Quem passa na etapa 1 (sem a regra da matrícula) e precisa de nova tentativa.
+def url_da_matricula(imovel: Imovel) -> str | None:
+    """Na Caixa, montada com o número; no Mega, o link da página do lote, só do site dele."""
+    if imovel.fonte is FonteImovel.CAIXA:
+        return url_matricula(imovel.uf, imovel.numero)
+    link = imovel.lote.link_matricula if imovel.lote is not None else None
+    if link is None or not link.startswith(f"https://{HOST_ARQUIVOS}/"):
+        return None
+    return link
 
-    Só os da Caixa: a URL da matrícula é montada com o número dela.
-    """
+
+def _pendentes(
+    fabrica: sessionmaker[Session], agora: datetime, fonte: FonteImovel
+) -> list[tuple[Imovel, str]]:
+    """Quem passa na etapa 1 (sem a regra da matrícula) e precisa de nova tentativa, com a URL."""
     with fabrica() as sessao:
         configuracao = ler_configuracao(sessao)
         if configuracao is None:
             return []
-        ativos = imoveis_ativos(sessao, fonte=FonteImovel.CAIXA)
+        ativos = imoveis_ativos(sessao, fonte=fonte)
         imoveis = [ativos[n] for n in sorted(ativos)]
         resultados = aplicar_etapa1(
             imoveis,
@@ -78,13 +94,14 @@ def _pendentes(fabrica: sessionmaker[Session], agora: datetime) -> list[Imovel]:
         )
         ultimos = ultimos_documentos(sessao, TipoDocumento.MATRICULA)
     passam = sorted((r for r in resultados if r.passou), key=lambda r: r.caixa.total)
-    fila: list[Imovel] = []
+    fila: list[tuple[Imovel, str]] = []
     for r in passam:
         ultimo = ultimos.get(r.imovel.numero)
-        if precisa_baixar(
+        url = url_da_matricula(r.imovel)
+        if url is not None and precisa_baixar(
             ultimo.status if ultimo else None, ultimo.tentado_em if ultimo else None, agora
         ):
-            fila.append(r.imovel)
+            fila.append((r.imovel, url))
     return fila
 
 
@@ -97,20 +114,20 @@ def baixar_matriculas_pendentes(
     pausa_s: float = 5.0,
     dormir: Callable[[float], None] = time.sleep,
     pausa_inicial: bool = False,
+    fonte: FonteImovel = FonteImovel.CAIXA,
 ) -> ResumoDocumentos:
     """Baixa as matrículas de quem passa na etapa 1, com pausa entre os pedidos.
 
     `pausa_inicial` espera também antes do primeiro pedido: para quando a Caixa acabou de
     responder a outro pedido (o download do CSV), pois pedidos colados já levaram um 302.
     """
-    fila = _pendentes(fabrica, agora)
+    fila = _pendentes(fabrica, agora, fonte)
     baixados = indisponiveis = erros = 0
     parou = False
-    for posicao, imovel in enumerate(fila[:limite]):
+    for posicao, (imovel, url) in enumerate(fila[:limite]):
         if posicao > 0 or pausa_inicial:
             dormir(pausa_s)
-        url = url_matricula(imovel.uf, imovel.numero)
-        relativo = PASTA_MATRICULAS / f"{imovel.numero}.pdf"
+        relativo = _PASTAS_DE_MATRICULAS[fonte] / f"{imovel.numero}.pdf"
         base = RegistroDocumento(
             numero=imovel.numero,
             tipo=TipoDocumento.MATRICULA,
@@ -124,7 +141,9 @@ def baixar_matriculas_pendentes(
             registro = replace(base, status=StatusDocumento.INDISPONIVEL, status_http=404)
             indisponiveis += 1
         except ErroDownload as erro:
-            if _bloqueio(erro):
+            if _bloqueio(erro) or (
+                fonte is FonteImovel.MEGA and erro.status_http in _STATUS_DE_RECUSA
+            ):
                 parou = True
                 break
             registro = replace(

@@ -129,6 +129,10 @@ def test_item_da_lista_traz_os_campos_em_texto(fabrica: FabricaSessao, tmp_path:
         "modalidade": "Venda Direta Online",
         "preco": "150000.00",
         "rotulo_preco": "preço",
+        "fonte": "caixa",
+        "site": "Caixa",
+        "leilao_em": None,
+        "lance_inicial": None,
         "caixa_necessario": "60300.00",
         "sobra": "700.00",
         "so_pela_folga": False,
@@ -422,7 +426,7 @@ def test_detalhe_traz_a_matricula(fabrica: FabricaSessao, tmp_path: Path) -> Non
     m = c.get(f"/imoveis/{NUMERO}", headers=AUTH).json()["matricula"]
     assert m == {
         "status": None,
-        "url_caixa": f"https://venda-imoveis.caixa.gov.br/editais/matricula/RS/{NUMERO.zfill(13)}.pdf",
+        "url": f"https://venda-imoveis.caixa.gov.br/editais/matricula/RS/{NUMERO.zfill(13)}.pdf",
         "disponivel_local": False,
         "data_certidao": None,
         "analisada_por": None,

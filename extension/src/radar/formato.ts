@@ -34,6 +34,18 @@ export const AVISO_LANCE = "o lance final pode ser maior"
 export const RODAPE = "Estudo e triagem, não assessoria jurídica nem financeira."
 export const NAO_ENCONTRADO_NO_EDITAL = "não encontrado no edital"
 
+/** "página da Caixa", "no site do Mega Leilões": a preposição muda com o nome. */
+export function doSite(item: { fonte: "caixa" | "mega"; site: string }): string {
+  return item.fonte === "caixa" ? `da ${item.site}` : `do ${item.site}`
+}
+
+/** "leilão em 12/01/2027 11:50 · lance inicial R$ ..."; `null` fora dos lotes de leiloeiro. */
+export function textoDoLeilao(item: { leilao_em: string | null; lance_inicial: string | null }): string | null {
+  if (item.lance_inicial === null) return null
+  const quando = item.leilao_em === null ? "data do leilão não informada" : `leilão em ${formatarData(item.leilao_em)}`
+  return `${quando} · lance inicial ${formatarReais(item.lance_inicial)}`
+}
+
 /** "Vila Aurora – SP": a mesma cidade pode existir em dois estados. */
 export function formatarCidade(cidade: string, uf: string): string {
   return `${cidade} \u2013 ${uf}`

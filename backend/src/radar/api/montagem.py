@@ -38,11 +38,10 @@ from radar.core.achados import Achado
 from radar.core.anotacoes import Anotacao
 from radar.core.caixa import CaixaNecessario
 from radar.core.configuracao import Configuracao
-from radar.core.documentos import url_edital, url_matricula
+from radar.core.documentos import url_edital
 from radar.core.funil import perto_de_passar
 from radar.core.geocodificacao import chave_cidade
 from radar.core.historico import RegistroHistorico
-from radar.core.imovel import Modalidade
 from radar.core.inicio import Novidade
 from radar.core.localizacao import (
     ATRIBUICAO_MAPAS,
@@ -56,6 +55,7 @@ from radar.core.localizacao import (
     aviso_calibracao,
     texto_precisao,
 )
+from radar.core.lote import DadosLote
 from radar.core.municipios import UFS, Municipios
 from radar.core.ordem import falta_caixa, quase_passou
 from radar.core.preferencias import ParametrosCusto, Preferencias
@@ -63,11 +63,14 @@ from radar.core.regras import ConfiguracaoRegras, Regra
 from radar.core.regras_localizacao import TEXTO_NAO_MEDIDO, link_google_maps
 from radar.core.resumo import AVISO_TRIAGEM
 from radar.servicos.avaliacao import DetalheImovel, ImovelAvaliado
+from radar.servicos.documentos import url_da_matricula
 
 # A entrada sai do preço do CSV e do percentual financiado que você escolheu.
 ORIGEM_CSV_E_PREFERENCIA = "CSV + preferência"
 ORIGEM_PARAMETRO = "parâmetro seu"
+ORIGEM_LOTE_E_PREFERENCIA = "página do lote + preferência"
 ORIGEM_REGRA = "regra conservadora"
+ORIGEM_VENDEDOR_QUITA = "o vendedor quita, diz a página"
 
 
 def texto_decimal(valor: Decimal) -> str:
@@ -96,6 +99,7 @@ def montar_item(
 ) -> ImovelSaida:
     resultado = item.resultado
     imovel = resultado.imovel
+    lote = imovel.lote
     localizacao = resultado.localizacao
     return ImovelSaida(
         numero=imovel.numero,
@@ -104,7 +108,11 @@ def montar_item(
         bairro=imovel.bairro,
         modalidade=imovel.modalidade.value,
         preco=texto_decimal(imovel.preco),
-        rotulo_preco="lance mínimo" if imovel.modalidade is Modalidade.LEILAO_SFI else "preço",
+        rotulo_preco=imovel.rotulo_preco,
+        fonte=imovel.fonte,
+        site=imovel.fonte.site,
+        leilao_em=lote.leilao_em.isoformat() if lote is not None and lote.leilao_em else None,
+        lance_inicial=texto_decimal(lote.lance_inicial) if lote is not None else None,
         caixa_necessario=texto_decimal(resultado.caixa.total),
         sobra=texto_decimal(resultado.sobra),
         so_pela_folga=resultado.so_pela_folga,
@@ -197,13 +205,19 @@ def _localizacao(item: ImovelAvaliado) -> LocalizacaoSaida:
     )
 
 
-def parcelas(caixa: CaixaNecessario) -> list[ParcelaSaida]:
+def parcelas(caixa: CaixaNecessario, lote: DadosLote | None = None) -> list[ParcelaSaida]:
+    entrada = ORIGEM_CSV_E_PREFERENCIA if lote is None else ORIGEM_LOTE_E_PREFERENCIA
+    quita = lote is not None and lote.vendedor_quita_dividas
     linhas = (
-        ("Entrada", caixa.entrada, ORIGEM_CSV_E_PREFERENCIA),
+        ("Entrada", caixa.entrada, entrada),
         ("ITBI", caixa.itbi, ORIGEM_PARAMETRO),
         ("Registro", caixa.registro, ORIGEM_PARAMETRO),
         ("Comissão do leiloeiro", caixa.comissao, ORIGEM_PARAMETRO),
-        ("Reserva para dívidas", caixa.reserva_dividas, ORIGEM_REGRA),
+        (
+            "Reserva para dívidas",
+            caixa.reserva_dividas,
+            ORIGEM_VENDEDOR_QUITA if quita else ORIGEM_REGRA,
+        ),
         ("Manutenção (12 meses)", caixa.manutencao, ORIGEM_PARAMETRO),
     )
     return [ParcelaSaida(parcela=n, valor=texto_decimal(v), origem=o) for n, v, o in linhas]
@@ -275,7 +289,7 @@ def montar_detalhe(
         **montar_item(
             item, regras, novidade, detalhe.fotos, ufs_com_mapa=ufs_com_mapa
         ).model_dump(),
-        caixa=parcelas(item.resultado.caixa),
+        caixa=parcelas(item.resultado.caixa, imovel.lote),
         historico=[_historico(h) for h in detalhe.historico],
         achados=_achados(detalhe.achados, regras),
         achados_por_fonte=[_achado(a, regras) for a in item.achados_por_fonte],
@@ -284,7 +298,7 @@ def montar_detalhe(
         edital=_edital(detalhe),
         matricula=MatriculaSaida(
             status=status.value if status is not None else None,
-            url_caixa=url_matricula(imovel.uf, imovel.numero),
+            url=url_da_matricula(imovel),
             disponivel_local=matricula_local is not None,
             data_certidao=item.data_certidao.isoformat() if item.data_certidao else None,
             analisada_por=item.analisada_por,

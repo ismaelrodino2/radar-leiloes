@@ -459,3 +459,17 @@ def test_migracao_0020_o_que_ja_existe_e_da_caixa(url_teste: str, engine: Engine
             conexao.execute(limpar)
     with engine.connect() as conexao:
         assert _diferencas(conexao) == []
+
+
+def test_migracao_0021_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    novas = {"imoveis": "lote", "historico_imoveis": "lote", "envios": "lembretes"}
+    try:
+        command.downgrade(configuracao, "0020")
+        for tabela, coluna in novas.items():
+            assert coluna not in {c["name"] for c in inspect(engine).get_columns(tabela)}
+    finally:
+        command.upgrade(configuracao, "head")
+    for tabela, coluna in novas.items():
+        assert coluna in {c["name"] for c in inspect(engine).get_columns(tabela)}

@@ -74,7 +74,7 @@ describe("Lista", () => {
       estado: "red_flag" as const,
       motivos: ["caixa"],
       alertas: ["gravame"],
-      informativos: ["leilão encerrado, aguardando atualização da Caixa"],
+      informativos: ["leilão encerrado, aguardando atualização da lista"],
       verificacao_antiga: true,
       dados_mudaram: true,
       desconto_real: "25.00",
@@ -85,7 +85,7 @@ describe("Lista", () => {
     expect(l.getByText("Red flag")).toHaveClass("text-destructive")
     expect(l.getByText("caixa")).toBeInTheDocument()
     expect(l.getByText("gravame")).toHaveClass("text-destructive")
-    expect(l.getByText("leilão encerrado, aguardando atualização da Caixa")).toBeInTheDocument()
+    expect(l.getByText("leilão encerrado, aguardando atualização da lista")).toBeInTheDocument()
     expect(l.getByText("verificação antiga")).toBeInTheDocument()
     expect(l.getByText("os dados mudaram desde a verificação")).toBeInTheDocument()
     expect(l.getByText(/desconto real: 25,00%/)).toBeInTheDocument()

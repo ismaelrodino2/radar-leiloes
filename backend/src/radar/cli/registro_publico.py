@@ -9,6 +9,7 @@ from radar.core.coleta import ResultadoColeta
 from radar.core.notificacao import RegistroEnvio
 from radar.servicos.coleta import RelatorioColeta
 from radar.servicos.localizacao import ResumoLocalizacao
+from radar.servicos.mega import RelatorioMega
 
 
 def linhas_da_coleta(relatorio: RelatorioColeta) -> list[str]:
@@ -31,6 +32,30 @@ def linhas_da_coleta(relatorio: RelatorioColeta) -> list[str]:
     if any(contagens.values()):
         linhas.append("; ".join(f"{n} {nome}" for nome, n in contagens.items() if n) + ".")
     return linhas
+
+
+def linhas_do_mega(relatorio: RelatorioMega) -> list[str]:
+    """Vale também no PC: o texto de erro fica no banco, à vista em `radar coletas`."""
+    linhas = [
+        f"Mega · {linha}"
+        for registro in relatorio.registros
+        for linha in linhas_da_coleta(RelatorioColeta(registro, ignoradas=0, duplicados=0))
+    ]
+    if relatorio.abertos or relatorio.pendentes:
+        linhas.append(
+            f"Mega · {relatorio.abertos} páginas abertas, {relatorio.incompletos} que não deu para "
+            f"ler; {relatorio.pendentes} para a próxima leitura."
+        )
+    return linhas
+
+
+def linha_publica_do_mega(relatorio: RelatorioMega) -> str:
+    """Sem contagem nem estado: os lotes lidos já passaram pelas preferências do usuário."""
+    falha = next((r for r in relatorio.registros if r.resultado is ResultadoColeta.FALHA), None)
+    if falha is None:
+        return "Mega · lido"
+    status = f" (status {falha.status_http})" if falha.status_http is not None else ""
+    return f"Mega · falha{status}; veja com `radar coletas`"
 
 
 def linha_do_email(email: RegistroEnvio) -> str:

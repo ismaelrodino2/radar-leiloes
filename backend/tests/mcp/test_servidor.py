@@ -10,19 +10,28 @@ from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.conexao import criar_engine, criar_fabrica
-from radar.adapters.banco.repositorio import criar_anotacao, gravar_configuracao, sairam_desde
+from radar.adapters.banco.repositorio import (
+    criar_anotacao,
+    gravar_configuracao,
+    registrar_coleta,
+    sairam_desde,
+)
 from radar.core.anotacoes import Ocupacao
+from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta
 from radar.core.configuracao import Configuracao
 from radar.core.edital import FUSO
+from radar.core.imovel import FonteImovel
 from radar.core.regras import Perfil, Regra, aplicar_perfil
 from radar.core.textos import FICA_COM_VOCE, MENSAGEM_BANCO, NAO_VERIFICADO
-from radar.mcp.servidor import AVISO, criar_servidor
+from radar.mcp.servidor import AVISO, OBSERVACAO_LANCE, OBSERVACAO_VALOR_ALVO, criar_servidor
 from radar.servicos.verificacao import registrar_visita as registrar
 from tests.fabricas import (
     LINHA_OK,
     _coletar_arquivo,
     _configurar,
     custos,
+    gravar_do_mega,
+    lote_mega,
     preferencias,
     regras,
     visita,
@@ -422,3 +431,35 @@ def test_ferramentas_declaram_somente_leitura(fabrica: sessionmaker[Session]) ->
         assert t.annotations is not None, t.name
         assert t.annotations.read_only_hint is True, t.name
         assert t.annotations.open_world_hint is False, t.name
+
+
+def test_lotes_do_mega_no_mcp(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    agora = datetime.now(UTC)
+    gravar_do_mega(fabrica, agora, "MEGA-1")
+    servidor = criar_servidor(fabrica)
+    itens = {i["numero"]: i for i in _consultar(servidor, "imoveis_que_cabem")["itens"]}
+    assert itens[NUMERO]["fonte"] == "Caixa" and "leilao_em" not in itens[NUMERO]
+    lote = itens["MEGA-1"]
+    assert lote["fonte"] == "Mega Leilões" and lote["lance_inicial"] == "117800.00"
+    assert lote["leilao_em"] == "2027-01-12T11:50:00-03:00"
+    assert lote["observacao"] == OBSERVACAO_VALOR_ALVO
+    registro = RegistroColeta(
+        agora, OrigemColeta.DOWNLOAD, ResultadoColeta.SEM_MUDANCA, uf="RS", fonte=FonteImovel.MEGA
+    )
+    with fabrica.begin() as s:
+        registrar_coleta(s, registro)
+    assert _consultar(servidor, "ultimas_coletas")["itens"][0]["fonte"] == "Mega Leilões"
+    gravar_do_mega(fabrica, agora)
+    [saiu] = _consultar(servidor, "imoveis_que_sairam")["itens"]
+    assert saiu["fonte"] == "Mega Leilões"
+
+
+def test_lote_sem_valor_alvo_avisa_que_o_preco_sobe(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    gravar_do_mega(fabrica, datetime.now(UTC), "MEGA-1", lote=lote_mega({"valor_alvo": None}).lote)
+    itens = _consultar(criar_servidor(fabrica), "imoveis_que_cabem")["itens"]
+    [lote] = [i for i in itens if i["numero"] == "MEGA-1"]
+    assert lote["observacao"] == OBSERVACAO_LANCE

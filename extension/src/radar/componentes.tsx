@@ -12,6 +12,7 @@ import {
   formatarReais,
   linkSeguro,
   rotuloEstado,
+  textoDoLeilao,
 } from "./formato"
 
 // Pedaços de tela usados por mais de uma tela. Vermelho (text-destructive) só para red flag,
@@ -29,13 +30,19 @@ export function SeloEstado({ estado }: { estado: EstadoImovel }) {
   )
 }
 
-/** "o lance final pode ser maior", só quando o rótulo de preço da API é "lance mínimo". */
+/** "o lance final pode ser maior": em todo rótulo da API que é de leilão (só "preço" é preço fechado). */
 export function AvisoLance({ rotulo, className = "text-xs text-muted-foreground" }: { rotulo: string; className?: string }) {
-  if (rotulo !== "lance mínimo") return null
+  if (rotulo === "preço") return null
   return <div className={className}>{AVISO_LANCE}</div>
 }
 
-/** Preço com o rótulo da API; o "lance mínimo" do leilão SFI vem com o aviso. */
+/** A data e o lance inicial do lote de leiloeiro; nada nos imóveis da Caixa. */
+export function LinhaDoLeilao({ item, className }: { item: ItemImovel; className?: string }) {
+  const texto = textoDoLeilao(item)
+  return texto === null ? null : <div className={className}>{texto}</div>
+}
+
+/** Preço com o rótulo da API; o de leilão vem com o aviso. */
 export function Preco({ preco, rotulo }: { preco: string; rotulo: string }) {
   return (
     <div>

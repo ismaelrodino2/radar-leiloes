@@ -16,6 +16,10 @@ export const ITEM: ItemImovel = {
   modalidade: "Venda Direta Online",
   preco: "150000.00",
   rotulo_preco: "preço",
+  fonte: "caixa",
+  site: "Caixa",
+  leilao_em: null,
+  lance_inicial: null,
   caixa_necessario: "60300.00",
   sobra: "700.00",
   so_pela_folga: false,
@@ -133,7 +137,7 @@ export const DETALHE: DetalheImovel = {
   },
   matricula: {
     status: "baixado",
-    url_caixa: "https://venda-imoveis.caixa.gov.br/editais/matricula/RS/1000000000001.pdf",
+    url: "https://venda-imoveis.caixa.gov.br/editais/matricula/RS/1000000000001.pdf",
     disponivel_local: true,
     data_certidao: null,
     analisada_por: null,
@@ -230,5 +234,25 @@ export const DETALHE_COM_IA_CONFIANCA_BAIXA: DetalheImovel = {
     confianca: "0.60",
     confianca_baixa: true,
     motivos_confianca: ["trecho do R-9 não encontrado"],
+  },
+}
+
+/** Um lote do Mega Leilões: a extensão não o visita, e os dados do leilão vêm da página do lote. */
+export const DETALHE_MEGA: DetalheImovel = {
+  ...DETALHE,
+  numero: "MEGA-1",
+  modalidade: "Leilão condicionado",
+  rotulo_preco: "valor alvo",
+  fonte: "mega",
+  site: "Mega Leilões",
+  leilao_em: "2027-01-12T11:50:00-03:00",
+  lance_inicial: "117800.00",
+  link: "https://www.megaleiloes.com.br/imoveis/apartamentos/sp/vila-aurora/teste-x1",
+  edital: null,
+  pode_verificar: false,
+  matricula: {
+    ...DETALHE.matricula,
+    status: "indisponivel",
+    url: "https://cdn1.megaleiloes.com.br/batches/1/megaleiloes_matricula_X1.pdf",
   },
 }

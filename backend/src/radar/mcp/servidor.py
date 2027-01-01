@@ -39,6 +39,8 @@ MENSAGEM_SEM_CONFIGURACAO = (
 )
 MENSAGEM_SEM_COLETA = "Nenhuma coleta no banco ainda. Rode `radar coletar` primeiro."
 OBSERVACAO_SFI = "preço é o lance mínimo; o lance final pode ser maior"
+OBSERVACAO_VALOR_ALVO = "preço é o valor alvo do vendedor; o lance final pode ser maior"
+OBSERVACAO_LANCE = "preço é o lance inicial; o lance final pode ser bem maior"
 
 _registro = logging.getLogger(__name__)
 SOMENTE_LEITURA = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -86,6 +88,24 @@ def _identificacao(imovel: Imovel) -> dict[str, Any]:
         "cidade": imovel.cidade,
         "uf": imovel.uf,
         "bairro": imovel.bairro,
+        "fonte": imovel.fonte.site,
+    }
+
+
+def _observacao(imovel: Imovel) -> str | None:
+    if imovel.lote is not None:
+        return OBSERVACAO_LANCE if imovel.lote.valor_alvo is None else OBSERVACAO_VALOR_ALVO
+    return OBSERVACAO_SFI if imovel.modalidade is Modalidade.LEILAO_SFI else None
+
+
+def _dados_do_leilao(imovel: Imovel) -> dict[str, Any]:
+    """Só dos lotes de leiloeiro; nos da Caixa, nenhum campo a mais."""
+    lote = imovel.lote
+    if lote is None:
+        return {}
+    return {
+        "leilao_em": _horario(lote.leilao_em) if lote.leilao_em is not None else None,
+        "lance_inicial": _dinheiro(lote.lance_inicial),
     }
 
 
@@ -111,8 +131,9 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
 
     @servidor.tool(annotations=SOMENTE_LEITURA)
     def imoveis_que_cabem(cidade: str | None = None, limite: int = 20) -> dict[str, Any]:
-        """Lista os imóveis ativos que passam no funil e cabem no caixa, do menor ao maior
-        caixa necessário; `cidade` filtra. Só leitura: não coleta nem grava nada."""
+        """Lista os imóveis ativos (da Caixa e do Mega Leilões) que passam no funil e cabem no
+        caixa, do menor ao maior caixa necessário; `cidade` filtra. Só leitura: não coleta nem
+        grava nada."""
         _validar("limite", limite, LIMITE_MAXIMO)
         with _sessao(fabrica) as sessao:
             configuracao = ler_configuracao(sessao)
@@ -156,9 +177,8 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
                 "verificacao_antiga": av.verificacao_antiga,
                 "dados_mudaram": av.dados_mudaram,
                 "achados_da_visita": _achados_da_visita(av),
-                "observacao": (
-                    OBSERVACAO_SFI if r.imovel.modalidade == Modalidade.LEILAO_SFI else None
-                ),
+                "observacao": _observacao(r.imovel),
+                **_dados_do_leilao(r.imovel),
                 "link": r.imovel.link,
             }
             for av in aprovados[:limite]
@@ -235,9 +255,9 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
 
     @servidor.tool(annotations=SOMENTE_LEITURA)
     def imoveis_que_sairam(dias: int = DIAS_PADRAO, limite: int = 20) -> dict[str, Any]:
-        """Lista os imóveis que saíram da lista da Caixa nos últimos `dias` dias e ainda
-        estão fora, um item por imóvel, o mais recente primeiro (`total` é a contagem antes
-        do corte de `limite`). Só leitura."""
+        """Lista os imóveis que saíram da lista (da Caixa ou do Mega) nos últimos `dias`
+        dias e ainda estão fora, um item por imóvel, o mais recente primeiro (`total` é a
+        contagem antes do corte de `limite`). Só leitura."""
         _validar("dias", dias, DIAS_MAXIMO)
         _validar("limite", limite, LIMITE_MAXIMO)
         with _sessao(fabrica) as sessao:
@@ -278,6 +298,7 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
             {
                 "quando": _horario(r.iniciada_em),
                 "origem": r.origem.value,
+                "fonte": r.fonte.site,
                 "uf": r.uf,
                 "resultado": r.resultado.value,
                 "status_http": r.status_http,

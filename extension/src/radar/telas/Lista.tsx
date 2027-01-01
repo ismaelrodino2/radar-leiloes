@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { BotaoEmail } from "../BotaoEmail"
 import { POR_PAGINA, type ApiPagina, type EstadoImovel, type FiltroImoveis, type Inicio, type ItemImovel, type OrdemImoveis } from "../api"
-import { Carregando, Desconto, NotaLocalizacao, Preco, SeloEstado, Sobra, mensagemDe } from "../componentes"
+import { Carregando, Desconto, LinhaDoLeilao, NotaLocalizacao, Preco, SeloEstado, Sobra, mensagemDe } from "../componentes"
 import { ESTADOS_EM_ORDEM, formatarCidade, formatarReais, origemDoAchado, rotuloEstado, rotuloMotivo, rotuloRegra } from "../formato"
 import { Destaques } from "../inicio"
 import { VisaoMapa } from "../mapa/VisaoMapa"
@@ -327,7 +327,9 @@ export function Lista({ api, abrir = (numero) => irPara({ tela: "imovel", numero
                       <div className="text-sm font-medium text-foreground/80">{formatarCidade(item.cidade, item.uf)}</div>
                       <div>
                         {item.bairro} · {item.modalidade}
+                        {item.fonte !== "caixa" && ` · ${item.site}`}
                       </div>
+                      <LinhaDoLeilao item={item} className="text-xs text-muted-foreground" />
                       <a className="underline" href={hashDe({ tela: "imovel", numero: item.numero })}>
                         {item.numero}
                       </a>

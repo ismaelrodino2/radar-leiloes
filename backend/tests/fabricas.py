@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -27,6 +28,7 @@ from radar.core.localizacao import (
     SinaisCidade,
     SinaisLocalizacao,
 )
+from radar.core.lote import DadosLote
 from radar.core.municipios import Municipio, Municipios
 from radar.core.pagina import Link
 from radar.core.preferencias import ParametrosCusto, Preferencias
@@ -111,6 +113,10 @@ def custos(**campos: Any) -> ParametrosCusto:
 
 def regras(**campos: Any) -> ConfiguracaoRegras:
     return replace(aplicar_perfil(Perfil.CONSERVADOR), **campos)
+
+
+def configuracao_teste() -> Configuracao:
+    return Configuracao(preferencias(), custos(), regras())
 
 
 def avaliado(
@@ -255,11 +261,40 @@ MEDICAO_FRACA = Medicao(
 HASH_LINHA_OK = hash_endereco(replace(_IMOVEL_PADRAO, bairro="SÃO JOÃO"))
 
 
+def lote_mega(campos_lote: Mapping[str, Any] | None = None, **campos: Any) -> Imovel:
+    """Um apartamento desocupado do Mega que passa no funil com a configuração dos testes."""
+    lote = DadosLote(
+        tipo="Apartamento",
+        lance_inicial=Decimal("117800.00"),
+        valor_alvo=Decimal("147250.00"),
+        leilao_em=datetime(2027, 1, 12, 14, 50, tzinfo=UTC),
+        ocupado=False,
+        vendedor_quita_dividas=True,
+        financiamento_minimo=Decimal("60000.00"),
+        area_privativa=Decimal("38.17"),
+        vagas=1,
+        link_matricula="https://cdn1.megaleiloes.com.br/batches/1/megaleiloes_matricula_X1.pdf",
+    )
+    padrao: dict[str, Any] = {
+        "numero": "MEGA-1",
+        "preco": Decimal("147250.00"),
+        "avaliacao": Decimal("155000.00"),
+        "desconto": Decimal("15.00"),
+        "descricao": "Apartamento 38 m² (01 vaga) - Centro",
+        "modalidade": Modalidade.LEILAO_CONDICIONADO,
+        "link": "https://www.megaleiloes.com.br/imoveis/apartamentos/rs/porto-alegre/teste-x1",
+        "fonte": FonteImovel.MEGA,
+    }
+    return replace(
+        _IMOVEL_PADRAO, **{**padrao, "lote": replace(lote, **(campos_lote or {})), **campos}
+    )
+
+
 def gravar_do_mega(
     fabrica: sessionmaker[Session], quando: datetime, *numeros: str, **campos: Any
 ) -> Imovel:
     """Grava a lista do Mega no RS com estes lotes (nenhum = lista vazia); devolve o modelo."""
-    lotes = [replace(_IMOVEL_PADRAO, numero=n, fonte=FonteImovel.MEGA, **campos) for n in numeros]
+    lotes = [lote_mega(numero=n, **campos) for n in numeros]
     versao = VersaoCsv("m" * 64, None, "mega/x.json", quando, "RS", FonteImovel.MEGA)
     with fabrica.begin() as s:
         diferencas = comparar_listas(
@@ -268,4 +303,4 @@ def gravar_do_mega(
             lotes,
         )
         gravar_nova_versao(s, versao, diferencas)
-    return lotes[0] if lotes else replace(_IMOVEL_PADRAO, fonte=FonteImovel.MEGA)
+    return lotes[0] if lotes else lote_mega()

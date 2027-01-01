@@ -2,7 +2,7 @@
 
 [Versão em português](README.pt-BR.md)
 
-A personal radar for Brazilian foreclosure and direct-sale properties from **Caixa Econômica Federal**. It downloads the official list, filters it with plain deterministic rules, and only then uses AI on the few properties that survive. It can run entirely on your own machine, or keep itself up to date in the cloud on free tiers, with the computer off.
+A personal radar for Brazilian foreclosure and direct-sale properties from **Caixa Econômica Federal**, plus Santander's auction lots published by **Mega Leilões**. It downloads the official list, filters it with plain deterministic rules, and only then uses AI on the few properties that survive. It can run entirely on your own machine, or keep itself up to date in the cloud on free tiers, with the computer off.
 
 > Study and triage tool, not legal or financial advice. Nothing here replaces reading the auction notice, getting an up-to-date registry certificate, and talking to a professional.
 
@@ -16,7 +16,7 @@ Someone who invests in auction properties spends hours every day opening the sam
 
 A two-stage funnel, with AI only at the end:
 
-1. **Stage 1, over the whole list.** The radar downloads Caixa's CSV, keeps every version and each property's price history, and applies rules that are ordinary code: price, city, property type, sale modality and the "cash needed" calculation. Anything that doesn't fit is left out, with the reason stored.
+1. **Stage 1, over the whole list.** The radar downloads Caixa's CSV, keeps every version and each property's price history, and applies rules that are ordinary code: price, city, property type, sale modality and the "cash needed" calculation. Anything that doesn't fit is left out, with the reason stored. Auction lots from Mega Leilões (optional, `RADAR_FONTE_MEGA`) go through the same funnel: the radar reads the public list once a day, opens only the new lots that could fit, and takes price target, occupancy, debts and financing from the page text, without AI.
 2. **Stage 2, only for the survivors.** With one click on the Chrome extension's play button, the radar visits each survivor's page in the user's own browser, reads the text and applies risk rules (occupancy, financing, debts). It then downloads the registry (matrícula) and the auction notice, and an LLM reads the registry (liens, cancellations, undivided share, certificate date), always citing the passage each fact came from.
 
 What the user gets:

@@ -73,6 +73,8 @@ class CamposImovel:
     descricao: Mapped[str] = mapped_column(Text)
     modalidade: Mapped[str] = mapped_column(String(40))
     link: Mapped[str] = mapped_column(Text)
+    # Só nos lotes de leiloeiro (`DadosLote.para_json`).
+    lote: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     fonte: Mapped[str] = mapped_column(String(10), server_default="caixa")
 
 
@@ -264,6 +266,8 @@ class EnvioModelo(Base):
     historico_ate: Mapped[int | None] = mapped_column(Integer)
     # Lista de [número, regra].
     red_flags: Mapped[list[list[str]] | None] = mapped_column(JSON)
+    # Lista de [número, data do leilão em ISO]: os lembretes que foram neste envio.
+    lembretes: Mapped[list[list[str]] | None] = mapped_column(JSON(none_as_null=True))
 
 
 class GeocodificacaoModelo(Base):

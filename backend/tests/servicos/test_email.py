@@ -16,6 +16,7 @@ from radar.adapters.banco.repositorio import (
     gravar_texto_ocr,
     horarios_das_visitas,
     maior_id_do_historico,
+    marcar_acompanhado,
     registrar_coleta,
     registrar_envio,
     ultimo_envio_ok,
@@ -28,6 +29,7 @@ from radar.core.anotacoes import Ocupacao
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.estado import StatusVisita
+from radar.core.imovel import FonteImovel
 from radar.core.notificacao import ErroEnvio, Mensagem, RegistroEnvio
 from radar.core.regras import Regra
 from radar.servicos.email import (
@@ -35,6 +37,7 @@ from radar.servicos.email import (
     enviar_resumo_diario,
     enviar_resumo_se_houver_algo,
     enviar_verificacao,
+    saude_atual,
 )
 from radar.servicos.verificacao import registrar_visita
 from tests.fabricas import (
@@ -45,6 +48,7 @@ from tests.fabricas import (
     _coletar_arquivo,
     _configurar,
     _preparar,
+    gravar_do_mega,
     visita,
 )
 from tests.ia_exemplos import MATRICULA_COM_PENHORA, TRECHO_PENHORA
@@ -601,3 +605,37 @@ def test_lista_parada_manda_o_email_mesmo_sem_novidade(
     n = NotificadorFalso()
     enviar_resumo_se_houver_algo(fabrica, n, quando, None)
     assert n.enviadas[0].texto.startswith("Atenção: RS: a lista é de 11/12/2026 e não muda há")
+
+
+def test_lembrete_do_leilao_sai_uma_vez(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    lote = gravar_do_mega(fabrica, AGORA, "MEGA-1")
+    with fabrica.begin() as s:
+        marcar_acompanhado(s, "MEGA-1", True)
+    assert lote.lote is not None and lote.lote.leilao_em is not None
+    vespera = lote.lote.leilao_em - timedelta(days=1)
+    enviar_resumo_diario(fabrica, NotificadorFalso(), vespera - timedelta(days=5), None)
+    enviar_resumo_diario(fabrica, NotificadorFalso(falhar=True), vespera, None)
+    n = NotificadorFalso()
+    enviar_resumo_diario(fabrica, n, vespera, None)  # o que falhou não conta como lembrado
+    enviar_resumo_diario(fabrica, n, vespera + HORA, None)
+    assert "Leilão em até 3 dias" in n.enviadas[0].texto
+    assert "Leilão em até 3 dias" not in n.enviadas[1].texto
+    outro_canal = NotificadorFalso(canal="smtp")
+    enviar_resumo_diario(fabrica, outro_canal, vespera + HORA, None)
+    assert "Leilão em até 3 dias" in outro_canal.enviadas[0].texto
+
+
+def test_falha_do_mega_aparece_na_saude(fabrica: sessionmaker[Session], tmp_path: Path) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    falha = RegistroColeta(
+        AGORA,
+        OrigemColeta.DOWNLOAD,
+        ResultadoColeta.FALHA,
+        status_http=403,
+        uf="RS",
+        fonte=FonteImovel.MEGA,
+    )
+    with fabrica.begin() as s:
+        registrar_coleta(s, falha)
+        assert saude_atual(s, AGORA).texto.endswith("leitura do Mega falhou (status 403).")

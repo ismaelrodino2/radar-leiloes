@@ -21,6 +21,7 @@ _GRAVIDADE = {
 class Fonte(StrEnum):
     CSV = "descrição do CSV"
     PAGINA = "página da Caixa"
+    PAGINA_LOTE = "página do lote"
     DOWNLOAD = "download da matrícula"
     MATRICULA_IA = "matrícula, lida por IA"
     EDITAL_IA = "edital, lido por IA"
@@ -40,8 +41,12 @@ class Informativo(StrEnum):
     DISPUTA = "modalidade com disputa"
     AREA_PEQUENA = "área pequena"
     VAGA_NAO_INFORMADA = "vaga não informada: confirme se existe e se tem matrícula própria"
-    LEILAO_ENCERRADO = "leilão encerrado, aguardando atualização da Caixa"
+    LEILAO_ENCERRADO = "leilão encerrado, aguardando atualização da lista"
     ALIENACAO_FIDUCIARIA = "alienação fiduciária na matrícula (comum em imóvel retomado pelo banco)"
+    SEM_VALOR_ALVO = "preço é o lance inicial: o final pode ser bem maior"
+    VENDA_CONDICIONAL = "venda condicional: o banco pode recusar o maior lance"
+    ACAO_JUDICIAL = "a página cita ação judicial: confira o processo com um advogado"
+    CREDITO_EM_RISCO = "ocupado: o banco pode negar o financiamento"
 
 
 def combinar(achados: Iterable[Achado]) -> dict[Regra, Achado]:

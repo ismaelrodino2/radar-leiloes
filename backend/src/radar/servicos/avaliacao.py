@@ -45,6 +45,7 @@ from radar.core.fila import verificacao_antiga
 from radar.core.funil import ResultadoEtapa1, aplicar_etapa1
 from radar.core.historico import RegistroHistorico
 from radar.core.imovel import Imovel, Modalidade
+from radar.core.lote import lote_encerrado
 from radar.core.pendencias import motivos_de_interesse, pendencias
 from radar.core.regras import Regra
 from radar.core.regras_localizacao import DadosLocalizacao
@@ -249,7 +250,10 @@ def avaliar_com_estado(
             and mudancas[numero] > verificacao.visitada_em
         )
         edital = DadosEdital.de_json(dados) if dados is not None else None
-        if edital is not None and numero not in fora and leilao_encerrado(edital, agora):
+        encerrado = (edital is not None and leilao_encerrado(edital, agora)) or lote_encerrado(
+            resultado.imovel.lote, agora
+        )
+        if encerrado and numero not in fora:
             resultado = replace(
                 resultado, informativos=(*resultado.informativos, Informativo.LEILAO_ENCERRADO)
             )

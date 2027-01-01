@@ -54,6 +54,7 @@ from radar.core.localizacao import (
     SinaisCidade,
     SinaisLocalizacao,
 )
+from radar.core.lote import DadosLote
 from radar.core.municipios import Municipio
 from radar.core.notificacao import RegistroEnvio
 from radar.core.pagina import LeituraPagina, Link
@@ -86,6 +87,7 @@ def _campos(imovel: Imovel) -> dict[str, Any]:
     campos: dict[str, Any] = {nome: getattr(imovel, nome) for nome in _CAMPOS_IMOVEL}
     campos["modalidade"] = imovel.modalidade.value
     campos["fonte"] = imovel.fonte.value
+    campos["lote"] = imovel.lote.para_json() if imovel.lote is not None else None
     return campos
 
 
@@ -94,6 +96,7 @@ def _para_imovel(modelo: ImovelModelo | HistoricoImovelModelo) -> Imovel:
         numero=modelo.numero,
         modalidade=Modalidade(modelo.modalidade),
         fonte=FonteImovel(modelo.fonte),
+        lote=DadosLote.de_json(modelo.lote) if modelo.lote is not None else None,
         **{nome: getattr(modelo, nome) for nome in _CAMPOS_IMOVEL},
     )
 
@@ -310,6 +313,17 @@ def _registro_coleta(m: ColetaModelo) -> RegistroColeta:
 def ultimas_coletas(sessao: Session, limite: int = 20) -> list[RegistroColeta]:
     modelos = sessao.scalars(
         select(ColetaModelo)
+        .order_by(ColetaModelo.iniciada_em.desc(), ColetaModelo.id.desc())
+        .limit(limite)
+    )
+    return [_registro_coleta(m) for m in modelos]
+
+
+def coletas_da_fonte(sessao: Session, fonte: FonteImovel, limite: int = 20) -> list[RegistroColeta]:
+    """As coletas mais recentes de uma fonte, de todos os estados."""
+    modelos = sessao.scalars(
+        select(ColetaModelo)
+        .where(ColetaModelo.fonte == fonte.value)
         .order_by(ColetaModelo.iniciada_em.desc(), ColetaModelo.id.desc())
         .limit(limite)
     )
@@ -1372,6 +1386,7 @@ def registrar_envio(sessao: Session, registro: RegistroEnvio) -> None:
             canal=registro.canal,
             historico_ate=registro.historico_ate,
             red_flags=flags,
+            lembretes=[list(par) for par in sorted(registro.lembretes)] or None,
         )
     )
     sessao.flush()
@@ -1384,8 +1399,28 @@ def _envio(m: EnvioModelo) -> RegistroEnvio:
         else None
     )
     return RegistroEnvio(
-        m.tipo, m.enviado_em, m.ok, m.assunto, m.erro, m.canal, m.historico_ate, flags
+        m.tipo,
+        m.enviado_em,
+        m.ok,
+        m.assunto,
+        m.erro,
+        m.canal,
+        m.historico_ate,
+        flags,
+        frozenset((numero, quando) for numero, quando in m.lembretes or ()),
     )
+
+
+def lembretes_enviados(sessao: Session, canal: str) -> frozenset[tuple[str, str]]:
+    """(número, data do leilão em ISO) dos lembretes que já chegaram por este canal."""
+    guardados = sessao.scalars(
+        select(EnvioModelo.lembretes).where(
+            EnvioModelo.canal == canal,
+            EnvioModelo.ok.is_(True),
+            EnvioModelo.lembretes.is_not(None),
+        )
+    )
+    return frozenset((numero, quando) for pares in guardados for numero, quando in pares or ())
 
 
 def ultimo_envio_ok(sessao: Session, tipo: str, canal: str) -> RegistroEnvio | None:

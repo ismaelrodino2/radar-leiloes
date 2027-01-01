@@ -18,6 +18,7 @@ import {
   errosDoCampo,
   ErrosGerais,
   errosSemCampo,
+  LinhaDoLeilao,
   LinkExterno,
   MensagensDoCampo,
   mensagemDe,
@@ -29,6 +30,7 @@ import {
 } from "../componentes"
 import {
   avisoDaFonte,
+  doSite,
   formatarCidade,
   formatarData,
   formatarDia,
@@ -82,7 +84,7 @@ function nomeDoLugar(lugar: LugarEvitado): string {
 
 const STATUS_MATRICULA: Record<string, string> = {
   baixado: "baixada e guardada",
-  indisponivel: "indisponível no site da Caixa",
+  indisponivel: "indisponível no site",
   erro: "erro ao baixar",
 }
 
@@ -499,13 +501,14 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
         <div>
           <div className="text-3xl font-extrabold tabular-nums">{formatarReais(d.preco)}</div>
           <div className="text-xs text-muted-foreground">{d.rotulo_preco}</div>
+          <LinhaDoLeilao item={d} className="text-sm" />
           <AvisoLance rotulo={d.rotulo_preco} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => void escrever(() => api.acompanhar(numero, !d.acompanhado))}>
             {d.acompanhado ? "deixar de acompanhar" : "acompanhar"}
           </Button>
-          <BotaoExterno href={d.link}>página da Caixa ↗</BotaoExterno>
+          <BotaoExterno href={d.link}>página {doSite(d)} ↗</BotaoExterno>
           <BotaoExterno href={d.localizacao.google_maps}>Google Maps ↗</BotaoExterno>
           {d.pode_verificar && (
             <Button
@@ -671,10 +674,14 @@ export function Detalhe({ numero, api, hoje = hojeLocal(), duracaoToastMs = 8000
           <DadosDoEdital edital={d.edital} />
           <ul className="space-y-1 text-sm">
             <li>
-              <LinkExterno href={d.link}>página da Caixa</LinkExterno>
+              <LinkExterno href={d.link}>página {doSite(d)}</LinkExterno>
             </li>
             <li>
-              <LinkExterno href={d.matricula.url_caixa}>matrícula no site da Caixa</LinkExterno>
+              {d.matricula.url === null ? (
+                "A página do lote não traz a matrícula."
+              ) : (
+                <LinkExterno href={d.matricula.url}>matrícula no site {doSite(d)}</LinkExterno>
+              )}
               <span className="text-muted-foreground">
                 {" "}
                 ({d.matricula.status === null ? "ainda não baixada" : (STATUS_MATRICULA[d.matricula.status] ?? d.matricula.status)})

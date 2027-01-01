@@ -1,5 +1,5 @@
 # A rodada diária do Radar: lê a lista da cópia pública, localiza os endereços novos e manda o
-# e-mail. Nunca acessa a Caixa. O registro daqui é público: RADAR_REGISTRO_PUBLICO tira dele tudo
+# e-mail. Lê também os lotes do Mega Leilões, uma vez por dia. Nunca acessa a Caixa. O registro daqui é público: RADAR_REGISTRO_PUBLICO tira dele tudo
 # o que é do usuário.
 #
 # Só roda com a variável RADAR_NUVEM_LIGADA=true no repositório. Os segredos ficam no ambiente
@@ -58,6 +58,8 @@ jobs:
           RADAR_EMAIL_DESTINATARIO: ${{ secrets.RADAR_EMAIL_DESTINATARIO }}
           RADAR_NOTIFICADOR: smtp
           RADAR_FONTE_LISTA: github
+          # Para desligar sem mexer no código: variável RADAR_FONTE_MEGA=false no repositório.
+          RADAR_FONTE_MEGA: ${{ vars.RADAR_FONTE_MEGA || 'true' }}
           RADAR_REGISTRO_PUBLICO: "true"
           TZ: America/Sao_Paulo
         run: uv run --no-sync python -m radar ciclo
