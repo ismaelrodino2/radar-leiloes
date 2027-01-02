@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.banco.repositorio import assinatura_dos_dados
-from radar.servicos.contagem import ContagemGuardada
+from radar.servicos.contagem import Guardada
 from tests.fabricas import LINHA_OK, _preparar
 
 NUMERO = "1000000000001"
@@ -96,7 +96,7 @@ def test_so_recalcula_quando_muda_ou_vence(fabrica: sessionmaker[Session], tmp_p
         contas.append(1)
         return len(contas)
 
-    guardada: ContagemGuardada[int] = ContagemGuardada()
+    guardada: Guardada[int] = Guardada()
 
     def obter(quando: datetime) -> int:
         with fabrica() as s:

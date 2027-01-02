@@ -1389,6 +1389,7 @@ def api(
             ambiente.link_radar or None,
             municipios=municipios,
             confianca_minima=ambiente.ia_confianca_minima,
+            aquecer_ao_subir=True,
         ),
         host=host,
         port=ambiente.api_porta,
