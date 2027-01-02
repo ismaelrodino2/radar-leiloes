@@ -23,6 +23,7 @@ from radar.adapters.banco.repositorio import (
 from radar.adapters.banco.repositorio import quedas_de_preco as consultar_quedas
 from radar.adapters.banco.repositorio import ultimas_coletas as consultar_coletas
 from radar.core.achados import Achado, ResultadoRegra
+from radar.core.diagnostico import diagnosticar, explicar
 from radar.core.edital import FUSO
 from radar.core.estado import EstadoImovel
 from radar.core.imovel import Imovel, Modalidade
@@ -132,8 +133,9 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
     @servidor.tool(annotations=SOMENTE_LEITURA)
     def imoveis_que_cabem(cidade: str | None = None, limite: int = 20) -> dict[str, Any]:
         """Lista os imóveis ativos (da Caixa e do Mega Leilões) que passam no funil e cabem no
-        caixa, do menor ao maior caixa necessário; `cidade` filtra. Só leitura: não coleta nem
-        grava nada."""
+        caixa, do menor ao maior caixa necessário; `cidade` filtra. O caixa é o custo da compra
+        mais as reservas (dívidas e manutenção). Se nada passa, `diagnostico` diz em que passo os
+        imóveis acabaram. Só leitura: não coleta nem grava nada."""
         _validar("limite", limite, LIMITE_MAXIMO)
         with _sessao(fabrica) as sessao:
             configuracao = ler_configuracao(sessao)
@@ -145,11 +147,18 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
             avaliados = avaliar_com_estado(sessao, configuracao, datetime.now(UTC))
         regras = configuracao.regras
         ligadas = regras.ligadas
-        aprovados = [
-            av
-            for av in avaliados
-            if av.resultado.passou and av.estado is not EstadoImovel.SAIU_DA_LISTA
-        ]
+        ativos = [av for av in avaliados if av.estado is not EstadoImovel.SAIU_DA_LISTA]
+        aprovados = [av for av in ativos if av.resultado.passou]
+        extra: dict[str, Any] = {}
+        if not aprovados:
+            diagnostico = diagnosticar(
+                (av.resultado for av in ativos),
+                configuracao.preferencias,
+                configuracao.custos,
+                regras,
+            )
+            extra["diagnostico"] = list(explicar(diagnostico))
+        ha_aprovados = bool(aprovados)
         nome_cidade = (cidade or "").strip()
         alvo = normalizar_texto(nome_cidade)
         if alvo:
@@ -164,6 +173,8 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
                 "preco": _dinheiro(r.imovel.preco),
                 "avaliacao": _dinheiro(r.imovel.avaliacao),
                 "desconto": _dinheiro(r.imovel.desconto),
+                "custo_da_compra": _dinheiro(r.caixa.custo_da_compra),
+                "reservas": _dinheiro(r.caixa.reservas),
                 "caixa_necessario": _dinheiro(r.caixa.total),
                 "sobra": _dinheiro(r.sobra),
                 "so_pela_folga": r.so_pela_folga,
@@ -184,14 +195,7 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
             for av in aprovados[:limite]
             for r in [av.resultado]
         ]
-        if (
-            alvo
-            and not aprovados
-            and any(
-                av.resultado.passou and av.estado is not EstadoImovel.SAIU_DA_LISTA
-                for av in avaliados
-            )
-        ):
+        if alvo and not aprovados and ha_aprovados:
             mensagem = f"Nenhum imóvel que passa fica em {nome_cidade}."
         else:
             mensagem = "Nenhum imóvel passa com as preferências atuais."
@@ -203,6 +207,7 @@ def criar_servidor(fabrica: sessionmaker[Session]) -> MCPServer:
             fica_com_voce=FICA_COM_VOCE,
             perfil=regras.perfil.value + (" (alterado)" if regras.alterado else ""),
             data_geracao=versao.data_geracao,
+            **extra,
         )
 
     @servidor.tool(annotations=SOMENTE_LEITURA)

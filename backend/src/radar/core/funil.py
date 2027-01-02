@@ -167,6 +167,11 @@ def motivo_de_local(
     return None
 
 
+def limite_do_caixa(preferencias: Preferencias, regras: ConfiguracaoRegras) -> Decimal:
+    """O caixa disponível mais a folga do perfil."""
+    return preferencias.caixa_disponivel * (1 + regras.folga_caixa_percentual / 100)
+
+
 def aplicar_etapa1(
     imoveis: Iterable[Imovel],
     preferencias: Preferencias,
@@ -180,7 +185,7 @@ def aplicar_etapa1(
     Sem `localizacao` (o `funil --arquivo`, que não lê o banco), as regras de localização não dão
     achado nenhum.
     """
-    limite = preferencias.caixa_disponivel * (1 + regras.folga_caixa_percentual / 100)
+    limite = limite_do_caixa(preferencias, regras)
     resultados: list[ResultadoEtapa1] = []
     for imovel in imoveis:
         caixa = calcular_caixa_necessario(imovel, preferencias, custos)

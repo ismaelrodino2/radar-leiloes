@@ -39,6 +39,9 @@ def test_funil_sem_ninguem_passando(tmp_path: Path) -> None:
     resultado = _invocar("funil", "--arquivo", arquivo, "--config", config)
     assert resultado.exit_code == 0, resultado.output
     assert "Nenhum imóvel passa com as preferências atuais." in resultado.output
+    saida = " ".join(resultado.output.split())
+    assert "nada pode passar" in saida and "R$ 28.300,00" in saida
+    assert "1 na faixa de preço" in saida
 
 
 def test_funil_marca_leilao_sfi(tmp_path: Path) -> None:

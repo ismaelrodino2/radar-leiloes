@@ -21,15 +21,17 @@ class CaixaNecessario:
     manutencao: Decimal
 
     @property
+    def custo_da_compra(self) -> Decimal:
+        return self.entrada + self.itbi + self.registro + self.comissao
+
+    @property
+    def reservas(self) -> Decimal:
+        """Precaução, não preço: dívidas que podem aparecer e a manutenção até vender ou alugar."""
+        return self.reserva_dividas + self.manutencao
+
+    @property
     def total(self) -> Decimal:
-        return (
-            self.entrada
-            + self.itbi
-            + self.registro
-            + self.comissao
-            + self.reserva_dividas
-            + self.manutencao
-        )
+        return self.custo_da_compra + self.reservas
 
 
 def _centavos(valor: Decimal) -> Decimal:
@@ -75,4 +77,21 @@ def calcular_caixa_necessario(
             else _percentual(imovel.avaliacao, RESERVA_DIVIDAS_PERCENTUAL)
         ),
         manutencao=_centavos(custos.manutencao_mensal * MESES_MANUTENCAO),
+    )
+
+
+def caixa_minimo_da_faixa(preferencias: Preferencias, custos: ParametrosCusto) -> Decimal:
+    """O menor caixa que um imóvel da faixa de preço pode pedir, qualquer que seja a lista.
+
+    Sem comissão e sem a reserva de dívidas: ela depende da avaliação, que pode ser menor que o
+    preço (acontece no Leilão SFI).
+    """
+    preco = preferencias.preco_minimo
+    a_vista = _CEM - preferencias.percentual_financiado if preferencias.financiar else _CEM
+    itbi = min((custos.itbi_percentual_padrao, *custos.itbi_por_municipio.values()))
+    return (
+        _percentual(preco, a_vista)
+        + _percentual(preco, itbi)
+        + _percentual(preco, custos.registro_percentual)
+        + _centavos(custos.manutencao_mensal * MESES_MANUTENCAO)
     )

@@ -93,6 +93,7 @@ from radar.core.anotacoes import Ocupacao
 from radar.core.avaliacao_ia import ErroPreco, MetricasModelo
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, foi_bloqueio
 from radar.core.configuracao import Configuracao
+from radar.core.diagnostico import diagnosticar, explicar
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.edital import FUSO, DadosEdital
 from radar.core.estado import EstadoImovel
@@ -1049,6 +1050,9 @@ def _imprimir_funil(
     origem_custos: str,
     regras_do_arquivo: bool = False,
     avaliados: dict[str, ImovelAvaliado] | None = None,
+    *,
+    preferencias: Preferencias,
+    custos: ParametrosCusto,
 ) -> None:
     aprovados = [r for r in resultados if r.passou]
 
@@ -1074,6 +1078,8 @@ def _imprimir_funil(
             console.print(f"Legenda dos informativos: {escape('; '.join(legenda))}")
     else:
         console.print("Nenhum imóvel passa com as preferências atuais.")
+        for frase in explicar(diagnosticar(resultados, preferencias, custos, regras)):
+            console.print(f"  {frase}")
     console.print(f"{len(aprovados)} de {len(resultados)} imóveis passam na etapa 1.")
     if ignoradas:
         console.print(f"{ignoradas} linhas do CSV ignoradas (formato inesperado).")
@@ -1159,6 +1165,8 @@ def funil(
             leitura.ignoradas,
             f"no arquivo {caminho}",
             regras_do_arquivo=True,
+            preferencias=preferencias,
+            custos=custos,
         )
         return
 
@@ -1196,6 +1204,8 @@ def funil(
         0,
         origem,
         avaliados={a.resultado.imovel.numero: a for a in ativos},
+        preferencias=configuracao.preferencias,
+        custos=configuracao.custos,
     )
 
 
