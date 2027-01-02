@@ -10,7 +10,7 @@ from radar.adapters.banco.repositorio import (
     gravar_marcas_abertura,
     ler_marcas_abertura,
     maior_id_do_historico,
-    numeros_com_evento_desde,
+    numeros_por_evento,
 )
 from radar.core.historico import EventoHistorico
 from radar.core.inicio import MarcasAbertura
@@ -38,7 +38,7 @@ def test_grava_e_le_as_marcas(fabrica: sessionmaker[Session]) -> None:
         assert ler_marcas_abertura(s) == segunda
 
 
-def test_numeros_com_evento_desde_separa_entrou_de_voltou(
+def test_numeros_por_evento_separa_entrou_de_voltou(
     fabrica: sessionmaker[Session], tmp_path: Path
 ) -> None:
     outro = LINHA_OK.replace(NUMERO, "1000000000002")
@@ -48,16 +48,16 @@ def test_numeros_com_evento_desde_separa_entrou_de_voltou(
     with fabrica() as s:
         inicio = AGORA - timedelta(hours=1)
         dois = {NUMERO, "1000000000002"}
-        assert numeros_com_evento_desde(s, inicio, EventoHistorico.ENTROU) == dois
-        assert numeros_com_evento_desde(s, inicio, EventoHistorico.VOLTOU) == {NUMERO}
+        assert numeros_por_evento(s, inicio, EventoHistorico.ENTROU)[0] == dois
+        assert numeros_por_evento(s, inicio, EventoHistorico.VOLTOU)[0] == {NUMERO}
         depois = AGORA + timedelta(hours=1)  # corta a primeira coleta
-        assert numeros_com_evento_desde(s, depois, EventoHistorico.ENTROU) == {"1000000000002"}
-        assert numeros_com_evento_desde(s, depois, EventoHistorico.VOLTOU) == {NUMERO}
+        assert numeros_por_evento(s, depois, EventoHistorico.ENTROU)[0] == {"1000000000002"}
+        assert numeros_por_evento(s, depois, EventoHistorico.VOLTOU)[0] == {NUMERO}
         fim = AGORA + timedelta(hours=5)
-        assert numeros_com_evento_desde(s, fim, EventoHistorico.VOLTOU) == set()
+        assert numeros_por_evento(s, fim, EventoHistorico.VOLTOU)[0] == set()
 
 
-def test_numeros_com_evento_desde_filtra_pelos_ids(
+def test_numeros_por_evento_filtra_pelos_ids(
     fabrica: sessionmaker[Session], tmp_path: Path
 ) -> None:
     outro = LINHA_OK.replace(NUMERO, "1000000000002")
@@ -69,11 +69,11 @@ def test_numeros_com_evento_desde_filtra_pelos_ids(
         fim = maior_id_do_historico(s)
         # Sem horário: só os ids contam (o horário da coleta pode ser anterior à marca).
         entrou = EventoHistorico.ENTROU
-        assert numeros_com_evento_desde(s, None, entrou, apos_id=marco, ate_id=fim) == {
+        assert numeros_por_evento(s, None, entrou, apos_id=marco, ate_id=fim)[0] == {
             "1000000000002"
         }
-        assert numeros_com_evento_desde(s, None, entrou, apos_id=0, ate_id=marco) == {NUMERO}
-        assert numeros_com_evento_desde(s, None, entrou, apos_id=fim) == set()
+        assert numeros_por_evento(s, None, entrou, apos_id=0, ate_id=marco)[0] == {NUMERO}
+        assert numeros_por_evento(s, None, entrou, apos_id=fim)[0] == set()
 
 
 def _visita_ok(numero: str, quando: object, fotos: list[str] | None) -> VisitaModelo:

@@ -6,9 +6,9 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ColumnElement, Connection, Select, func, select, text
+from sqlalchemy import ColumnElement, Connection, Select, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from radar.adapters.banco.modelos import (
     AberturaRadarModelo,
@@ -126,8 +126,18 @@ def ultima_versao(
     )
 
 
+def _so_de[*Ts](
+    consulta: Select[*Ts], coluna: InstrumentedAttribute[str], numeros: Collection[str] | None
+) -> Select[*Ts]:
+    """Filtra pelos `numeros`; `None` é todos."""
+    return consulta if numeros is None else consulta.where(coluna.in_(list(numeros)))
+
+
 def imoveis_ativos(
-    sessao: Session, uf: str | None = None, fonte: FonteImovel | None = None
+    sessao: Session,
+    uf: str | None = None,
+    fonte: FonteImovel | None = None,
+    numeros: Collection[str] | None = None,
 ) -> dict[str, Imovel]:
     """Os imóveis na lista, de todas as fontes ou só de `fonte`.
 
@@ -139,12 +149,15 @@ def imoveis_ativos(
         consulta = consulta.where(ImovelModelo.fonte == fonte.value)
     if uf is not None:
         consulta = consulta.where(ImovelModelo.uf == uf)
-    modelos = sessao.scalars(consulta)
+    modelos = sessao.scalars(_so_de(consulta, ImovelModelo.numero, numeros))
     return {m.numero: _para_imovel(m) for m in modelos}
 
 
-def imoveis_fora_da_lista(sessao: Session) -> dict[str, Imovel]:
-    modelos = sessao.scalars(select(ImovelModelo).where(ImovelModelo.saiu_em.is_not(None)))
+def imoveis_fora_da_lista(
+    sessao: Session, numeros: Collection[str] | None = None
+) -> dict[str, Imovel]:
+    consulta = select(ImovelModelo).where(ImovelModelo.saiu_em.is_not(None))
+    modelos = sessao.scalars(_so_de(consulta, ImovelModelo.numero, numeros))
     return {m.numero: _para_imovel(m) for m in modelos}
 
 
@@ -563,18 +576,21 @@ def ultimas_visitas(sessao: Session, so_ok: bool = False) -> dict[str, datetime]
     return {numero: quando for numero, quando in sessao.execute(consulta)}
 
 
-def ultimas_mudancas(sessao: Session) -> dict[str, datetime]:
+def ultimas_mudancas(
+    sessao: Session, numeros: Collection[str] | None = None
+) -> dict[str, datetime]:
     """Número -> horário do último evento `entrou`, `mudou` ou `voltou`."""
     eventos = [
         EventoHistorico.ENTROU.value,
         EventoHistorico.MUDOU.value,
         EventoHistorico.VOLTOU.value,
     ]
-    linhas = sessao.execute(
+    consulta = (
         select(HistoricoImovelModelo.numero, func.max(HistoricoImovelModelo.registrado_em))
         .where(HistoricoImovelModelo.evento.in_(eventos))
         .group_by(HistoricoImovelModelo.numero)
     )
+    linhas = sessao.execute(_so_de(consulta, HistoricoImovelModelo.numero, numeros))
     return {numero: quando for numero, quando in linhas}
 
 
@@ -651,16 +667,17 @@ _SEM_LEITURA = tuple(
 )
 
 
-def ultimas_verificacoes(sessao: Session) -> dict[str, Verificacao]:
+def ultimas_verificacoes(
+    sessao: Session, numeros: Collection[str] | None = None
+) -> dict[str, Verificacao]:
     """Por imóvel, a última visita `ok`; sem nenhuma `ok`, a última de qualquer status.
 
     Combina com a fila, em que só a visita `ok` tira o imóvel da fila.
     """
-    linhas = sessao.execute(
-        select(
-            VisitaModelo.numero, VisitaModelo.visitada_em, VisitaModelo.status, VisitaModelo.achados
-        ).order_by(VisitaModelo.visitada_em, VisitaModelo.id)
-    )
+    consulta = select(
+        VisitaModelo.numero, VisitaModelo.visitada_em, VisitaModelo.status, VisitaModelo.achados
+    ).order_by(VisitaModelo.visitada_em, VisitaModelo.id)
+    linhas = sessao.execute(_so_de(consulta, VisitaModelo.numero, numeros))
     resultado: dict[str, Verificacao] = {}
     for numero, visitada_em, status, achados in linhas:
         atual = resultado.get(numero)
@@ -864,14 +881,16 @@ def houve_redirecionamento_de_edital(sessao: Session, desde: datetime) -> bool:
     return achado is not None
 
 
-def dados_dos_editais(sessao: Session) -> dict[str, dict[str, dict[str, Any]]]:
+def dados_dos_editais(
+    sessao: Session, numeros: Collection[str] | None = None
+) -> dict[str, dict[str, dict[str, Any]]]:
     """Os dados lidos de cada edital `baixado`: imóvel, depois código do edital.
 
     Para cada código vale o download mais recente; o último código de cada imóvel é o do edital
     baixado mais recentemente. Uma tentativa mais nova com `erro` ou `indisponivel` não apaga
     esses dados. Não traz o texto do edital, que é grande.
     """
-    linhas = sessao.execute(
+    consulta = (
         select(DocumentoModelo.numero, DocumentoModelo.codigo, DocumentoModelo.dados)
         .where(
             DocumentoModelo.tipo == TipoDocumento.EDITAL.value,
@@ -881,6 +900,7 @@ def dados_dos_editais(sessao: Session) -> dict[str, dict[str, dict[str, Any]]]:
         )
         .order_by(DocumentoModelo.tentado_em, DocumentoModelo.id)
     )
+    linhas = sessao.execute(_so_de(consulta, DocumentoModelo.numero, numeros))
     resultado: dict[str, dict[str, dict[str, Any]]] = {}
     for numero, codigo, dados in linhas:
         por_codigo = resultado.setdefault(numero, {})
@@ -889,13 +909,16 @@ def dados_dos_editais(sessao: Session) -> dict[str, dict[str, dict[str, Any]]]:
     return resultado
 
 
-def codigos_de_edital_visitados(sessao: Session) -> dict[str, str | None]:
+def codigos_de_edital_visitados(
+    sessao: Session, numeros: Collection[str] | None = None
+) -> dict[str, str | None]:
     """Por imóvel com visita `ok`, o código do edital lido na última dessas visitas."""
-    linhas = sessao.execute(
+    consulta = (
         select(VisitaModelo.numero, VisitaModelo.codigo_edital)
         .where(VisitaModelo.status == "ok")
         .order_by(VisitaModelo.visitada_em, VisitaModelo.id)
     )
+    linhas = sessao.execute(_so_de(consulta, VisitaModelo.numero, numeros))
     return {numero: codigo for numero, codigo in linhas}
 
 
@@ -1191,23 +1214,26 @@ def tentativas_de_analise(sessao: Session) -> dict[int, list[TentativaDeAnalise]
     return resultado
 
 
-def status_matriculas(sessao: Session) -> dict[str, StatusDocumento]:
+def status_matriculas(
+    sessao: Session, numeros: Collection[str] | None = None
+) -> dict[str, StatusDocumento]:
     """O status que vale para a regra da matrícula: o último conclusivo de cada imóvel.
 
     `baixado` e `indisponivel` são conclusivos; um `erro` mais novo não os apaga (um erro não
     prova nada). `erro` só aparece para quem nunca teve resposta conclusiva.
     """
-    modelos = sessao.scalars(
-        select(DocumentoModelo)
+    # Só as duas colunas: o texto lido da matrícula é grande.
+    consulta = (
+        select(DocumentoModelo.numero, DocumentoModelo.status)
         .where(DocumentoModelo.tipo == TipoDocumento.MATRICULA.value)
         .order_by(DocumentoModelo.tentado_em, DocumentoModelo.id)
     )
     resultado: dict[str, StatusDocumento] = {}
-    for m in modelos:
-        status = StatusDocumento(m.status)
-        if status is StatusDocumento.ERRO and resultado.get(m.numero) not in (None, status):
+    for numero, lido in sessao.execute(_so_de(consulta, DocumentoModelo.numero, numeros)):
+        status = StatusDocumento(lido)
+        if status is StatusDocumento.ERRO and resultado.get(numero) not in (None, status):
             continue
-        resultado[m.numero] = status
+        resultado[numero] = status
     return resultado
 
 
@@ -1232,12 +1258,13 @@ def anotacoes_do_imovel(sessao: Session, numero: str) -> list[Anotacao]:
     return [_anotacao(m) for m in modelos]
 
 
-def anotacoes_de_todos(sessao: Session) -> dict[str, list[Anotacao]]:
-    modelos = sessao.scalars(
-        select(AnotacaoModelo).order_by(
-            AnotacaoModelo.data, AnotacaoModelo.criada_em, AnotacaoModelo.id
-        )
+def anotacoes_de_todos(
+    sessao: Session, numeros: Collection[str] | None = None
+) -> dict[str, list[Anotacao]]:
+    consulta = select(AnotacaoModelo).order_by(
+        AnotacaoModelo.data, AnotacaoModelo.criada_em, AnotacaoModelo.id
     )
+    modelos = sessao.scalars(_so_de(consulta, AnotacaoModelo.numero, numeros))
     por_numero: dict[str, list[Anotacao]] = {}
     for m in modelos:
         por_numero.setdefault(m.numero, []).append(_anotacao(m))
@@ -1281,11 +1308,14 @@ def pedir_reverificacao(sessao: Session, numero: str, agora: datetime) -> None:
     _imovel_ou_erro(sessao, numero).reverificar_em = agora
 
 
-def marcas_do_usuario(sessao: Session) -> dict[str, tuple[bool, Decimal | None]]:
-    """Por imóvel: se está acompanhado e o valor de mercado que o usuário anotou."""
-    linhas = sessao.execute(
-        select(ImovelModelo.numero, ImovelModelo.acompanhado, ImovelModelo.valor_mercado)
-    )
+def marcas_do_usuario(
+    sessao: Session, numeros: Collection[str] | None = None
+) -> dict[str, tuple[bool, Decimal | None]]:
+    """Dos imóveis que o usuário marcou: se acompanha e o valor de mercado que ele anotou."""
+    consulta = select(
+        ImovelModelo.numero, ImovelModelo.acompanhado, ImovelModelo.valor_mercado
+    ).where(or_(ImovelModelo.acompanhado, ImovelModelo.valor_mercado.is_not(None)))
+    linhas = sessao.execute(_so_de(consulta, ImovelModelo.numero, numeros))
     return {numero: (bool(acompanhado), valor) for numero, acompanhado, valor in linhas}
 
 
@@ -1315,8 +1345,8 @@ def fotos_das_ultimas_visitas(sessao: Session) -> dict[str, tuple[str, ...]]:
     return {numero: tuple(fotos or ()) for numero, fotos in linhas}
 
 
-_ASSINATURA = text("""
-    SELECT jsonb_build_array(
+# O que entra na avaliação dos imóveis, menos as marcas do usuário.
+_PARTES_DA_AVALIACAO = """
         (SELECT max(id) FROM historico_imoveis),
         (SELECT max(id) FROM coletas),
         (SELECT max(id) FROM documentos),
@@ -1325,8 +1355,13 @@ _ASSINATURA = text("""
         (SELECT concat(max(id), '/', max(reprocessada_em)) FROM visitas),
         (SELECT concat(count(*), '/', max(medido_em)) FROM medicoes_localizacao),
         (SELECT md5(string_agg(c::text, '|' ORDER BY id)) FROM configuracao c),
+        (SELECT md5(string_agg(l::text, '|' ORDER BY id)) FROM lugares_evitados l)
+"""
+_ASSINATURA_DA_AVALIACAO = text(f"SELECT jsonb_build_array({_PARTES_DA_AVALIACAO})::text")
+_ASSINATURA = text(f"""
+    SELECT jsonb_build_array(
+        {_PARTES_DA_AVALIACAO},
         (SELECT md5(string_agg(a::text, '|' ORDER BY id)) FROM aberturas_radar a),
-        (SELECT md5(string_agg(l::text, '|' ORDER BY id)) FROM lugares_evitados l),
         (SELECT md5(string_agg(
             concat_ws('/', numero, acompanhado, coalesce(valor_mercado::text, '-'),
                       coalesce(reverificar_em::text, '-')), '|' ORDER BY numero))
@@ -1339,6 +1374,12 @@ _ASSINATURA = text("""
 def assinatura_dos_dados(sessao: Session) -> str:
     """Muda quando muda qualquer dado que entra na avaliação dos imóveis; uma linha de tráfego."""
     return str(sessao.execute(_ASSINATURA).scalar_one())
+
+
+def assinatura_da_avaliacao(sessao: Session) -> str:
+    """Como `assinatura_dos_dados`, sem o que não muda a avaliação guardada: a abertura do Radar
+    e as marcas do usuário, que são lidas a cada pedido."""
+    return str(sessao.execute(_ASSINATURA_DA_AVALIACAO).scalar_one())
 
 
 def ler_marcas_abertura(sessao: Session) -> MarcasAbertura | None:
@@ -1460,21 +1501,25 @@ def entraram_desde(
     )
 
 
-def numeros_com_evento_desde(
+def numeros_por_evento(
     sessao: Session,
     desde: datetime | None,
-    evento: EventoHistorico,
-    *,
+    *eventos: EventoHistorico,
     apos_id: int | None = None,
     ate_id: int | None = None,
-) -> set[str]:
-    """Números com um evento do tipo dado na janela (horário e/ou ids, como `entraram_desde`)."""
+) -> tuple[set[str], ...]:
+    """Um conjunto de números por evento pedido, na ordem, numa consulta só (cada ida ao banco da
+    nuvem custa dezenas de milissegundos)."""
     h = HistoricoImovelModelo
-    return set(
-        sessao.scalars(
-            select(h.numero).where(h.evento == evento.value, *_janela(desde, apos_id, ate_id))
+    por_evento: dict[str, set[str]] = {e.value: set() for e in eventos}
+    linhas = sessao.execute(
+        select(h.evento, h.numero).where(
+            h.evento.in_(list(por_evento)), *_janela(desde, apos_id, ate_id)
         )
     )
+    for evento, numero in linhas:
+        por_evento[evento].add(numero)
+    return tuple(por_evento.values())
 
 
 def horarios_das_visitas(sessao: Session, desde: datetime) -> list[datetime]:
@@ -1588,6 +1633,14 @@ def medicoes(sessao: Session, numeros: Collection[str] | None = None) -> dict[st
     if numeros is not None:
         consulta = consulta.where(MedicaoLocalizacaoModelo.numero.in_(list(numeros)))
     return {m.numero: _medicao(m) for m in sessao.scalars(consulta)}
+
+
+def medicoes_com_endereco(
+    sessao: Session, numeros: Collection[str] | None = None
+) -> dict[str, tuple[str, Medicao]]:
+    """Por número do imóvel, o hash do endereço medido e a medição."""
+    consulta = _so_de(select(MedicaoLocalizacaoModelo), MedicaoLocalizacaoModelo.numero, numeros)
+    return {m.numero: (m.endereco_hash, _medicao(m)) for m in sessao.scalars(consulta)}
 
 
 def _medicao(m: MedicaoLocalizacaoModelo) -> Medicao:

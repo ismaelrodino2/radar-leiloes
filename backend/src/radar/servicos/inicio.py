@@ -1,6 +1,6 @@
 """O início do Radar: os melhores pela sobra, as novidades e a contagem do ícone."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -11,7 +11,7 @@ from radar.adapters.banco.repositorio import (
     gravar_marcas_abertura,
     ler_marcas_abertura,
     maior_id_do_historico,
-    numeros_com_evento_desde,
+    numeros_por_evento,
     quedas_de_preco,
 )
 from radar.core.configuracao import Configuracao
@@ -25,6 +25,9 @@ from radar.core.inicio import (
     registrar_abertura,
 )
 from radar.servicos.avaliacao import ImovelAvaliado, avaliar_com_estado
+
+# Quem avalia a lista: a API passa a versão guardada na memória.
+Avaliador = Callable[[Session, Configuracao, datetime], list[ImovelAvaliado]]
 
 
 @dataclass(frozen=True)
@@ -43,30 +46,35 @@ def _novidades_na_janela(
     desde: datetime,
     apos_id: int | None,
     ate_id: int,
-) -> dict[str, Novidade]:
-    """As novidades entre dois ids do histórico; sem `apos_id`, desde o horário `desde`.
+) -> tuple[dict[str, Novidade], set[str]]:
+    """As novidades entre dois ids do histórico, e quem entrou ou voltou; sem `apos_id`, desde o
+    horário `desde`.
 
     O id vale mais que o horário: a coleta carimba o horário do início e grava no fim, então um
     evento gravado depois de uma abertura pode ter horário anterior a ela.
     """
     inicio = None if apos_id is not None else desde
     janela = {"apos_id": apos_id, "ate_id": ate_id}
-    return novidades(
-        avaliados,
-        numeros_com_evento_desde(sessao, inicio, EventoHistorico.ENTROU, **janela),
-        numeros_com_evento_desde(sessao, inicio, EventoHistorico.VOLTOU, **janela),
-        quedas_de_preco(sessao, inicio, **janela),
+    entraram, voltaram = numeros_por_evento(
+        sessao, inicio, EventoHistorico.ENTROU, EventoHistorico.VOLTOU, **janela
     )
+    quedas = quedas_de_preco(sessao, inicio, **janela)
+    return novidades(avaliados, entraram, voltaram, quedas), entraram | voltaram
 
 
-def abrir_radar(sessao: Session, configuracao: Configuracao, agora: datetime) -> Inicio:
+def abrir_radar(
+    sessao: Session,
+    configuracao: Configuracao,
+    agora: datetime,
+    avaliar: Avaliador = avaliar_com_estado,
+) -> Inicio:
     """Registra a abertura e monta o início contra o começo da janela das novidades."""
     # Lido antes de tudo: o que a coleta gravar depois fica para a próxima abertura.
     historico_ate = maior_id_do_historico(sessao)
     marcas = registrar_abertura(ler_marcas_abertura(sessao), agora, historico_ate)
     gravar_marcas_abertura(sessao, marcas)
-    avaliados = avaliar_com_estado(sessao, configuracao, agora)
-    novas = _novidades_na_janela(sessao, avaliados, marcas.desde, marcas.desde_id, historico_ate)
+    avaliados = avaliar(sessao, configuracao, agora)
+    novas, _ = _novidades_na_janela(sessao, avaliados, marcas.desde, marcas.desde_id, historico_ate)
     top = melhores(avaliados)
     em_top = {a.resultado.imovel.numero for a in top}
     candidatas = [a for a in avaliados if a.resultado.imovel.numero in novas]
@@ -99,16 +107,6 @@ def _janela_das_novidades(sessao: Session, agora: datetime) -> tuple[datetime, i
     return marcas.desde, marcas.desde_id, historico_ate
 
 
-def _entraram_ou_voltaram(
-    sessao: Session, desde: datetime, apos_id: int | None, ate_id: int
-) -> set[str]:
-    inicio = None if apos_id is not None else desde
-    janela = {"apos_id": apos_id, "ate_id": ate_id}
-    return numeros_com_evento_desde(
-        sessao, inicio, EventoHistorico.ENTROU, **janela
-    ) | numeros_com_evento_desde(sessao, inicio, EventoHistorico.VOLTOU, **janela)
-
-
 def novidades_e_novos_na_lista(
     sessao: Session, avaliados: Sequence[ImovelAvaliado], agora: datetime
 ) -> tuple[dict[str, Novidade], set[str]]:
@@ -118,8 +116,7 @@ def novidades_e_novos_na_lista(
     gravasse entre elas: o mesmo imóvel seria "novo" numa conta e não na outra.
     """
     desde, apos_id, historico_ate = _janela_das_novidades(sessao, agora)
-    novas = _novidades_na_janela(sessao, avaliados, desde, apos_id, historico_ate)
-    return novas, _entraram_ou_voltaram(sessao, desde, apos_id, historico_ate)
+    return _novidades_na_janela(sessao, avaliados, desde, apos_id, historico_ate)
 
 
 def novidades_atuais(
@@ -131,20 +128,22 @@ def novidades_atuais(
 
 def numeros_novos_na_lista(sessao: Session, agora: datetime) -> set[str]:
     """Quem entrou ou voltou na mesma janela de `novidades_atuais`, sem registrar abertura."""
-    desde, apos_id, historico_ate = _janela_das_novidades(sessao, agora)
-    return _entraram_ou_voltaram(sessao, desde, apos_id, historico_ate)
+    return novidades_e_novos_na_lista(sessao, [], agora)[1]
 
 
 def contar_oportunidades(
-    sessao: Session, configuracao: Configuracao, agora: datetime
+    sessao: Session,
+    configuracao: Configuracao,
+    agora: datetime,
+    avaliar: Avaliador = avaliar_com_estado,
 ) -> list[ImovelAvaliado]:
     """As oportunidades novas desde a última abertura (sem marcas: 24 h), a melhor primeiro."""
     historico_ate = maior_id_do_historico(sessao)
     marcas = ler_marcas_abertura(sessao)
-    avaliados = avaliar_com_estado(sessao, configuracao, agora)
+    avaliados = avaliar(sessao, configuracao, agora)
     if marcas is None:
         desde, apos_id = agora - JANELA_PRIMEIRA_ABERTURA, None
     else:
         desde, apos_id = marcas.ultima, marcas.ultima_id
-    novas = _novidades_na_janela(sessao, avaliados, desde, apos_id, historico_ate)
+    novas, _ = _novidades_na_janela(sessao, avaliados, desde, apos_id, historico_ate)
     return oportunidades_novas(avaliados, novas)

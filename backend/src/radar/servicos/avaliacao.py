@@ -1,6 +1,7 @@
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -15,11 +16,9 @@ from radar.adapters.banco.repositorio import (
     historico_do_imovel,
     imoveis_ativos,
     imoveis_fora_da_lista,
-    imovel_existe,
     lugares_evitados,
     marcas_do_usuario,
-    medicoes,
-    medicoes_gravadas,
+    medicoes_com_endereco,
     status_matriculas,
     ultima_versao,
     ultimas_analises,
@@ -62,20 +61,21 @@ class Avaliacao:
 
 
 def dados_de_localizacao(
-    sessao: Session, configuracao: Configuracao, imoveis: Sequence[Imovel]
+    sessao: Session,
+    configuracao: Configuracao,
+    imoveis: Sequence[Imovel],
+    numeros: Collection[str] | None = None,
 ) -> DadosLocalizacao:
     """Medições dos `imoveis`, lugares evitados e os parâmetros da nota.
 
     Medição de outro endereço (a Caixa corrigiu o endereço depois da medição) não vale: o imóvel
-    fica sem nota até o `localizar` medir de novo.
+    fica sem nota até o `localizar` medir de novo. `numeros` restringe o que se lê do banco.
     """
-    numeros = [i.numero for i in imoveis]
-    hashes = {n: h for n, (h, _) in medicoes_gravadas(sessao).items()}
-    gravadas = medicoes(sessao, numeros)
+    gravadas = medicoes_com_endereco(sessao, numeros)
     validas = {
-        i.numero: gravadas[i.numero]
+        i.numero: gravadas[i.numero][1]
         for i in imoveis
-        if i.numero in gravadas and hashes.get(i.numero) == hash_endereco(i)
+        if i.numero in gravadas and gravadas[i.numero][0] == hash_endereco(i)
     }
     return DadosLocalizacao(
         medicoes=validas,
@@ -189,29 +189,59 @@ def avaliar_com_estado(
 ) -> list[ImovelAvaliado]:
     """Etapa 1 mais o estado de cada imóvel, inclusive de quem saiu da lista.
 
-    `numeros` restringe a avaliação a esses imóveis. Sem coleta, devolve lista vazia.
+    `numeros` restringe a avaliação, e o que se lê do banco, a esses imóveis. Sem coleta, devolve
+    lista vazia.
+    """
+    avaliados = avaliar_sem_marcas(sessao, configuracao, agora, numeros)
+    return com_marcas(avaliados, marcas_do_usuario(sessao, numeros))
+
+
+def com_marcas(
+    avaliados: Iterable[ImovelAvaliado], marcas: Mapping[str, tuple[bool, Decimal | None]]
+) -> list[ImovelAvaliado]:
+    """Põe o que o usuário marcou (acompanhar e valor de mercado), que não muda o estado."""
+    return [
+        a
+        if (marca := marcas.get(a.resultado.imovel.numero)) is None
+        else replace(
+            a,
+            acompanhado=marca[0],
+            valor_mercado=marca[1],
+            desconto_real=desconto_real(a.resultado.imovel.preco, marca[1]),
+        )
+        for a in avaliados
+    ]
+
+
+def avaliar_sem_marcas(
+    sessao: Session,
+    configuracao: Configuracao,
+    agora: datetime,
+    numeros: Collection[str] | None = None,
+) -> list[ImovelAvaliado]:
+    """`avaliar_com_estado` antes das marcas do usuário.
+
+    O que depende de `agora` aqui precisa estar em `avaliacoes_guardadas.proxima_mudanca`.
     """
     if ultima_versao(sessao) is None:
         return []
-    ativos = imoveis_ativos(sessao)
-    fora = imoveis_fora_da_lista(sessao)
-    todos = {**fora, **ativos}
-    escolhidos = [todos[n] for n in sorted(todos) if numeros is None or n in numeros]
-    matriculas = status_matriculas(sessao)
-    editais = dados_dos_editais(sessao)
-    codigos_visitados = codigos_de_edital_visitados(sessao)
+    fora = imoveis_fora_da_lista(sessao, numeros)
+    todos = {**fora, **imoveis_ativos(sessao, numeros=numeros)}
+    escolhidos = [todos[n] for n in sorted(todos)]
+    matriculas = status_matriculas(sessao, numeros)
+    editais = dados_dos_editais(sessao, numeros)
+    codigos_visitados = codigos_de_edital_visitados(sessao, numeros)
     resultados = aplicar_etapa1(
         escolhidos,
         configuracao.preferencias,
         configuracao.custos,
         configuracao.regras,
         matriculas,
-        dados_de_localizacao(sessao, configuracao, escolhidos),
+        dados_de_localizacao(sessao, configuracao, escolhidos, numeros),
     )
-    verificacoes = ultimas_verificacoes(sessao)
-    mudancas = ultimas_mudancas(sessao)
-    anotacoes = anotacoes_de_todos(sessao)
-    marcas = marcas_do_usuario(sessao)
+    verificacoes = ultimas_verificacoes(sessao, numeros)
+    mudancas = ultimas_mudancas(sessao, numeros)
+    anotacoes = anotacoes_de_todos(sessao, numeros)
     analises = ultimas_analises(sessao, numeros)
     analises_de_edital = ultimas_analises_de_edital(sessao, numeros)
     avaliados: list[ImovelAvaliado] = []
@@ -257,7 +287,6 @@ def avaliar_com_estado(
             resultado = replace(
                 resultado, informativos=(*resultado.informativos, Informativo.LEILAO_ENCERRADO)
             )
-        acompanhado, valor_mercado = marcas.get(numero, (False, None))
         avaliados.append(
             ImovelAvaliado(
                 resultado,
@@ -268,15 +297,14 @@ def avaliar_com_estado(
                 matriculas.get(numero),
                 edital,
                 codigo,
-                acompanhado,
-                valor_mercado,
-                desconto_real(resultado.imovel.preco, valor_mercado),
-                ocupacao,
-                ia.achados,
-                ia.data_certidao,
-                ia.analise_matricula.modelo if ia.analise_matricula else None,
-                ia.analise_matricula.confianca if ia.analise_matricula else None,
-                ia.analise_matricula.motivos_confianca if ia.analise_matricula else (),
+                achado_ocupacao=ocupacao,
+                achados_ia=ia.achados,
+                data_certidao=ia.data_certidao,
+                analisada_por=ia.analise_matricula.modelo if ia.analise_matricula else None,
+                confianca=ia.analise_matricula.confianca if ia.analise_matricula else None,
+                motivos_confianca=(
+                    ia.analise_matricula.motivos_confianca if ia.analise_matricula else ()
+                ),
             )
         )
     return avaliados
@@ -295,16 +323,19 @@ class DetalheImovel:
 
 
 def detalhar_imovel(
-    sessao: Session, configuracao: Configuracao, numero: str, agora: datetime
+    sessao: Session,
+    configuracao: Configuracao,
+    numero: str,
+    agora: datetime,
+    avaliado: ImovelAvaliado | None = None,
 ) -> DetalheImovel | None:
     """Tudo o que a página mostra de um imóvel, inclusive de quem saiu da lista; None se o
-    número não é de nenhum imóvel coletado."""
-    if not imovel_existe(sessao, numero):
-        return None
-    avaliados = avaliar_com_estado(sessao, configuracao, agora, [numero])
-    if not avaliados:
-        return None
-    [avaliado] = avaliados
+    número não é de nenhum imóvel coletado. `avaliado` evita avaliar de novo quem já foi."""
+    if avaliado is None:
+        avaliados = avaliar_com_estado(sessao, configuracao, agora, [numero])
+        if not avaliados:
+            return None
+        [avaliado] = avaliados
     resultado = avaliado.resultado
     interessa = resultado.passou and avaliado.estado is not EstadoImovel.SAIU_DA_LISTA
     return DetalheImovel(

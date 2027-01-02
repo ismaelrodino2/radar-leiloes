@@ -1,11 +1,12 @@
 import logging
 import secrets
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from threading import Thread
 from typing import Annotated, Any
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
@@ -71,10 +72,10 @@ from radar.core.texto import normalizar_texto
 from radar.servicos.avaliacao import (
     ImovelAvaliado,
     avaliar_ativos,
-    avaliar_com_estado,
     detalhar_imovel,
 )
-from radar.servicos.contagem import ContagemGuardada
+from radar.servicos.avaliacoes_guardadas import AvaliacoesGuardadas
+from radar.servicos.contagem import Guardada
 from radar.servicos.documentos import baixar_edital, caminho_da_matricula
 from radar.servicos.email import enviar_verificacao, saude_atual
 from radar.servicos.fila import montar_fila
@@ -234,22 +235,45 @@ def criar_app(
     link_radar: str | None,
     municipios: Municipios,
     confianca_minima: Decimal = Decimal("0.7"),
+    aquecer_ao_subir: bool = False,
 ) -> FastAPI:
     """App local da extensão. Sem CORS de propósito: páginas comuns não leem as respostas.
 
     `dados_dir` é a pasta onde os editais baixados em segundo plano são guardados;
     `notificador` e `link_radar` servem ao e-mail sob demanda (sem link: `None`);
     `municipios` é a lista do IBGE (valida os códigos das cidades e sugere as da UF);
-    `confianca_minima` é o limiar abaixo do qual a leitura por IA tem confiança baixa.
+    `confianca_minima` é o limiar abaixo do qual a leitura por IA tem confiança baixa;
+    `aquecer_ao_subir` avalia a lista assim que a API sobe, para a primeira tela abrir rápido.
     """
     if not token:
         raise ValueError("token vazio")
-    app = FastAPI(title="radar-leiloes", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @asynccontextmanager
+    async def ao_subir(_: FastAPI) -> AsyncIterator[None]:
+        if aquecer_ao_subir:
+            # Numa thread à parte: a API já responde enquanto a lista é avaliada.
+            Thread(target=aquecer, daemon=True).start()
+        yield
+
+    app = FastAPI(
+        title="radar-leiloes", docs_url=None, redoc_url=None, openapi_url=None, lifespan=ao_subir
+    )
     app.state.fabrica = fabrica
-    contagem_guardada: ContagemGuardada[ContagemSaida] = ContagemGuardada()
+    contagem_guardada: Guardada[ContagemSaida] = Guardada()
+    avaliacoes = AvaliacoesGuardadas()
     app.add_exception_handler(RequestValidationError, _erro_de_validacao)  # type: ignore[arg-type]
     app.add_exception_handler(ItemInvalido, _item_invalido)  # type: ignore[arg-type]
     exigir_token = Depends(_exigir_token(token))
+
+    def aquecer() -> None:
+        """Refaz a avaliação guardada, para a próxima tela não esperar. Falha só fica no log."""
+        try:
+            with fabrica() as sessao:
+                configuracao = ler_configuracao(sessao)
+                if configuracao is not None:
+                    avaliacoes.avaliar(sessao, configuracao, datetime.now(UTC))
+        except Exception:
+            logger.exception("falha ao avaliar a lista em segundo plano")
 
     def baixar_edital_em_segundo_plano(numero: str, codigo: str) -> None:
         # Roda depois da resposta. Qualquer falha fica no log: nunca derruba a API.
@@ -287,7 +311,7 @@ def criar_app(
         with fabrica() as sessao:
             configuracao = _exigir_configuracao(sessao)
             agora = datetime.now(UTC)
-            avaliados = avaliar_com_estado(sessao, configuracao, agora)
+            avaliados = avaliacoes.avaliar(sessao, configuracao, agora)
             novas, entraram = novidades_e_novos_na_lista(sessao, avaliados, agora)
             fotos = fotos_das_ultimas_visitas(sessao)
             # Quem entrou e saiu da lista depois não é "novo": só vale quem está na lista agora.
@@ -332,7 +356,7 @@ def criar_app(
         with fabrica.begin() as sessao:
             configuracao = _exigir_configuracao(sessao)
             agora = datetime.now(UTC)
-            dados = abrir_radar(sessao, configuracao, agora)
+            dados = abrir_radar(sessao, configuracao, agora, avaliacoes.avaliar)
             saude = saude_atual(sessao, agora)
             com_mapa = ufs_com_mapa(sessao.connection())
         regras = configuracao.regras
@@ -363,7 +387,9 @@ def criar_app(
             return contagem_guardada.obter(sessao, agora, lambda: _contar(sessao, agora))
 
     def _contar(sessao: Session, agora: datetime) -> ContagemSaida:
-        novas = contar_oportunidades(sessao, _exigir_configuracao(sessao), agora)
+        novas = contar_oportunidades(
+            sessao, _exigir_configuracao(sessao), agora, avaliacoes.avaliar
+        )
         if not novas:
             return ContagemSaida(oportunidades_novas=0, melhor=None)
         imovel = novas[0].resultado.imovel
@@ -376,11 +402,18 @@ def criar_app(
 
     def detalhe_atualizado(sessao: Session, numero: str) -> DetalheImovelSaida:
         configuracao = _exigir_configuracao(sessao)
-        detalhe = detalhar_imovel(sessao, configuracao, numero, datetime.now(UTC))
+        agora = datetime.now(UTC)
+        detalhe = detalhar_imovel(
+            sessao,
+            configuracao,
+            numero,
+            agora,
+            avaliacoes.um(sessao, configuracao, numero, agora),
+        )
         if detalhe is None:
             raise HTTPException(status_code=404, detail="imóvel desconhecido")
         local = caminho_da_matricula(sessao, dados_dir, numero)
-        novidade = novidades_atuais(sessao, [detalhe.avaliado], datetime.now(UTC)).get(numero)
+        novidade = novidades_atuais(sessao, [detalhe.avaliado], agora).get(numero)
         return montar_detalhe(
             detalhe,
             configuracao.regras,
@@ -413,7 +446,10 @@ def criar_app(
             return detalhe_atualizado(sessao, numero)
 
     @app.post("/imoveis/{numero}/anotacoes", dependencies=[exigir_token])
-    def anotar(numero: str, corpo: AnotacaoEntrada) -> DetalheImovelSaida:
+    def anotar(
+        numero: str, corpo: AnotacaoEntrada, segundo_plano: BackgroundTasks
+    ) -> DetalheImovelSaida:
+        segundo_plano.add_task(aquecer)
         with fabrica.begin() as sessao:
             _exigir_configuracao(sessao)
             with _imovel_conhecido():
@@ -441,7 +477,8 @@ def criar_app(
             return montar_configuracao(_exigir_configuracao(sessao))
 
     @app.put("/configuracao", dependencies=[exigir_token])
-    def gravar(corpo: ConfiguracaoEntrada) -> ConfiguracaoSaida:
+    def gravar(corpo: ConfiguracaoEntrada, segundo_plano: BackgroundTasks) -> ConfiguracaoSaida:
+        segundo_plano.add_task(aquecer)
         with fabrica.begin() as sessao:
             nova = configuracao_de(corpo, _localizacao_gravada(sessao), municipios)
             gravar_configuracao(sessao, nova, datetime.now(UTC))
@@ -454,7 +491,8 @@ def criar_app(
         return [MunicipioSaida(codigo=m.codigo, nome=m.nome) for m in municipios.do_estado(uf)]
 
     @app.post("/configuracao/perfil", dependencies=[exigir_token])
-    def perfil(corpo: PerfilEntrada) -> ConfiguracaoSaida:
+    def perfil(corpo: PerfilEntrada, segundo_plano: BackgroundTasks) -> ConfiguracaoSaida:
+        segundo_plano.add_task(aquecer)
         with fabrica.begin() as sessao:
             atual = _exigir_configuracao(sessao)
             regras = aplicar_perfil(corpo.perfil, atual.regras.area_minima_m2)
@@ -480,7 +518,8 @@ def criar_app(
             return [_lugar(lugar) for lugar in lugares_evitados(sessao)]
 
     @app.post("/lugares-evitados", dependencies=[exigir_token])
-    def evitar(corpo: LugarEvitadoEntrada) -> LugarEvitadoSaida:
+    def evitar(corpo: LugarEvitadoEntrada, segundo_plano: BackgroundTasks) -> LugarEvitadoSaida:
+        segundo_plano.add_task(aquecer)
         # "nunca mais este bairro/esta cidade": o mesmo lugar duas vezes devolve o que já existe.
         with fabrica.begin() as sessao:
             lugar, novo = evitar_lugar(
