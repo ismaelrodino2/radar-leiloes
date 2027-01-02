@@ -173,7 +173,7 @@ describe("Detalhe", () => {
     const detalhe = {
       ...DETALHE,
       link: "javascript:alert(1)",
-      matricula: { ...DETALHE.matricula, url_caixa: "data:text/html,oi" },
+      matricula: { ...DETALHE.matricula, url: "data:text/html,oi" },
       edital: { ...DETALHE.edital!, site: "javascript://%0aalert(1)", url_caixa: "vbscript:x" },
     }
     render(<Detalhe numero={NUMERO} api={apiFalsa({ detalhe })} />)
@@ -209,7 +209,7 @@ describe("Detalhe", () => {
     expect(await screen.findByRole("link", { name: "página da Caixa" })).toHaveAttribute("href", DETALHE.link)
     expect(screen.getByRole("link", { name: "matrícula no site da Caixa" })).toHaveAttribute(
       "href",
-      DETALHE.matricula.url_caixa,
+      DETALHE.matricula.url,
     )
     await userEvent.click(screen.getByRole("button", { name: "abrir a matrícula guardada" }))
     expect(api.abrirMatricula).toHaveBeenCalledWith(NUMERO)

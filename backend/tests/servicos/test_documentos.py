@@ -22,11 +22,12 @@ from radar.core.documentos import (
     url_matricula,
 )
 from radar.core.edital import DadosEdital
+from radar.core.imovel import FonteImovel
 from radar.core.regras import Regra
 from radar.servicos.avaliacao import avaliar_ativos
 from radar.servicos.documentos import baixar_edital, baixar_matriculas_pendentes
 from tests.editais import EDITAL_COMPLETO, PDF_COM_TEXTO, PDF_SEM_TEXTO, montar_pdf
-from tests.fabricas import AGORA, LINHA_OK, _preparar
+from tests.fabricas import AGORA, LINHA_OK, _preparar, gravar_do_mega, lote_mega
 
 PDF = b"%PDF-1.4\nconteudo de exemplo\n%%EOF"
 NUMERO_1 = "1000000000001"
@@ -400,3 +401,57 @@ def test_nao_baixa_matricula_de_lugar_evitado(
     r = baixar_matriculas_pendentes(fabrica, cliente, tmp_path, AGORA, dormir=lambda s: None)
     assert (r.baixados, r.pendentes) == (1, 0)
     assert not (tmp_path / "caixa" / "matriculas" / f"{NUMERO_3}.pdf").exists()
+
+
+def test_nao_pede_a_caixa_a_matricula_de_lote_do_mega(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    gravar_do_mega(fabrica, AGORA, "MEGA-1")
+    cliente, pedidos = _contando(httpx.Response(200, content=PDF_COM_TEXTO))
+    with cliente:
+        baixar_matriculas_pendentes(fabrica, cliente, tmp_path, AGORA, dormir=lambda _: None)
+    assert len(pedidos) == 1 and "MEGA" not in pedidos[0]
+
+
+def test_matricula_do_mega_vem_do_link_da_pagina(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    lote = gravar_do_mega(fabrica, AGORA, "MEGA-1", "MEGA-2")
+    assert lote.lote is not None
+    cliente, pedidos = _contando(httpx.Response(200, content=PDF_COM_TEXTO))
+    with cliente:
+        resumo = baixar_matriculas_pendentes(
+            fabrica, cliente, tmp_path, AGORA, dormir=lambda _: None, fonte=FonteImovel.MEGA
+        )
+    assert resumo.baixados == 2 and pedidos[0] == lote.lote.link_matricula
+    assert (tmp_path / "mega" / "matriculas" / "MEGA-1.pdf").read_bytes() == PDF_COM_TEXTO
+
+
+@pytest.mark.parametrize("link", [None, "https://outro-site.example/m.pdf"])
+def test_matricula_do_mega_so_do_site_dele(
+    fabrica: sessionmaker[Session], tmp_path: Path, link: str | None
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    modelo = lote_mega({"link_matricula": link})
+    gravar_do_mega(fabrica, AGORA, "MEGA-1", lote=modelo.lote)
+    cliente, pedidos = _contando(httpx.Response(200, content=PDF_COM_TEXTO))
+    with cliente:
+        baixar_matriculas_pendentes(
+            fabrica, cliente, tmp_path, AGORA, dormir=lambda _: None, fonte=FonteImovel.MEGA
+        )
+    assert pedidos == []
+
+
+def test_mega_que_recusa_o_acesso_para_a_leva(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _preparar(fabrica, tmp_path, [LINHA_OK])
+    gravar_do_mega(fabrica, AGORA, "MEGA-1", "MEGA-2")
+    cliente, pedidos = _contando(httpx.Response(403))
+    with cliente:
+        resumo = baixar_matriculas_pendentes(
+            fabrica, cliente, tmp_path, AGORA, dormir=lambda _: None, fonte=FonteImovel.MEGA
+        )
+    assert resumo.parou_por_bloqueio and len(pedidos) == 1

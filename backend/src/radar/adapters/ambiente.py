@@ -16,6 +16,8 @@ class Ambiente(BaseSettings):
     intervalo_minimo_minutos: int = Field(default=60, ge=1)
     # De onde o `radar ciclo` lê a lista: direto da Caixa ou da cópia pública no GitHub.
     fonte_lista: Literal["caixa", "github"] = "caixa"
+    # O `radar ciclo` lê também os lotes do Santander no Mega Leilões, uma vez por dia.
+    fonte_mega: bool = False
     # O registro do `radar ciclo` é público (GitHub Actions): só estado, resultado e contagens.
     registro_publico: bool = False
     api_token: str | None = None

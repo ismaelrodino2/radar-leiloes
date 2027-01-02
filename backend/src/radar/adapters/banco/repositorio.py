@@ -42,7 +42,7 @@ from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocume
 from radar.core.estado import StatusVisita, Verificacao
 from radar.core.geocodificacao import chave_cidade
 from radar.core.historico import Diferencas, EventoHistorico, QuedaPreco, RegistroHistorico
-from radar.core.imovel import Imovel, Modalidade
+from radar.core.imovel import FonteImovel, Imovel, Modalidade
 from radar.core.inicio import MarcasAbertura
 from radar.core.localizacao import (
     PONTOS_PADRAO,
@@ -54,6 +54,7 @@ from radar.core.localizacao import (
     SinaisCidade,
     SinaisLocalizacao,
 )
+from radar.core.lote import DadosLote
 from radar.core.municipios import Municipio
 from radar.core.notificacao import RegistroEnvio
 from radar.core.pagina import LeituraPagina, Link
@@ -85,6 +86,8 @@ class ImovelDesconhecido(Exception):
 def _campos(imovel: Imovel) -> dict[str, Any]:
     campos: dict[str, Any] = {nome: getattr(imovel, nome) for nome in _CAMPOS_IMOVEL}
     campos["modalidade"] = imovel.modalidade.value
+    campos["fonte"] = imovel.fonte.value
+    campos["lote"] = imovel.lote.para_json() if imovel.lote is not None else None
     return campos
 
 
@@ -92,14 +95,21 @@ def _para_imovel(modelo: ImovelModelo | HistoricoImovelModelo) -> Imovel:
     return Imovel(
         numero=modelo.numero,
         modalidade=Modalidade(modelo.modalidade),
+        fonte=FonteImovel(modelo.fonte),
+        lote=DadosLote.de_json(modelo.lote) if modelo.lote is not None else None,
         **{nome: getattr(modelo, nome) for nome in _CAMPOS_IMOVEL},
     )
 
 
-def ultima_versao(sessao: Session, uf: str | None = None) -> VersaoCsv | None:
-    """A versão mais recente do CSV; com `uf`, a do estado (sem ela, a de qualquer estado)."""
-    consulta = select(VersaoCsvModelo).order_by(
-        VersaoCsvModelo.criada_em.desc(), VersaoCsvModelo.id.desc()
+def ultima_versao(
+    sessao: Session, uf: str | None = None, fonte: FonteImovel = FonteImovel.CAIXA
+) -> VersaoCsv | None:
+    """A versão mais recente da lista da fonte; com `uf`, a do estado (sem ela, a de qualquer
+    estado)."""
+    consulta = (
+        select(VersaoCsvModelo)
+        .where(VersaoCsvModelo.fonte == fonte.value)
+        .order_by(VersaoCsvModelo.criada_em.desc(), VersaoCsvModelo.id.desc())
     )
     if uf is not None:
         consulta = consulta.where(VersaoCsvModelo.uf == uf)
@@ -112,11 +122,21 @@ def ultima_versao(sessao: Session, uf: str | None = None) -> VersaoCsv | None:
         arquivo=modelo.arquivo,
         criada_em=modelo.criada_em,
         uf=modelo.uf,
+        fonte=FonteImovel(modelo.fonte),
     )
 
 
-def imoveis_ativos(sessao: Session, uf: str | None = None) -> dict[str, Imovel]:
+def imoveis_ativos(
+    sessao: Session, uf: str | None = None, fonte: FonteImovel | None = None
+) -> dict[str, Imovel]:
+    """Os imóveis na lista, de todas as fontes ou só de `fonte`.
+
+    Quem compara com uma lista nova precisa passar a fonte dela: senão os imóveis das outras
+    fontes sairiam como "saiu da lista".
+    """
     consulta = select(ImovelModelo).where(ImovelModelo.saiu_em.is_(None))
+    if fonte is not None:
+        consulta = consulta.where(ImovelModelo.fonte == fonte.value)
     if uf is not None:
         consulta = consulta.where(ImovelModelo.uf == uf)
     modelos = sessao.scalars(consulta)
@@ -128,11 +148,15 @@ def imoveis_fora_da_lista(sessao: Session) -> dict[str, Imovel]:
     return {m.numero: _para_imovel(m) for m in modelos}
 
 
-def numeros_fora_da_lista(sessao: Session, uf: str) -> set[str]:
+def numeros_fora_da_lista(
+    sessao: Session, uf: str, fonte: FonteImovel = FonteImovel.CAIXA
+) -> set[str]:
     return set(
         sessao.scalars(
             select(ImovelModelo.numero).where(
-                ImovelModelo.saiu_em.is_not(None), ImovelModelo.uf == uf
+                ImovelModelo.saiu_em.is_not(None),
+                ImovelModelo.uf == uf,
+                ImovelModelo.fonte == fonte.value,
             )
         )
     )
@@ -160,6 +184,7 @@ def gravar_nova_versao(sessao: Session, versao: VersaoCsv, diferencas: Diferenca
         arquivo=versao.arquivo,
         criada_em=quando,
         uf=versao.uf,
+        fonte=versao.fonte.value,
     )
     sessao.add(modelo_versao)
     sessao.flush()
@@ -225,15 +250,24 @@ def registrar_coleta(sessao: Session, registro: RegistroColeta) -> None:
             alterados=registro.alterados,
             erro=registro.erro,
             uf=registro.uf,
+            fonte=registro.fonte.value,
         )
     )
     sessao.flush()
 
 
+# Os intervalos e as pausas protegem a Caixa: só os downloads dela contam.
+_DOWNLOAD_DA_CAIXA = (
+    ColetaModelo.origem == OrigemColeta.DOWNLOAD.value,
+    ColetaModelo.fonte == FonteImovel.CAIXA.value,
+)
+
+
 def ultima_tentativa_download(sessao: Session, uf: str) -> datetime | None:
+    """Quando foi o último download (certo ou não) da Caixa no estado."""
     return sessao.scalars(
         select(ColetaModelo.iniciada_em)
-        .where(ColetaModelo.origem == OrigemColeta.DOWNLOAD.value, ColetaModelo.uf == uf)
+        .where(*_DOWNLOAD_DA_CAIXA, ColetaModelo.uf == uf)
         .order_by(ColetaModelo.iniciada_em.desc())
     ).first()
 
@@ -242,7 +276,7 @@ def ultimo_download(sessao: Session) -> datetime | None:
     """Quando foi o último download (certo ou não) da Caixa, de qualquer estado."""
     return sessao.scalars(
         select(ColetaModelo.iniciada_em)
-        .where(ColetaModelo.origem == OrigemColeta.DOWNLOAD.value)
+        .where(*_DOWNLOAD_DA_CAIXA)
         .order_by(ColetaModelo.iniciada_em.desc())
     ).first()
 
@@ -252,7 +286,7 @@ def ultimo_bloqueio(sessao: Session) -> datetime | None:
     return sessao.scalars(
         select(ColetaModelo.iniciada_em)
         .where(
-            ColetaModelo.origem == OrigemColeta.DOWNLOAD.value,
+            *_DOWNLOAD_DA_CAIXA,
             ColetaModelo.status_http >= 300,
             ColetaModelo.status_http < 400,
         )
@@ -272,6 +306,7 @@ def _registro_coleta(m: ColetaModelo) -> RegistroColeta:
         alterados=m.alterados,
         erro=m.erro,
         uf=m.uf,
+        fonte=FonteImovel(m.fonte),
     )
 
 
@@ -284,20 +319,38 @@ def ultimas_coletas(sessao: Session, limite: int = 20) -> list[RegistroColeta]:
     return [_registro_coleta(m) for m in modelos]
 
 
-def ultima_coleta(sessao: Session, uf: str) -> RegistroColeta | None:
-    """A coleta mais recente do estado, falha ou não."""
+def coletas_da_fonte(sessao: Session, fonte: FonteImovel, limite: int = 20) -> list[RegistroColeta]:
+    """As coletas mais recentes de uma fonte, de todos os estados."""
+    modelos = sessao.scalars(
+        select(ColetaModelo)
+        .where(ColetaModelo.fonte == fonte.value)
+        .order_by(ColetaModelo.iniciada_em.desc(), ColetaModelo.id.desc())
+        .limit(limite)
+    )
+    return [_registro_coleta(m) for m in modelos]
+
+
+def ultima_coleta(
+    sessao: Session, uf: str, fonte: FonteImovel = FonteImovel.CAIXA
+) -> RegistroColeta | None:
+    """A coleta mais recente do estado na fonte, falha ou não."""
     modelo = sessao.scalars(
         select(ColetaModelo)
-        .where(ColetaModelo.uf == uf)
+        .where(ColetaModelo.uf == uf, ColetaModelo.fonte == fonte.value)
         .order_by(ColetaModelo.iniciada_em.desc(), ColetaModelo.id.desc())
         .limit(1)
     ).first()
     return _registro_coleta(modelo) if modelo is not None else None
 
 
-def ultima_coleta_ok(sessao: Session, uf: str | None = None) -> RegistroColeta | None:
-    """A coleta mais recente que não falhou; com `uf`, só as daquele estado."""
-    consulta = select(ColetaModelo).where(ColetaModelo.resultado != ResultadoColeta.FALHA.value)
+def ultima_coleta_ok(
+    sessao: Session, uf: str | None = None, fonte: FonteImovel = FonteImovel.CAIXA
+) -> RegistroColeta | None:
+    """A coleta mais recente da fonte que não falhou; com `uf`, só as daquele estado."""
+    consulta = select(ColetaModelo).where(
+        ColetaModelo.resultado != ResultadoColeta.FALHA.value,
+        ColetaModelo.fonte == fonte.value,
+    )
     if uf is not None:
         consulta = consulta.where(ColetaModelo.uf == uf)
     modelo = sessao.scalars(
@@ -323,11 +376,11 @@ def historico_do_imovel(sessao: Session, numero: str) -> list[RegistroHistorico]
 
 
 def contar_downloads(sessao: Session, desde: datetime) -> tuple[int, int]:
-    """Devolve (tentativas de download desde `desde`, quantas com status HTTP 3xx)."""
+    """Devolve (downloads da Caixa tentados desde `desde`, quantos com status HTTP 3xx)."""
     bloqueado = func.count().filter(ColetaModelo.status_http.between(300, 399))
     linha = sessao.execute(
         select(func.count(), bloqueado).where(
-            ColetaModelo.origem == OrigemColeta.DOWNLOAD.value,
+            *_DOWNLOAD_DA_CAIXA,
             ColetaModelo.iniciada_em >= desde,
         )
     ).one()
@@ -1333,6 +1386,7 @@ def registrar_envio(sessao: Session, registro: RegistroEnvio) -> None:
             canal=registro.canal,
             historico_ate=registro.historico_ate,
             red_flags=flags,
+            lembretes=[list(par) for par in sorted(registro.lembretes)] or None,
         )
     )
     sessao.flush()
@@ -1345,8 +1399,28 @@ def _envio(m: EnvioModelo) -> RegistroEnvio:
         else None
     )
     return RegistroEnvio(
-        m.tipo, m.enviado_em, m.ok, m.assunto, m.erro, m.canal, m.historico_ate, flags
+        m.tipo,
+        m.enviado_em,
+        m.ok,
+        m.assunto,
+        m.erro,
+        m.canal,
+        m.historico_ate,
+        flags,
+        frozenset((numero, quando) for numero, quando in m.lembretes or ()),
     )
+
+
+def lembretes_enviados(sessao: Session, canal: str) -> frozenset[tuple[str, str]]:
+    """(número, data do leilão em ISO) dos lembretes que já chegaram por este canal."""
+    guardados = sessao.scalars(
+        select(EnvioModelo.lembretes).where(
+            EnvioModelo.canal == canal,
+            EnvioModelo.ok.is_(True),
+            EnvioModelo.lembretes.is_not(None),
+        )
+    )
+    return frozenset((numero, quando) for pares in guardados for numero, quando in pares or ())
 
 
 def ultimo_envio_ok(sessao: Session, tipo: str, canal: str) -> RegistroEnvio | None:

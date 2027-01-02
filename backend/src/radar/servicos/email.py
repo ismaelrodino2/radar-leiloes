@@ -6,8 +6,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from radar.adapters.ambiente import Ambiente, AmbienteInvalido
 from radar.adapters.banco.repositorio import (
+    coletas_da_fonte,
     entraram_desde,
     horarios_das_visitas,
+    lembretes_enviados,
     ler_configuracao,
     maior_id_do_historico,
     quedas_de_preco,
@@ -21,10 +23,12 @@ from radar.adapters.banco.repositorio import (
 )
 from radar.adapters.notificacao.arquivo import NotificadorArquivo
 from radar.adapters.notificacao.smtp import NotificadorSmtp
+from radar.core.imovel import FonteImovel
 from radar.core.notificacao import ErroEnvio, Mensagem, Notificador, RegistroEnvio
 from radar.core.regras import Regra
 from radar.core.resumo import (
     SaudeRadar,
+    juntar_saude_do_mega,
     montar_resumo,
     red_flags_atuais,
     renderizar_resumo,
@@ -84,11 +88,12 @@ def saude_atual(sessao: Session, agora: datetime) -> SaudeRadar:
     """A saúde de cada estado escolhido; sem configuração, não há estado para olhar."""
     configuracao = ler_configuracao(sessao)
     ufs = sorted(configuracao.preferencias.estados) if configuracao is not None else []
-    return saude_do_radar(
+    saude = saude_do_radar(
         {uf: (ultima_coleta(sessao, uf), ultima_coleta_ok(sessao, uf)) for uf in ufs},
         agora,
         {uf: versao.data_geracao for uf in ufs if (versao := ultima_versao(sessao, uf))},
     )
+    return juntar_saude_do_mega(saude, coletas_da_fonte(sessao, FonteImovel.MEGA, 50), agora)
 
 
 def _entregar(
@@ -100,6 +105,7 @@ def _entregar(
     *,
     historico_ate: int | None = None,
     red_flags: frozenset[tuple[str, Regra]] | None = None,
+    lembretes: frozenset[tuple[str, str]] = frozenset(),
 ) -> RegistroEnvio:
     canal = notificador.canal
     try:
@@ -108,7 +114,7 @@ def _entregar(
     except ErroEnvio as falha:
         ok, erro = False, str(falha)
     registro = RegistroEnvio(
-        tipo, agora, ok, mensagem.assunto, erro, canal, historico_ate, red_flags
+        tipo, agora, ok, mensagem.assunto, erro, canal, historico_ate, red_flags, lembretes
     )
     with fabrica.begin() as sessao:
         registrar_envio(sessao, registro)
@@ -193,6 +199,8 @@ def _resumo_diario(
             saude,
             desde,
             ligadas=ligadas,
+            agora=agora,
+            ja_lembrados=lembretes_enviados(sessao, notificador.canal),
         )
     if so_se_houver_algo and resumo.vazio and not resumo.saude.alerta:
         return None
@@ -204,6 +212,7 @@ def _resumo_diario(
         agora,
         historico_ate=ate_id,
         red_flags=flags,
+        lembretes=resumo.lembrados,
     )
 
 

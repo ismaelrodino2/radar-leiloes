@@ -48,6 +48,13 @@ export interface ItemImovel {
   modalidade: string
   preco: string
   rotulo_preco: string
+  /** De onde veio o imóvel, e o nome do site para mostrar. */
+  fonte: "caixa" | "mega"
+  site: string
+  /** Só nos lotes de leiloeiro: ISO com fuso; `null` na Caixa e quando a página não diz a data. */
+  leilao_em: string | null
+  /** Só nos lotes de leiloeiro: o preço deles é o valor alvo quando existe. */
+  lance_inicial: string | null
   caixa_necessario: string
   sobra: string
   so_pela_folga: boolean
@@ -189,7 +196,8 @@ export interface Edital {
 
 export interface Matricula {
   status: string | null
-  url_caixa: string
+  /** No site de origem; `null` quando a página do lote não traz a matrícula. */
+  url: string | null
   disponivel_local: boolean
   /** Data da certidão, da última leitura por IA (ISO, "2026-08-28"); `null` sem leitura, sem data
    * ou quando a data não aparece no texto lido. */
@@ -228,7 +236,7 @@ export interface DetalheImovel extends ItemImovel {
   /** A fila visitaria o imóvel com "verificar de novo" (ativo, passa na etapa 1, página na Caixa). */
   pode_verificar: boolean
   localizacao: LocalizacaoDetalhe
-  /** Endereço como veio do CSV da Caixa. */
+  /** Endereço como veio da fonte. */
   endereco: string
   aceita_financiamento: boolean
   /** Percentual que a pessoa quer financiar (texto); nulo quando ela não quer financiar. */

@@ -109,7 +109,7 @@ def test_leiloeiros_diferentes_ou_nome_estranho_ficam_none() -> None:
 
 
 def test_informativo_leilao_encerrado() -> None:
-    assert Informativo.LEILAO_ENCERRADO.value == "leilão encerrado, aguardando atualização da Caixa"
+    assert Informativo.LEILAO_ENCERRADO.value == "leilão encerrado, aguardando atualização da lista"
 
 
 def test_dados_viram_json_e_voltam_iguais() -> None:

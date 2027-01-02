@@ -2,8 +2,9 @@ import { useId, type ReactNode } from "react"
 import { cn } from "cn"
 import { Badge } from "@/components/ui/badge"
 import type { Inicio, ItemImovel } from "./api"
-import { AvisoLance, NotaLocalizacao, PILULA } from "./componentes"
+import { AvisoLance, LinhaDoLeilao, NotaLocalizacao, PILULA } from "./componentes"
 import {
+  doSite,
   formatarCidade,
   formatarData,
   formatarPercentual,
@@ -30,7 +31,7 @@ export function SeloNovidade({ item, className }: { item: ItemImovel; className?
   return <span className={cn(PILULA, "bg-marca-suave text-marca-texto", className)}>{texto}</span>
 }
 
-/** A primeira foto da Caixa, pequena; sem foto (ou com endereço que não é http), nada no lugar. */
+/** A primeira foto do imóvel, pequena; sem foto (ou com endereço que não é http), nada no lugar. */
 function Miniatura({ item }: { item: ItemImovel }) {
   const primeira = item.fotos[0]
   const foto = primeira === undefined ? null : linkSeguro(primeira)
@@ -38,7 +39,7 @@ function Miniatura({ item }: { item: ItemImovel }) {
   return (
     <img
       src={foto}
-      alt="foto da Caixa"
+      alt={`foto ${doSite(item)}`}
       className="h-11 w-14 shrink-0 rounded-md border-2 border-white/60 object-cover"
     />
   )
@@ -88,6 +89,7 @@ export function CartaoDestaque({ item, posicao, grande }: { item: ItemImovel; po
         <Numero valor={rotuloDesconto(item.desconto, item.desconto_real)} rotulo="desconto" />
         <Numero valor={<NotaLocalizacao item={item} emLinha />} rotulo="localização" />
       </div>
+      <LinhaDoLeilao item={item} className="text-[11px] opacity-80" />
       <AvisoLance rotulo={item.rotulo_preco} className="text-[11px] opacity-80" />
     </a>
   )
@@ -134,6 +136,7 @@ export function CartaoNovidade({ item }: { item: ItemImovel }) {
         {item.rotulo_preco} {formatarReais(item.preco)} · {rotuloDesconto(item.desconto, item.desconto_real)} ·
         localização <NotaLocalizacao item={item} emLinha />
       </div>
+      <LinhaDoLeilao item={item} className="text-xs text-muted-foreground" />
       <AvisoLance rotulo={item.rotulo_preco} />
     </a>
   )

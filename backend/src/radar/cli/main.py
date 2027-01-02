@@ -5,7 +5,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from functools import wraps
@@ -27,6 +27,7 @@ from radar.adapters.banco.repositorio import (
     contar_visitas_ok,
     gravar_configuracao,
     historico_do_imovel,
+    imoveis_ativos,
     imovel_existe,
     ler_configuracao,
     listar_visitas,
@@ -65,7 +66,14 @@ from radar.cli.mapas import (
     mapas_app,
     texto_resumo_localizacao,
 )
-from radar.cli.registro_publico import linha_da_localizacao, linha_do_email, linhas_da_coleta
+from radar.cli.mega import mega_falhou, mega_mudou, rodar_mega
+from radar.cli.registro_publico import (
+    linha_da_localizacao,
+    linha_do_email,
+    linha_publica_do_mega,
+    linhas_da_coleta,
+    linhas_do_mega,
+)
 from radar.core.achados import Informativo
 from radar.core.achados_ia import (
     data_certidao_conferida,
@@ -85,11 +93,12 @@ from radar.core.anotacoes import Ocupacao
 from radar.core.avaliacao_ia import ErroPreco, MetricasModelo
 from radar.core.coleta import OrigemColeta, RegistroColeta, ResultadoColeta, foi_bloqueio
 from radar.core.configuracao import Configuracao
+from radar.core.diagnostico import diagnosticar, explicar
 from radar.core.documentos import RegistroDocumento, StatusDocumento, TipoDocumento
 from radar.core.edital import FUSO, DadosEdital
 from radar.core.estado import EstadoImovel
 from radar.core.funil import MotivoReprovacao, ResultadoEtapa1, alertas, aplicar_etapa1
-from radar.core.imovel import Modalidade
+from radar.core.imovel import FonteImovel, Modalidade
 from radar.core.localizacao import PONTOS_PADRAO, ParametrosLocalizacao
 from radar.core.municipios import Municipios
 from radar.core.notificacao import ErroEnvio, Mensagem, Notificador, RegistroEnvio
@@ -121,6 +130,7 @@ from radar.servicos.coleta import (
 )
 from radar.servicos.documentos import ResumoDocumentos, baixar_matriculas_pendentes
 from radar.servicos.email import criar_notificador, enviar_resumo_diario
+from radar.servicos.mega import LeituraAdiada
 from radar.servicos.verificacao import reprocessar_visitas
 
 RAIZ_BACKEND = Path(__file__).resolve().parents[3]
@@ -159,6 +169,10 @@ ROTULO_INFORMATIVO = {
     Informativo.VAGA_NAO_INFORMADA: "vaga?",
     Informativo.LEILAO_ENCERRADO: "encerrado?",
     Informativo.ALIENACAO_FIDUCIARIA: "alienação fiduciária",
+    Informativo.SEM_VALOR_ALVO: "preço pode subir",
+    Informativo.VENDA_CONDICIONAL: "venda condicional",
+    Informativo.ACAO_JUDICIAL: "ação judicial",
+    Informativo.CREDITO_EM_RISCO: "crédito em risco",
 }
 
 
@@ -209,8 +223,8 @@ def _montar_tabela(
     for r in sorted(aprovados, key=lambda r: r.caixa.total):
         im = r.imovel
         preco = formatar_reais(im.preco)
-        if im.modalidade == Modalidade.LEILAO_SFI:
-            preco += " (lance mínimo)"
+        if im.rotulo_preco != "preço":
+            preco += f" ({im.rotulo_preco})"
         sobra = formatar_reais(r.sobra)
         if r.so_pela_folga:
             sobra = f"[red]{sobra} (cabe só pela folga)[/red]"
@@ -391,6 +405,30 @@ def _criar_baixador(dados_dir: Path) -> Callable[[str], bytes]:
     return baixar
 
 
+def _coletar_do_mega(dados_dir: Path) -> None:
+    agora = _agora()
+    console = Console(soft_wrap=True)
+    prefixo = formatar_horario(agora)
+    with _erros_de_banco(prefixo):
+        fabrica = _abrir_banco()
+        with fabrica() as sessao:
+            configuracao = _exigir_configuracao(sessao)
+        try:
+            relatorio = rodar_mega(fabrica, configuracao, agora)
+        except LeituraAdiada as adiada:
+            console.print(f"{prefixo} · Mega · {adiada}")
+            return
+        for linha in linhas_do_mega(relatorio):
+            console.print(f"{prefixo} · {linha}")
+        falhou = mega_falhou(relatorio)
+        if mega_mudou(relatorio):
+            _localizar_depois_da_coleta(fabrica, agora, console)
+        if not falhou:
+            _baixar_matriculas(fabrica, dados_dir, agora, 20, console, True, FonteImovel.MEGA)
+    if falhou:
+        raise typer.Exit(code=1)
+
+
 @app.command()
 @_uma_rodada_por_vez
 def coletar(
@@ -398,8 +436,16 @@ def coletar(
         Path | None, typer.Option(help="CSV já salvo; com ele, não acessa a rede.")
     ] = None,
     dados_dir: Annotated[Path, typer.Option(help="Pasta dos dados coletados.")] = DADOS_PADRAO,
+    fonte: Annotated[
+        FonteImovel, typer.Option(help="De onde ler: a lista da Caixa ou os lotes do Mega.")
+    ] = FonteImovel.CAIXA,
 ) -> None:
-    """Baixa o CSV da Caixa de cada estado escolhido, grava as versões novas e o histórico."""
+    """Lê a lista de cada estado escolhido, grava as versões novas e o histórico."""
+    if fonte is FonteImovel.MEGA:
+        if arquivo is not None:
+            raise _falhar("--arquivo só vale para a Caixa, não com --fonte mega.")
+        _coletar_do_mega(dados_dir)
+        return
     agora = datetime.now(UTC)
     console = Console(soft_wrap=True)
     prefixo = formatar_horario(agora)
@@ -474,6 +520,37 @@ def coletar(
         raise typer.Exit(code=1)
 
 
+@dataclass(frozen=True)
+class MegaNoCiclo:
+    mudou: bool = False
+    falhou: bool = False
+
+
+def _mega_no_ciclo(
+    fabrica: sessionmaker[Session],
+    configuracao: Configuracao,
+    agora: datetime,
+    publico: bool,
+    prefixo: str,
+    console: Console,
+) -> MegaNoCiclo:
+    """Lê o Mega, uma vez por dia. Nada daqui impede a lista da Caixa nem o e-mail."""
+    try:
+        relatorio = rodar_mega(fabrica, configuracao, agora, uma_vez_por_dia=True)
+    except LeituraAdiada:
+        return MegaNoCiclo()
+    except SQLAlchemyError:
+        raise  # o banco fora do ar para a rodada toda, com a mensagem certa
+    except Exception as erro:
+        # A mensagem poderia trazer o que é do usuário, e o registro pode ser público.
+        console.print(f"{prefixo} · Mega · erro inesperado ({type(erro).__name__})")
+        return MegaNoCiclo(falhou=True)
+    linhas = [linha_publica_do_mega(relatorio)] if publico else linhas_do_mega(relatorio)
+    for linha in linhas:
+        console.print(f"{prefixo} · {linha}")
+    return MegaNoCiclo(mega_mudou(relatorio), mega_falhou(relatorio))
+
+
 @app.command()
 @_uma_rodada_por_vez
 def ciclo(
@@ -502,6 +579,12 @@ def ciclo(
             console.print(f"{prefixo} · Nenhum estado escolhido: rode `radar configurar` antes.")
             raise typer.Exit(code=1)
 
+        assert configuracao is not None  # há estados escolhidos
+        mega = (
+            _mega_no_ciclo(fabrica, configuracao, agora, publico, prefixo, console)
+            if ambiente.fonte_mega
+            else MegaNoCiclo()
+        )
         if ambiente.fonte_lista == "github":
             rodada_github = executar_rodada_github(
                 fabrica,
@@ -513,6 +596,7 @@ def ciclo(
                 notificador,
                 ambiente.link_radar or None,
                 lambda: _localizar_depois_da_coleta(fabrica, agora, console),
+                outra_fonte_mudou=mega.mudou,
             )
             for relatorio_github in rodada_github.relatorios:
                 if publico:
@@ -533,9 +617,13 @@ def ciclo(
                 enviou = email.ok
             else:
                 enviou = _imprimir_envio(email, notificador, prefixo, console)
-            if not enviou or falhou:
+            if not enviou or falhou or mega.falhou:
                 raise typer.Exit(code=1)
             return
+
+        if mega.mudou:
+            _localizar_depois_da_coleta(fabrica, agora, console)
+            _baixar_matriculas(fabrica, pasta, agora, 20, console, True, FonteImovel.MEGA)
 
         def depois_da_coleta() -> None:
             _localizar_depois_da_coleta(fabrica, agora, console)
@@ -575,7 +663,11 @@ def ciclo(
             f"{prefixo} · Nada a fazer: todos os estados já atualizaram hoje "
             "e o e-mail de hoje já saiu."
         )
-    if not _imprimir_envio(rodada.email, notificador, prefixo, console) or deu_problema:
+    if (
+        not _imprimir_envio(rodada.email, notificador, prefixo, console)
+        or deu_problema
+        or mega.falhou
+    ):
         raise typer.Exit(code=1)
 
 
@@ -647,6 +739,12 @@ def apoio(
                 fabrica, pasta, agora, 20, console, depois_de_baixar_o_csv=relatorio is not None
             )
             falhou = falhou or resumo.parou_por_bloqueio
+        with fabrica() as sessao:
+            tem_mega = bool(imoveis_ativos(sessao, fonte=FonteImovel.MEGA))
+        if tem_mega:
+            console.print("Matrículas do Mega Leilões:")
+            do_mega = _baixar_matriculas(fabrica, pasta, agora, 20, console, fonte=FonteImovel.MEGA)
+            falhou = falhou or do_mega.parou_por_bloqueio
     if falhou:
         raise typer.Exit(code=1)
 
@@ -695,10 +793,17 @@ def _baixar_matriculas(
     limite: int,
     console: Console,
     depois_de_baixar_o_csv: bool = False,
+    fonte: FonteImovel = FonteImovel.CAIXA,
 ) -> ResumoDocumentos:
     with criar_cliente() as cliente:
         resumo = baixar_matriculas_pendentes(
-            fabrica, cliente, dados_dir, agora, limite, pausa_inicial=depois_de_baixar_o_csv
+            fabrica,
+            cliente,
+            dados_dir,
+            agora,
+            limite,
+            pausa_inicial=depois_de_baixar_o_csv,
+            fonte=fonte,
         )
     _imprimir_resumo_matriculas(resumo, console)
     return resumo
@@ -945,6 +1050,9 @@ def _imprimir_funil(
     origem_custos: str,
     regras_do_arquivo: bool = False,
     avaliados: dict[str, ImovelAvaliado] | None = None,
+    *,
+    preferencias: Preferencias,
+    custos: ParametrosCusto,
 ) -> None:
     aprovados = [r for r in resultados if r.passou]
 
@@ -970,6 +1078,8 @@ def _imprimir_funil(
             console.print(f"Legenda dos informativos: {escape('; '.join(legenda))}")
     else:
         console.print("Nenhum imóvel passa com as preferências atuais.")
+        for frase in explicar(diagnosticar(resultados, preferencias, custos, regras)):
+            console.print(f"  {frase}")
     console.print(f"{len(aprovados)} de {len(resultados)} imóveis passam na etapa 1.")
     if ignoradas:
         console.print(f"{ignoradas} linhas do CSV ignoradas (formato inesperado).")
@@ -1055,6 +1165,8 @@ def funil(
             leitura.ignoradas,
             f"no arquivo {caminho}",
             regras_do_arquivo=True,
+            preferencias=preferencias,
+            custos=custos,
         )
         return
 
@@ -1092,6 +1204,8 @@ def funil(
         0,
         origem,
         avaliados={a.resultado.imovel.numero: a for a in ativos},
+        preferencias=configuracao.preferencias,
+        custos=configuracao.custos,
     )
 
 

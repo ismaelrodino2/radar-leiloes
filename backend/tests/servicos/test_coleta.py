@@ -26,7 +26,7 @@ from radar.servicos.coleta import (
     coletar_estados,
     executar_coleta,
 )
-from tests.fabricas import LINHA_OK, montar_csv
+from tests.fabricas import LINHA_OK, gravar_do_mega, montar_csv
 from tests.municipios_exemplo import MUNICIPIOS_EXEMPLO
 
 AGORA = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
@@ -413,3 +413,35 @@ def test_copia_do_github_cortada_e_recusada(fabrica: sessionmaker[Session], tmp_
     metade = _csv_de("12/12/2026", *_linhas(10))
     rel = _coletar(fabrica, tmp_path, metade, OrigemColeta.GITHUB, AGORA + 2 * HORA)
     assert rel.registro.resultado == "nova_versao" and rel.registro.sairam == 10
+
+
+def test_coleta_da_caixa_nao_tira_lote_do_mega(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    gravar_do_mega(fabrica, AGORA, "MEGA-1")
+    rel = _coletar(fabrica, tmp_path, CSV)
+    assert (rel.registro.entraram, rel.registro.sairam) == (1, 0)
+    with fabrica() as s:
+        assert set(imoveis_ativos(s, "RS")) == {"1000000000001", "MEGA-1"}
+
+
+def test_lista_do_mega_nao_tira_imovel_da_caixa(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path, CSV)
+    gravar_do_mega(fabrica, AGORA + timedelta(hours=1), "MEGA-1")
+    gravar_do_mega(fabrica, AGORA + timedelta(hours=2))
+    with fabrica() as s:
+        assert set(imoveis_ativos(s, "RS")) == {"1000000000001"}
+
+
+def test_lotes_do_mega_nao_fazem_a_lista_da_caixa_parecer_cortada(
+    fabrica: sessionmaker[Session], tmp_path: Path
+) -> None:
+    _coletar(fabrica, tmp_path, CSV, OrigemColeta.GITHUB)
+    gravar_do_mega(fabrica, AGORA, *(f"MEGA-{n}" for n in range(40)))
+    outro_dia = CSV.replace(b"11/12/2026", b"12/12/2026")
+    rel = _coletar(
+        fabrica, tmp_path, outro_dia, OrigemColeta.GITHUB, agora=AGORA + timedelta(days=1)
+    )
+    assert rel.registro.resultado == "nova_versao"

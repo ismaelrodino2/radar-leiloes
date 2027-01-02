@@ -37,3 +37,5 @@ class RegistroEnvio:
     # (número, regra) que havia. O próximo diário do mesmo canal parte daqui.
     historico_ate: int | None = None
     red_flags: frozenset[tuple[str, Regra]] | None = None
+    # Só no diário: (número, data do leilão em ISO) dos lembretes que foram neste envio.
+    lembretes: frozenset[tuple[str, str]] = frozenset()

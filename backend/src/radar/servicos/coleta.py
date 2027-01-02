@@ -33,6 +33,7 @@ from radar.core.coleta import (
     proximo_download_liberado,
 )
 from radar.core.historico import comparar_listas
+from radar.core.imovel import FonteImovel
 from radar.core.municipios import Municipios
 
 
@@ -170,7 +171,7 @@ def executar_coleta(
             # O PC já pode ter trazido da Caixa uma lista igual ou mais nova que a da cópia.
             return encerrar(ResultadoColeta.SEM_MUDANCA, status_http=status_ok, hash_csv=hash_csv)
         with fabrica() as sessao:
-            ativos = len(imoveis_ativos(sessao, uf_csv))
+            ativos = len(imoveis_ativos(sessao, uf_csv, FonteImovel.CAIXA))
         if parece_cortada(len(leitura.imoveis), ativos):
             return encerrar(
                 ResultadoColeta.FALHA,
@@ -230,8 +231,8 @@ def executar_coleta(
     try:
         with fabrica.begin() as sessao:
             diferencas = comparar_listas(
-                imoveis_ativos(sessao, uf_csv),
-                numeros_fora_da_lista(sessao, uf_csv),
+                imoveis_ativos(sessao, uf_csv, FonteImovel.CAIXA),
+                numeros_fora_da_lista(sessao, uf_csv, FonteImovel.CAIXA),
                 leitura.imoveis,
             )
             gravar_nova_versao(sessao, versao, diferencas)

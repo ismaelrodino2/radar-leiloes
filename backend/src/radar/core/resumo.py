@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from html import escape
 
@@ -19,8 +19,9 @@ from radar.core.edital import FUSO
 from radar.core.estado import EstadoImovel
 from radar.core.formato import formatar_reais
 from radar.core.historico import QuedaPreco, RegistroHistorico
-from radar.core.imovel import Modalidade
+from radar.core.imovel import FonteImovel, Imovel
 from radar.core.localizacao import ATRIBUICAO_MAPAS, AvaliacaoLocalizacao, aviso_calibracao
+from radar.core.lote import lote_encerrado
 from radar.core.notificacao import Mensagem
 from radar.core.pendencias import motivos_de_interesse
 from radar.core.regras import Regra
@@ -31,6 +32,10 @@ AVISO_DESCONTO = "Desconto sobre a avaliação do banco; confira o valor de merc
 SEM_LINK_DO_RADAR = "Para abrir o Radar, clique no ícone do Radar no Chrome."
 # Coleta que deu certo há mais tempo que isso fica em destaque: o radar pode ter parado.
 COLETA_ATRASADA = timedelta(hours=26)
+# Sem leitura do Mega há mais tempo que isso, ele foi desligado de propósito: não é atraso.
+MEGA_DESLIGADO = timedelta(days=7)
+ANTECEDENCIA_DO_LEMBRETE = timedelta(days=3)
+LEILAO_JA_ACONTECEU = "o leilão já aconteceu e o lote saiu do site"
 
 
 @dataclass(frozen=True)
@@ -54,6 +59,9 @@ class ItemResumo:
     link: str
     # "localização: nota −3, fraca (...)"; vazio sem nota (sem medição ou endereço não achado).
     localizacao: str = ""
+    # "Mega Leilões · leilão em 12/01/2027 11:50 · lance inicial R$ ..."; vazio na Caixa.
+    leilao: str = ""
+    rotulo_do_link: str = FonteImovel.CAIXA.rotulo_do_link
 
 
 @dataclass(frozen=True)
@@ -65,10 +73,13 @@ class ResumoDiario:
     red_flags: tuple[ItemResumo, ...]
     sairam: tuple[ItemResumo, ...]
     saude: SaudeRadar
+    # Acompanhados com leilão perto, e a chave que o envio guarda para não lembrar duas vezes.
+    lembretes: tuple[ItemResumo, ...] = ()
+    lembrados: frozenset[tuple[str, str]] = frozenset()
 
     @property
     def vazio(self) -> bool:
-        return not (self.acompanhados or self.novos or self.quedas or self.red_flags or self.sairam)
+        return not _secoes(self)
 
 
 def _horario(momento: datetime) -> str:
@@ -154,19 +165,47 @@ def linha_localizacao(avaliacao: AvaliacaoLocalizacao | None) -> str:
 
 def _item(avaliado: ImovelAvaliado, motivo: str) -> ItemResumo:
     imovel = avaliado.resultado.imovel
-    sfi = imovel.modalidade is Modalidade.LEILAO_SFI
     return ItemResumo(
         numero=imovel.numero,
         cidade=imovel.cidade,
         uf=imovel.uf,
         bairro=imovel.bairro,
         preco=imovel.preco,
-        rotulo_preco="lance mínimo" if sfi else "preço",
+        rotulo_preco=imovel.rotulo_preco,
         caixa_necessario=avaliado.resultado.caixa.total,
         motivo=motivo,
         link=imovel.link,
         localizacao=linha_localizacao(avaliado.resultado.localizacao),
+        leilao=_linha_do_leilao(imovel),
+        rotulo_do_link=imovel.fonte.rotulo_do_link,
     )
+
+
+def _linha_do_leilao(imovel: Imovel) -> str:
+    lote = imovel.lote
+    if lote is None:
+        return ""
+    quando = f"leilão em {_horario(lote.leilao_em)}" if lote.leilao_em else "leilão sem data"
+    lance = formatar_reais(lote.lance_inicial)
+    return f"{imovel.fonte.site} · {quando} · lance inicial {lance}"
+
+
+def _a_lembrar(
+    avaliados: Sequence[ImovelAvaliado], agora: datetime, ja_lembrados: AbstractSet[tuple[str, str]]
+) -> dict[tuple[str, str], ItemResumo]:
+    """Acompanhados ainda na lista, com leilão em até 3 dias e sem lembrete para essa data."""
+    itens: dict[tuple[str, str], ItemResumo] = {}
+    for a in avaliados:
+        lote = a.resultado.imovel.lote
+        if not a.acompanhado or a.estado is EstadoImovel.SAIU_DA_LISTA or lote is None:
+            continue
+        quando = lote.leilao_em
+        if quando is None or not agora <= quando <= agora + ANTECEDENCIA_DO_LEMBRETE:
+            continue
+        chave = (a.resultado.imovel.numero, quando.astimezone(UTC).isoformat())
+        if chave not in ja_lembrados:
+            itens[chave] = _item(a, f"o leilão é em {_horario(quando)}")
+    return itens
 
 
 def montar_resumo(
@@ -179,7 +218,10 @@ def montar_resumo(
     desde: datetime,
     *,
     ligadas: AbstractSet[Regra],
+    agora: datetime | None = None,
+    ja_lembrados: AbstractSet[tuple[str, str]] = frozenset(),
 ) -> ResumoDiario:
+    """`agora` decide o que depende da data do leilão; sem ele, não há lembrete nem encerrado."""
     por_numero = {a.resultado.imovel.numero: a for a in avaliados}
 
     def interessa(a: ImovelAvaliado) -> bool:
@@ -243,17 +285,23 @@ def montar_resumo(
         saiu = por_numero.get(numero)
         if saiu is None or not (saiu.acompanhado or saiu.resultado.passou):
             continue
+        # Depois do leilão, todo lote some do site: isso não é notícia, só para quem o seguia.
+        acabou = agora is not None and lote_encerrado(saiu.resultado.imovel.lote, agora)
         if saiu.acompanhado:
-            mudancas.setdefault(numero, []).append("saiu da lista")
-        else:
+            texto = LEILAO_JA_ACONTECEU if acabou else "saiu da lista"
+            mudancas.setdefault(numero, []).append(texto)
+        elif not acabou:
             itens_sairam.append(_item(saiu, _motivo(saiu, ligadas)))
 
     acompanhados = tuple(
         _item(por_numero[numero], "; ".join(motivos))
         for numero, motivos in sorted(mudancas.items())
     )
+    lembretes = _a_lembrar(avaliados, agora, ja_lembrados) if agora is not None else {}
     return ResumoDiario(
         desde=desde,
+        lembretes=tuple(lembretes.values()),
+        lembrados=frozenset(lembretes),
         acompanhados=acompanhados,
         novos=tuple(novos),
         quedas=tuple(itens_quedas),
@@ -336,12 +384,41 @@ def saude_do_radar(
     return SaudeRadar(f"Última coleta: {'; '.join(partes)}.", alerta=False)
 
 
+def juntar_saude_do_mega(
+    saude: SaudeRadar, leituras: Sequence[RegistroColeta], agora: datetime
+) -> SaudeRadar:
+    """Acrescenta a última leitura do Mega. `leituras` vem da mais nova para a mais antiga.
+
+    Uma leitura do Mega grava uma coleta por estado, todas na mesma hora.
+    """
+    if not leituras or agora - leituras[0].iniciada_em > MEGA_DESLIGADO:
+        return saude
+    quando = leituras[0].iniciada_em
+    falha = next(
+        (r for r in leituras if r.iniciada_em == quando and r.resultado is ResultadoColeta.FALHA),
+        None,
+    )
+    if falha is not None:
+        detalhe = f" (status {falha.status_http})" if falha.status_http not in (None, 200) else ""
+        problema = f"última leitura do Mega falhou{detalhe}."
+    elif agora - quando > COLETA_ATRASADA:
+        problema = f"última leitura do Mega foi em {_horario(quando)}, há mais de 26 horas."
+    else:
+        if saude.alerta:
+            return saude
+        return SaudeRadar(f"{saude.texto} Mega lido em {_horario(quando)}.", alerta=False)
+    if saude.alerta:
+        return SaudeRadar(f"{saude.texto} A {problema}", alerta=True)
+    return SaudeRadar(f"Atenção: a {problema}", alerta=True)
+
+
 def _plural(n: int, singular: str, plural: str) -> str:
     return f"{n} {singular if n == 1 else plural}"
 
 
 def _assunto(resumo: ResumoDiario) -> str:
     partes = [
+        (len(resumo.lembretes), "leilão chegando", "leilões chegando"),
         (len(resumo.acompanhados), "acompanhado", "acompanhados"),
         (len(resumo.novos), "novo", "novos"),
         (len(resumo.quedas), "queda de preço", "quedas de preço"),
@@ -358,6 +435,8 @@ def _linhas_do_item(item: ItemResumo) -> list[str]:
         f"{item.rotulo_preco} {formatar_reais(item.preco)} · "
         f"caixa necessário {formatar_reais(item.caixa_necessario)}",
     ]
+    if item.leilao:
+        linhas.append(item.leilao)
     if item.motivo:
         linhas.append(item.motivo)
     if item.localizacao:
@@ -368,6 +447,7 @@ def _linhas_do_item(item: ItemResumo) -> list[str]:
 
 def _secoes(resumo: ResumoDiario) -> list[tuple[str, tuple[ItemResumo, ...]]]:
     todas = [
+        ("Leilão em até 3 dias", resumo.lembretes),
         ("Acompanhados", resumo.acompanhados),
         ("Novos que cabem no caixa", resumo.novos),
         ("Quedas de preço", resumo.quedas),
@@ -387,14 +467,14 @@ def _texto_das_secoes(secoes: list[tuple[str, tuple[ItemResumo, ...]]]) -> list[
 
 
 def _html_do_item(item: ItemResumo) -> str:
-    motivo = f"<br>{escape(item.motivo)}" if item.motivo else ""
+    motivo = "".join(f"<br>{escape(linha)}" for linha in (item.leilao, item.motivo) if linha)
     if item.localizacao:
         motivo += f"<br>{escape(item.localizacao)}"
     return (
         f"<li><strong>{escape(item.numero)}</strong> · {escape(item.cidade)} – {escape(item.uf)}, "
         f"{escape(item.bairro)}<br>{escape(item.rotulo_preco)} {formatar_reais(item.preco)} · "
         f"caixa necessário {formatar_reais(item.caixa_necessario)}{motivo}"
-        f'<br><a href="{escape(item.link)}">Abrir na Caixa</a></li>'
+        f'<br><a href="{escape(item.link)}">{escape(item.rotulo_do_link)}</a></li>'
     )
 
 

@@ -129,6 +129,10 @@ def test_item_da_lista_traz_os_campos_em_texto(fabrica: FabricaSessao, tmp_path:
         "modalidade": "Venda Direta Online",
         "preco": "150000.00",
         "rotulo_preco": "preço",
+        "fonte": "caixa",
+        "site": "Caixa",
+        "leilao_em": None,
+        "lance_inicial": None,
         "caixa_necessario": "60300.00",
         "sobra": "700.00",
         "so_pela_folga": False,
@@ -422,7 +426,7 @@ def test_detalhe_traz_a_matricula(fabrica: FabricaSessao, tmp_path: Path) -> Non
     m = c.get(f"/imoveis/{NUMERO}", headers=AUTH).json()["matricula"]
     assert m == {
         "status": None,
-        "url_caixa": f"https://venda-imoveis.caixa.gov.br/editais/matricula/RS/{NUMERO.zfill(13)}.pdf",
+        "url": f"https://venda-imoveis.caixa.gov.br/editais/matricula/RS/{NUMERO.zfill(13)}.pdf",
         "disponivel_local": False,
         "data_certidao": None,
         "analisada_por": None,
@@ -730,7 +734,7 @@ def test_anotacao_sem_ocupacao_e_texto_aparado(fabrica: FabricaSessao, tmp_path:
         ({"data": "2026-12-12", "texto": "x" * 2001, "ocupacao": None}, "texto"),
         ({"data": "2026-12-12", "texto": "ok", "ocupacao": "talvez"}, "ocupacao"),
         ({"data": "12/12/2026", "texto": "ok", "ocupacao": None}, "data"),
-        ({"data": "2027-01-01", "texto": "ok", "ocupacao": None}, "data"),
+        ({"data": "9999-12-31", "texto": "ok", "ocupacao": None}, "data"),
     ],
 )
 def test_anotacao_invalida_da_422(

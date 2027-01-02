@@ -409,3 +409,67 @@ def test_migracao_0019_mapas_por_estado_sobe_e_desce(url_teste: str, engine: Eng
             conexao.execute(text("TRUNCATE mapas.fontes, mapas.referencias, mapas.municipios"))
     with engine.connect() as conexao:
         assert _diferencas(conexao) == []
+
+
+_COM_FONTE = ("versoes_csv", "coletas", "imoveis", "historico_imoveis")
+
+
+def test_migracao_0020_o_que_ja_existe_e_da_caixa(url_teste: str, engine: Engine) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    limpar = text("TRUNCATE coletas, historico_imoveis, imoveis, versoes_csv CASCADE")
+    campos = (
+        "uf, cidade, bairro, endereco, preco, avaliacao, desconto, aceita_financiamento, "
+        "descricao, modalidade, link"
+    )
+    valores = "'RS', 'A', 'B', 'C', 1, 1, 0, true, 'D', 'Venda Online', 'L'"
+    # Como o código anterior grava, sem saber da coluna.
+    gravar = (
+        "INSERT INTO versoes_csv (id, hash, arquivo, criada_em, uf) "
+        "VALUES (:id, :numero, 'x.csv', now(), 'RS')",
+        "INSERT INTO coletas (iniciada_em, origem, resultado, hash_csv) "
+        "VALUES (now(), 'download', 'falha', :numero)",
+        f"INSERT INTO imoveis (numero, primeiro_visto_em, atualizado_em, {campos}) "
+        f"VALUES (:numero, now(), now(), {valores})",
+        f"INSERT INTO historico_imoveis (numero, versao_id, registrado_em, evento, {campos}) "
+        f"VALUES (:numero, :id, now(), 'entrou', {valores})",
+    )
+
+    def inserir(id_: int) -> None:
+        with engine.begin() as conexao:
+            for sql in gravar:
+                conexao.execute(text(sql), {"id": id_, "numero": str(id_)})
+
+    try:
+        command.downgrade(configuracao, "0019")
+        for tabela in _COM_FONTE:
+            assert "fonte" not in {c["name"] for c in inspect(engine).get_columns(tabela)}
+        with engine.begin() as conexao:
+            conexao.execute(limpar)
+        inserir(1)
+        command.upgrade(configuracao, "head")
+        inserir(2)
+        with engine.connect() as conexao:
+            for tabela in _COM_FONTE:
+                fontes = conexao.execute(text(f"SELECT fonte FROM {tabela}")).scalars().all()
+                assert fontes == ["caixa", "caixa"]
+    finally:
+        command.upgrade(configuracao, "head")
+        with engine.begin() as conexao:
+            conexao.execute(limpar)
+    with engine.connect() as conexao:
+        assert _diferencas(conexao) == []
+
+
+def test_migracao_0021_sobe_desce_e_sobe(url_teste: str, engine: Engine) -> None:
+    configuracao = Config(str(ALEMBIC_INI))
+    configuracao.attributes["url"] = url_teste
+    novas = {"imoveis": "lote", "historico_imoveis": "lote", "envios": "lembretes"}
+    try:
+        command.downgrade(configuracao, "0020")
+        for tabela, coluna in novas.items():
+            assert coluna not in {c["name"] for c in inspect(engine).get_columns(tabela)}
+    finally:
+        command.upgrade(configuracao, "head")
+    for tabela, coluna in novas.items():
+        assert coluna in {c["name"] for c in inspect(engine).get_columns(tabela)}

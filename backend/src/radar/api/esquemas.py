@@ -22,6 +22,7 @@ from radar.adapters.configuracao import (
 from radar.core.achados import Fonte, ResultadoRegra
 from radar.core.anotacoes import Ocupacao
 from radar.core.estado import EstadoImovel, StatusVisita
+from radar.core.imovel import FonteImovel
 from radar.core.inicio import TipoNovidade
 from radar.core.municipios import UFS
 from radar.core.regras import Perfil, Regra
@@ -95,6 +96,12 @@ class ImovelSaida(BaseModel):
     modalidade: str
     preco: str
     rotulo_preco: str
+    # De onde veio: "caixa" ou "mega", e o nome do site para mostrar.
+    fonte: FonteImovel
+    site: str
+    # Só nos lotes de leiloeiro (null na Caixa e quando a página não diz a data).
+    leilao_em: str | None
+    lance_inicial: str | None
     caixa_necessario: str
     sobra: str
     so_pela_folga: bool
@@ -179,7 +186,8 @@ class EditalSaida(BaseModel):
 
 class MatriculaSaida(BaseModel):
     status: str | None
-    url_caixa: str
+    # No site de origem; null quando a página do lote não traz a matrícula.
+    url: str | None
     disponivel_local: bool
     # Da última leitura por IA (ISO; null sem leitura ou quando a data não aparece no texto lido)
     # e o modelo que leu.

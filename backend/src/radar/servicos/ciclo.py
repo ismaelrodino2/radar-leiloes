@@ -157,11 +157,13 @@ def executar_rodada_github(
     notificador: Notificador,
     link_radar: str | None,
     depois_da_coleta: Callable[[], None],
+    outra_fonte_mudou: bool = False,
 ) -> ResultadoRodadaGithub:
     """Lê da cópia os estados que ainda não têm lista nova hoje e, se for hora, manda o e-mail.
 
     Achar a lista de ontem não fecha o dia: a de hoje pode sair mais tarde. O e-mail espera a
     lista nova de todos ou a hora limite; "ficaram de fora" são só os que falharam hoje.
+    Com `outra_fonte_mudou` (o Mega, lido antes), `depois_da_coleta` roda sem lista nova da Caixa.
     """
     relatorios = [
         executar_coleta(
@@ -176,7 +178,9 @@ def executar_rodada_github(
         )
         for uf in _sem_lista_nova_hoje(fabrica, ufs, relogio())
     ]
-    if any(r.registro.resultado is ResultadoColeta.NOVA_VERSAO for r in relatorios):
+    if outra_fonte_mudou or any(
+        r.registro.resultado is ResultadoColeta.NOVA_VERSAO for r in relatorios
+    ):
         depois_da_coleta()
     email, dispensado = _fechar_o_dia(
         fabrica,
